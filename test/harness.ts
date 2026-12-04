@@ -1,0 +1,336 @@
+// A fake Paseo host: the plugin server context (settings, hooks, RPC, notifications) and the
+// Paseo API that hooks and RPC handlers receive. It behaves like Paseo 0.18.2 where the plugin can
+// observe it: snapshots from `refresh()`, whole-turn timeline pages, agent listing that hides
+// archived and background agents unless asked, and workspace archive that archives its agents.
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Handler = (payload: any, context: any) => Promise<any> | any;
+
+export type TimelineItem =
+  | { type: "user_message"; text: string }
+  | { type: "assistant_message"; text: string }
+  | { type: "reasoning"; text: string }
+  | { type: "tool_call"; name: string; callId: string; status: "completed"; detail: { type: "unknown"; input: null; output: null }; error: null };
+
+export interface TimelineEntry {
+  item: TimelineItem;
+  turnId?: string;
+}
+
+export interface FakeAgent {
+  id: string;
+  workspaceId?: string;
+  cwd: string;
+  provider: string;
+  title: string | null;
+  labels: Record<string, string>;
+  metadata: Record<string, Json>;
+  archivedAt: string | null;
+  pendingPermissions: unknown[];
+  background: boolean;
+  timeline: TimelineEntry[] | "unreadable";
+}
+
+export interface FakeWorkspace {
+  id: string;
+  projectId: string;
+  projectName: string;
+  cwd: string;
+  archivedAt: string | null;
+}
+
+/** Things the fake host can be told to fail at. */
+export interface Failures {
+  refresh: boolean;
+  setMetadata: boolean;
+  archiveAgent: boolean;
+  archiveWorkspace: boolean;
+  listAgents: boolean;
+}
+
+export const prompt = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "user_message", text }, turnId });
+export const answer = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "assistant_message", text }, turnId });
+export const reasoning = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "reasoning", text }, turnId });
+export const toolCall = (name: string, turnId?: string): TimelineEntry => ({
+  item: { type: "tool_call", name, callId: `call-${name}`, status: "completed", detail: { type: "unknown", input: null, output: null }, error: null },
+  turnId,
+});
+
+// Paseo's turn grouping (@getpaseo/protocol/timeline-turn): turn IDs decide when both rows have
+// one, otherwise a prompt or a delivered-prompt tool call starts a new turn.
+const DELIVERED = new Set(["heartbeat", "agent_message", "agent_finished", "agent_errored", "agent_needs_permission", "agent_closed"]);
+function isTrigger(item: TimelineItem): boolean {
+  return item.type === "user_message" || (item.type === "tool_call" && DELIVERED.has(item.name));
+}
+function continues(previous: TimelineEntry, next: TimelineEntry): boolean {
+  if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
+  return !isTrigger(next.item);
+}
+
+export function createHost() {
+  const dir = mkdtempSync(join(tmpdir(), "switchboard-test-"));
+  const hooks = new Map<string, Handler[]>();
+  const rpcs = new Map<string, { contract: any; handler: Handler }>();
+  let settingsDefinition: any = null;
+  let storedSettings: unknown = {};
+  let settingsRevision = 1;
+
+  const agents = new Map<string, FakeAgent>();
+  const workspaces = new Map<string, FakeWorkspace>();
+  const fail: Failures = { refresh: false, setMetadata: false, archiveAgent: false, archiveWorkspace: false, listAgents: false };
+
+  /** Everything the plugin did to Paseo, in order. */
+  const calls: Array<{ op: string; id?: string; arg?: unknown }> = [];
+  const notifications: unknown[] = [];
+
+  function snapshot(a: FakeAgent) {
+    return {
+      id: a.id,
+      provider: a.provider,
+      cwd: a.cwd,
+      ...(a.workspaceId ? { workspaceId: a.workspaceId } : {}),
+      model: null,
+      createdAt: "2026-12-04T08:00:00.000Z",
+      updatedAt: "2026-12-04T08:00:00.000Z",
+      lastUserMessageAt: null,
+      status: "idle",
+      capabilities: {},
+      currentModeId: null,
+      availableModes: [],
+      pendingPermissions: a.pendingPermissions,
+      persistence: null,
+      title: a.title,
+      labels: { ...a.labels },
+      metadata: structuredClone(a.metadata),
+      archivedAt: a.archivedAt,
+      background: a.background,
+    };
+  }
+
+  function placement(a: FakeAgent) {
+    const ws = a.workspaceId ? workspaces.get(a.workspaceId) : undefined;
+    if (!ws) return null;
+    return {
+      projectKey: ws.projectId,
+      projectName: ws.projectName,
+      workspaceName: null,
+      checkout: { cwd: ws.cwd, isGit: false, currentBranch: null, remoteUrl: null, worktreeRoot: ws.cwd, isPaseoOwnedWorktree: false, mainRepoRoot: null },
+    };
+  }
+
+  function archiveWorkspaceNow(id: string) {
+    calls.push({ op: "workspace.archive", id });
+    if (fail.archiveWorkspace) throw new Error("workspace archive failed");
+    const ws = workspaces.get(id);
+    if (!ws) throw new Error(`Workspace not found: ${id}`);
+    const at = "2026-12-04T09:00:00.000Z";
+    ws.archivedAt = at;
+    // Paseo archives every agent of the workspace with it.
+    for (const a of agents.values()) if (a.workspaceId === id && !a.archivedAt) a.archivedAt = at;
+    return { requestId: "r", workspaceId: id, archivedAt: at, error: null };
+  }
+
+  const paseo = {
+    agents: {
+      ref(id: string) {
+        return {
+          id,
+          async refresh() {
+            calls.push({ op: "agent.refresh", id });
+            if (fail.refresh) throw new Error("refresh failed");
+            const a = agents.get(id);
+            return a ? { agent: snapshot(a), project: placement(a) } : null;
+          },
+          async setMetadata(patch: Record<string, Json>) {
+            calls.push({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
+            if (fail.setMetadata) throw new Error("metadata write failed");
+            const a = agents.get(id);
+            if (!a) throw new Error(`Agent not found: ${id}`);
+            for (const [key, value] of Object.entries(patch)) {
+              if (value === null) delete a.metadata[key];
+              else a.metadata[key] = structuredClone(value);
+            }
+          },
+          async archive() {
+            calls.push({ op: "agent.archive", id });
+            if (fail.archiveAgent) throw new Error("agent archive failed");
+            const a = agents.get(id);
+            if (!a) throw new Error(`Agent not found: ${id}`);
+            a.archivedAt ??= "2026-12-04T09:00:00.000Z";
+            return { archivedAt: a.archivedAt };
+          },
+          timeline: {
+            async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {
+              calls.push({ op: "agent.timeline", id, arg: { ...options } });
+              const a = agents.get(id);
+              if (!a) throw new Error(`Agent not found: ${id}`);
+              if (a.timeline === "unreadable") throw new Error("timeline unavailable");
+              assert.equal(options.direction ?? "tail", "tail", "the fake host serves tail pages only");
+              const rows = a.timeline;
+              const limit = Math.max(1, options.limit ?? rows.length);
+              let start = Math.max(0, rows.length - limit);
+              if (options.wholeTurns) {
+                while (start > 0 && rows[start] && rows[start - 1] && continues(rows[start - 1]!, rows[start]!)) start--;
+              }
+              return {
+                requestId: "r",
+                agentId: id,
+                agent: snapshot(a),
+                direction: "tail",
+                projection: "projected",
+                epoch: "e1",
+                reset: false,
+                staleCursor: false,
+                gap: false,
+                window: { minSeq: 0, maxSeq: rows.length, nextSeq: rows.length + 1 },
+                startCursor: null,
+                endCursor: null,
+                hasOlder: start > 0,
+                hasNewer: false,
+                entries: rows.slice(start).map((row, i) => ({
+                  provider: a.provider,
+                  item: row.item,
+                  ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
+                  timestamp: "2026-12-04T08:00:00.000Z",
+                  seqStart: start + i + 1,
+                  seqEnd: start + i + 1,
+                  sourceSeqRanges: [],
+                  collapsed: [],
+                })),
+                error: null,
+              };
+            },
+          },
+        };
+      },
+      async list(options: any = {}) {
+        calls.push({ op: "agents.list", arg: structuredClone(options) });
+        if (fail.listAgents) throw new Error("agent list failed");
+        const filter = options.filter ?? {};
+        const includeBackground = options.includeBackground === true || filter.includeBackground === true;
+        const matching = [...agents.values()].filter((a) => {
+          if (a.archivedAt && filter.includeArchived !== true) return false;
+          if (a.background && !includeBackground) return false;
+          for (const [k, v] of Object.entries((filter.labels ?? {}) as Record<string, string>)) if (a.labels[k] !== v) return false;
+          return true;
+        });
+        // Small pages, so that a plugin reading only the first page misses agents.
+        const limit = Math.min(options.page?.limit ?? 200, 2);
+        const offset = options.page?.cursor ? Number(options.page.cursor) : 0;
+        const page = matching.slice(offset, offset + limit);
+        const hasMore = offset + limit < matching.length;
+        return {
+          requestId: "r",
+          entries: page.map((a) => ({ agent: snapshot(a), project: placement(a) })),
+          pageInfo: { nextCursor: hasMore ? String(offset + limit) : null, prevCursor: null, hasMore },
+        };
+      },
+    },
+    workspaces: {
+      ref(id: string) {
+        return { id, archive: async () => archiveWorkspaceNow(id) };
+      },
+      archive: async (workspace: string | { id: string }) => archiveWorkspaceNow(typeof workspace === "string" ? workspace : workspace.id),
+    },
+    projects: {
+      async list() {
+        const seen = new Map<string, FakeWorkspace>();
+        for (const ws of workspaces.values()) if (!seen.has(ws.projectId)) seen.set(ws.projectId, ws);
+        return { requestId: "r", projects: [...seen.values()].map((ws) => ({ projectId: ws.projectId, projectDisplayName: ws.projectName })) };
+      },
+    },
+  };
+
+  const server = {
+    registerSettings(definition: any) {
+      settingsDefinition = definition;
+      return {
+        async read() {
+          const parsed = definition.schema.safeParse(storedSettings);
+          return parsed.success
+            ? { status: "ready", revision: String(settingsRevision), values: parsed.data }
+            : { status: "invalid", revision: String(settingsRevision), error: "invalid settings" };
+        },
+        subscribe: () => () => {},
+      };
+    },
+    addHook(name: string, handler: Handler) {
+      const list = hooks.get(name) ?? [];
+      list.push(handler);
+      hooks.set(name, list);
+      return () => {
+        const i = list.indexOf(handler);
+        if (i >= 0) list.splice(i, 1);
+      };
+    },
+    handle(contract: { name: string }, handler: Handler) {
+      rpcs.set(contract.name, { contract, handler });
+    },
+    notifications: {
+      async send(input: unknown) {
+        notifications.push(input);
+        return { status: "sent", notificationId: `n${notifications.length}` };
+      },
+    },
+  } as unknown as PluginServerContext;
+
+  // Console output is what Paseo shows as the plugin's log; collect it.
+  const logs: string[] = [];
+  const original = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+  for (const method of ["log", "info", "warn", "error"] as const) {
+    console[method] = (...args: unknown[]) => {
+      logs.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+    };
+  }
+
+  return {
+    dir,
+    server,
+    paseo,
+    agents,
+    workspaces,
+    fail,
+    calls,
+    notifications,
+    logs,
+    /** Stores a raw settings document, as the settings screen would. */
+    setSettings(values: unknown) {
+      storedSettings = values;
+      settingsRevision++;
+    },
+    settingsDefinition: () => settingsDefinition,
+    hookCount: (name: string) => hooks.get(name)?.length ?? 0,
+    /** Fires a hook as Paseo does and waits until every handler finished. */
+    async fire(name: string, payload: unknown): Promise<void> {
+      for (const handler of hooks.get(name) ?? []) {
+        await handler(structuredClone(payload), { paseo, signal: new AbortController().signal });
+      }
+    },
+    async rpc(name: string, input: unknown): Promise<any> {
+      const entry = rpcs.get(name);
+      if (!entry) throw new Error(`no rpc ${name}`);
+      const parsed = entry.contract.input.parse(input);
+      return entry.contract.output.parse(await entry.handler(parsed, { paseo }));
+    },
+    restoreConsole() {
+      Object.assign(console, original);
+    },
+    /** Operations of one kind, for assertions. */
+    ops(op: string) {
+      return calls.filter((c) => c.op === op);
+    },
+  };
+}
+
+export type Host = ReturnType<typeof createHost>;
+
+/** `record[key]`; fails the test when the key is missing. */
+export function must<T>(value: T | undefined, what: string): T {
+  assert.ok(value !== undefined, `missing ${what}`);
+  return value;
+}
