@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
 import { useRpc, useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
+import {
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  SettingsRow,
+  SettingsSection,
+  SettingsSelect,
+  SettingsSwitch,
+} from "@getpaseo/plugin/client/ui";
 import { seenSchedulesRpc } from "../shared/rpc";
-import { settingsDefinition, type ScheduleEntry } from "../shared/settings";
+import { settingsDefinition, type PushLanguage, type ScheduleEntry, type Settings } from "../shared/settings";
 
 type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
 
@@ -13,7 +21,16 @@ const ARCHIVE_NOTE =
 
 const SCHEDULES_INFO =
   "Runs of these schedules whose first answer is `silent` are archived, with their workspace when no other " +
-  "agent is in it. Every other run stays open.";
+  "agent is in it. Every other run stays open and, with push on, sends you a push.";
+
+const PUSH_INFO =
+  "The push title is the run's project name; the body says how many new suggestions there are and of " +
+  "which kind. It never shows text from the run's answer.";
+
+const LANGUAGES: readonly { label: string; value: PushLanguage }[] = [
+  { label: "English", value: "en" },
+  { label: "Deutsch", value: "de" },
+];
 
 /** The schedule IDs on visible run agents, or an error text. */
 function useSeenSchedules(): { ids: string[]; error: string | null; refresh(): void } {
@@ -49,11 +66,24 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
   const [draft, setDraft] = useState("");
   const [inputKey, setInputKey] = useState(0);
 
-  const save = useCallback(
-    async (next: ScheduleEntry[]) => {
-      if (!(await settings.save({ ...settings.values, schedules: next }, settings.revision))) await settings.reload();
+  const saveValues = useCallback(
+    async (next: Settings) => {
+      if (!(await settings.save(next, settings.revision))) await settings.reload();
     },
     [settings],
+  );
+  const save = useCallback(
+    (next: ScheduleEntry[]) => saveValues({ ...settings.values, schedules: next }),
+    [saveValues, settings.values],
+  );
+  const setPush = useCallback(
+    (scheduleId: string, push: boolean) =>
+      void save(schedules.map((s) => (s.scheduleId === scheduleId ? { ...s, push } : s))),
+    [save, schedules],
+  );
+  const setLanguage = useCallback(
+    (pushLanguage: PushLanguage) => void saveValues({ ...settings.values, pushLanguage }),
+    [saveValues, settings.values],
   );
   const enable = useCallback(
     (scheduleId: string) => {
@@ -86,16 +116,36 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
             <SettingsRow label="No schedule enabled" hint="Add a schedule ID below." />
           ) : (
             schedules.map((s) => (
-              <SettingsAction
-                key={s.scheduleId}
-                label={s.scheduleId}
-                actionLabel="Remove"
-                disabled={settings.saving}
-                onPress={() => remove(s.scheduleId)}
-              />
+              <Fragment key={s.scheduleId}>
+                <SettingsSwitch
+                  label={s.scheduleId}
+                  hint="Push for report runs"
+                  value={s.push}
+                  disabled={settings.saving}
+                  onValueChange={(push) => setPush(s.scheduleId, push)}
+                />
+                <SettingsAction
+                  label={s.scheduleId}
+                  hint="Stop handling this schedule"
+                  actionLabel="Remove"
+                  disabled={settings.saving}
+                  onPress={() => remove(s.scheduleId)}
+                />
+              </Fragment>
             ))
           )}
           {settings.saveError ? <SettingsRow label="Not saved" error={settings.saveError} /> : null}
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Push" info={PUSH_INFO}>
+        <SettingsCard>
+          <SettingsSelect
+            label="Language of push texts"
+            value={settings.values.pushLanguage}
+            options={LANGUAGES}
+            disabled={settings.saving}
+            onValueChange={setLanguage}
+          />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Add a schedule">

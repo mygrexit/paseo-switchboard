@@ -113,6 +113,16 @@ test("the tags in the body are the plugin's own words, not the answer's spelling
   assert.equal(await bodyFor(t, "2 REPLY InFo"), "2 new suggestions · Reply possible · FYI");
 });
 
+test("defaults: an enabled schedule without push or language settings pushes in English", async (t) => {
+  const host = start(t, { schedules: [{ scheduleId: "sched-1" }] });
+  const run = addRun(host, { says: "1 info" });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(
+    host.notifications.map((n) => (n as { body: string }).body),
+    ["1 new suggestion · FYI"],
+  );
+});
+
 test("push off for the schedule: the report is marked and kept open, and no push is sent", async (t) => {
   const host = start(t, { schedules: [{ scheduleId: "sched-1", push: false }] });
   const run = addRun(host, { says: "3 deadline reply" });
