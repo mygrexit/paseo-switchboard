@@ -86,7 +86,7 @@ export function pushText(
   line: ReportLine | null,
 ): { title: string; body: string } {
   const words = PUSH_WORDS[language];
-  const title = projectName ?? NO_PROJECT_TITLE;
+  const title = projectName?.trim() ? projectName : NO_PROJECT_TITLE;
   if (line === null) return { title, body: words.generic };
   return { title, body: [words.count(line.count), ...line.tags.map((tag) => words.tags[tag])].join(" · ") };
 }

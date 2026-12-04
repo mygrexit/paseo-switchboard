@@ -67,3 +67,69 @@ for (const says of GENERIC) {
     assert.equal(await bodyFor(t, says, "de"), "Neuer Bericht");
   });
 }
+
+test('title: a run without a project placement gets "Scheduled run"', async (t) => {
+  const host = start(t);
+  const run = addRun(host, { says: "2", workspaceId: undefined });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(host.notifications, [
+    { title: "Scheduled run", body: "2 new suggestions", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
+  ]);
+});
+
+test('title: a blank project name also gets "Scheduled run" (Paseo refuses a blank title)', async (t) => {
+  const host = start(t);
+  const run = addRun(host, { says: "2" });
+  host.workspaces.get("ws-run-1")!.projectName = "  ";
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.equal((host.notifications[0] as { title: string }).title, "Scheduled run");
+});
+
+// No character of the answer reaches the lock screen except the number and the translated tags.
+// Every answer carries a marker string that must not show up in the push or the log.
+const LEAKY = [
+  "2 reply\nZQXJ call +49 151 0000 at once",
+  "ZQXJ 2 reply",
+  "2 reply ZQXJ",
+  "2 ZQXJ",
+  "ZQXJ",
+  "**ZQXJ** 3 deadline",
+  "[ZQXJ](https://example.com/zqxj)",
+  "2 REPLY ZQXJ",
+];
+for (const says of LEAKY) {
+  test(`no character of the answer ${JSON.stringify(says)} appears in the push or the log`, async (t) => {
+    const host = start(t);
+    const run = addRun(host, { says });
+    await host.fire("agent.turn.after", turnAfter(run));
+    assert.equal(host.notifications.length, 1);
+    const push = host.notifications[0] as { title: string; body: string };
+    assert.equal(push.title, "Alpha");
+    for (const text of [push.title, push.body, ...host.logs]) assert.ok(!/zqxj|example\.com|\+49/i.test(text), text);
+  });
+}
+
+test("the tags in the body are the plugin's own words, not the answer's spelling", async (t) => {
+  assert.equal(await bodyFor(t, "2 REPLY InFo"), "2 new suggestions · Reply possible · FYI");
+});
+
+// The report line is the first non-empty line, trimmed: a number from 1 to 99 and up to three
+// distinct tags, single spaces, any case; the tags keep the order given.
+const MATCHING: Array<[string, string]> = [
+  ["\n  \n  2 reply  \nMore text below.", "2 new suggestions · Reply possible"],
+  ["3 DEADLINE Reply", "3 new suggestions · Deadline · Reply possible"],
+  ["2 info deadline", "2 new suggestions · FYI · Deadline"],
+  ["99 reply info deadline", "99 new suggestions · Reply possible · FYI · Deadline"],
+  ["1", "1 new suggestion"],
+];
+for (const [says, body] of MATCHING) {
+  test(`report line ${JSON.stringify(says)} gives ${JSON.stringify(body)}`, async (t) => {
+    assert.equal(await bodyFor(t, says), body);
+  });
+}
+
+for (const says of ["100", "2  reply", "2\treply", "2 reply,", "2 replies", "-1", "1.5", "two"]) {
+  test(`report line ${JSON.stringify(says)} is generic`, async (t) => {
+    assert.equal(await bodyFor(t, says), "New report");
+  });
+}
