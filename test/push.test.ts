@@ -113,6 +113,71 @@ test("the tags in the body are the plugin's own words, not the answer's spelling
   assert.equal(await bodyFor(t, "2 REPLY InFo"), "2 new suggestions · Reply possible · FYI");
 });
 
+test("push off for the schedule: the report is marked and kept open, and no push is sent", async (t) => {
+  const host = start(t, { schedules: [{ scheduleId: "sched-1", push: false }] });
+  const run = addRun(host, { says: "3 deadline reply" });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  assert.deepEqual(archivedAgents(host), []);
+  assert.deepEqual(host.notifications, []);
+});
+
+test("push is per schedule: a schedule with push off does not silence another one", async (t) => {
+  const host = start(t, {
+    schedules: [
+      { scheduleId: "sched-1", push: false },
+      { scheduleId: "sched-2", push: true },
+    ],
+  });
+  addRun(host, { id: "run-a", scheduleId: "sched-1", says: "2" });
+  addRun(host, { id: "run-b", scheduleId: "sched-2", says: "2" });
+  await host.fire("agent.turn.after", turnAfter(host.agents.get("run-a")!));
+  await host.fire("agent.turn.after", turnAfter(host.agents.get("run-b")!));
+  assert.deepEqual(
+    host.notifications.map((n) => (n as { key: string }).key),
+    ["switchboard:run:run-b"],
+  );
+});
+
+test("the marker is written before the push", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { says: "2" });
+  await host.fire("agent.turn.after", turnAfter(run));
+  const order = host.calls.map((c) => c.op).filter((op) => op === "agent.setMetadata" || op === "notifications.send");
+  assert.deepEqual(order, ["agent.setMetadata", "notifications.send"]);
+});
+
+test("when the marker cannot be written, no push is sent (fail closed)", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { says: "2" });
+  host.fail.setMetadata = true;
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(host.notifications, []);
+});
+
+for (const result of ["rate_limited", "deduplicated", "throw"] as const) {
+  test(`a push that is ${result === "throw" ? "refused with an error" : result}: no retry, no crash, one log line without answer text`, async (t) => {
+    const host = start(t);
+    const run = addRun(host, { says: "2 reply\nZQXJ details" });
+    host.notify.result = result;
+    await host.fire("agent.turn.after", turnAfter(run));
+    await host.fire("agent.turn.after", turnAfter(run));
+    assert.equal(host.notifications.length, 1, "sent once, not retried");
+    assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+    assert.deepEqual(archivedAgents(host), []);
+    const lines = host.logs.filter((l) => l.includes("run-1"));
+    assert.equal(lines.length, 1, host.logs.join("\n"));
+    assert.ok(lines[0]!.includes("sched-1") && /push/.test(lines[0]!), lines[0]);
+    assert.ok(!host.logs.some((l) => /zqxj|suggestion/i.test(l)), host.logs.join("\n"));
+
+    // The plugin carries on with the next run.
+    host.notify.result = "sent";
+    const next = addRun(host, { id: "run-2", says: "1" });
+    await host.fire("agent.turn.after", turnAfter(next));
+    assert.equal(host.notifications.length, 2);
+  });
+}
+
 // The report line is the first non-empty line, trimmed: a number from 1 to 99 and up to three
 // distinct tags, single spaces, any case; the tags keep the order given.
 const MATCHING: Array<[string, string]> = [
