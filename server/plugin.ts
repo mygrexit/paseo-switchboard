@@ -13,7 +13,7 @@ export interface PluginDeps {
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => void {
   const now = deps.now ?? (() => new Date());
   const settings = server.registerSettings(settingsDefinition);
-  const stage1 = createStage1({ settings, now });
+  const stage1 = createStage1({ settings, notifications: server.notifications, now });
 
   const removers = [server.addHook("agent.turn.after", (event, { paseo }) => stage1.turnAfter(event, paseo))];
 

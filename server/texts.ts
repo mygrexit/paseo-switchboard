@@ -1,6 +1,8 @@
 // Every log line the plugin writes is built here. Lines carry IDs, fixed words and shortened
 // Paseo error messages, never answer text, message text or a secret.
 
+import type { ReportLine } from "./answer";
+
 const PREFIX = "switchboard:";
 const ERROR_LIMIT = 160;
 
@@ -34,11 +36,35 @@ function workspaceText(result: WorkspaceResult): string {
   }
 }
 
+/** How a report run's push fared. */
+export type PushResult =
+  | { kind: "off" }
+  | { kind: "sent" }
+  | { kind: "deduplicated" }
+  | { kind: "rate_limited" }
+  | { kind: "failed"; error: unknown };
+
+function pushResultText(result: PushResult): string {
+  switch (result.kind) {
+    case "off":
+      return "push off";
+    case "sent":
+      return "push sent";
+    case "deduplicated":
+      return "push deduplicated by Paseo, not retried";
+    case "rate_limited":
+      return "push rate limited by Paseo, not retried";
+    case "failed":
+      return `push failed, not retried: ${brief(result.error)}`;
+  }
+}
+
 /** Stage-1 log lines: one per decision on a run of an enabled schedule. */
 export const stage1Text = {
   skipped: (agentId: string, scheduleId: string, reason: string) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: skipped (${reason})`,
-  reported: (agentId: string, scheduleId: string) => `${PREFIX} run ${agentId} of schedule ${scheduleId}: reported`,
+  reported: (agentId: string, scheduleId: string, push: PushResult) =>
+    `${PREFIX} run ${agentId} of schedule ${scheduleId}: reported; ${pushResultText(push)}`,
   archived: (agentId: string, scheduleId: string, workspace: WorkspaceResult) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: archived; ${workspaceText(workspace)}`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
@@ -47,6 +73,17 @@ export const stage1Text = {
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: the marker could not be written, nothing done: ${brief(error)}`,
   unexpected: (agentId: string, error: unknown) => `${PREFIX} stage 1 stopped for agent ${agentId}: ${brief(error)}`,
 };
+
+/**
+ * The push for a report run. Title and body are built from fixed texts, the project name and the
+ * parsed report line only, so no character of the answer reaches the lock screen except the count
+ * and the translated tags.
+ */
+export function pushText(projectName: string | null, line: ReportLine | null): { title: string; body: string } {
+  const title = projectName ?? "Scheduled run";
+  if (line === null) return { title, body: "New report" };
+  return { title, body: `${line.count} new suggestions` };
+}
 
 /** RPC failures: the line for the log and the fixed text the settings screen gets. */
 export const rpcText = {

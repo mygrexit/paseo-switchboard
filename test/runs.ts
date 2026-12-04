@@ -1,0 +1,70 @@
+// Helpers shared by the stage-1 tests: start the plugin on a fake host, add a run, fire its
+// `agent.turn.after` event, and read what the plugin did.
+import type { TestContext } from "node:test";
+import { createPlugin } from "../server/plugin";
+import { answer, createHost, prompt, type FakeAgent, type Host } from "./harness";
+
+export const NOW = "2026-12-04T08:30:00.000Z";
+export const MARKER = "switchboard/handled";
+
+export function start(t: TestContext, settings: unknown = { schedules: [{ scheduleId: "sched-1", push: true }] }): Host {
+  const host = createHost();
+  t.after(() => host.restoreConsole());
+  host.setSettings(settings);
+  const stop = createPlugin(host.server, { now: () => new Date(NOW) });
+  t.after(() => stop());
+  return host;
+}
+
+export interface RunOptions extends Partial<FakeAgent> {
+  /** The first answer, as one assistant message of the first turn. */
+  says?: string;
+  scheduleId?: string | null;
+}
+
+export function addRun(host: Host, options: RunOptions = {}): FakeAgent {
+  const { says = "silent", scheduleId = "sched-1", ...over } = options;
+  const id = over.id ?? "run-1";
+  const workspaceId = "workspaceId" in over ? over.workspaceId : `ws-${id}`;
+  if (workspaceId && !host.workspaces.has(workspaceId)) {
+    host.workspaces.set(workspaceId, { id: workspaceId, projectId: "prj-a", projectName: "Alpha", cwd: "/projects/alpha", archivedAt: null });
+  }
+  const agent: FakeAgent = {
+    id,
+    workspaceId,
+    cwd: "/projects/alpha",
+    provider: "claude",
+    title: "Status report",
+    labels: scheduleId === null ? {} : { "paseo.schedule-id": scheduleId, "paseo.schedule-run": `run-of-${id}` },
+    metadata: {},
+    archivedAt: null,
+    pendingPermissions: [],
+    background: false,
+    timeline: [prompt("Write the status report.", "t1"), answer(says, "t1")],
+    ...over,
+  };
+  host.agents.set(id, agent);
+  return agent;
+}
+
+export function turnAfter(agent: FakeAgent, over: Record<string, unknown> = {}) {
+  return {
+    agent: {
+      id: agent.id,
+      workspaceId: agent.workspaceId ?? null,
+      parentAgentId: null,
+      provider: agent.provider,
+      cwd: agent.cwd,
+      title: agent.title,
+      background: agent.background,
+      metadata: structuredClone(agent.metadata),
+    },
+    turnId: "t1",
+    outcome: { kind: "completed" },
+    ...over,
+  };
+}
+
+export const archivedAgents = (host: Host) => host.ops("agent.archive").map((c) => c.id);
+export const archivedWorkspaces = (host: Host) => host.ops("workspace.archive").map((c) => c.id);
+export const marker = (host: Host, id = "run-1") => host.agents.get(id)?.metadata[MARKER];
