@@ -15,7 +15,10 @@ export type ScheduleEntry = z.output<typeof scheduleSchema>;
  */
 export const settingsSchema = z.object({
   schedules: z.array(scheduleSchema).max(500).default([]),
+  /** The language of push texts. */
+  pushLanguage: z.enum(["en", "de"]).default("en"),
 });
+export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;
 
 export const settingsDefinition = defineSettings({

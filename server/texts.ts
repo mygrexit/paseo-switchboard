@@ -1,7 +1,8 @@
 // Every log line the plugin writes is built here. Lines carry IDs, fixed words and shortened
 // Paseo error messages, never answer text, message text or a secret.
 
-import type { ReportLine } from "./answer";
+import type { PushLanguage } from "../shared/settings";
+import type { ReportLine, ReportTag } from "./answer";
 
 const PREFIX = "switchboard:";
 const ERROR_LIMIT = 160;
@@ -79,11 +80,32 @@ export const stage1Text = {
  * parsed report line only, so no character of the answer reaches the lock screen except the count
  * and the translated tags.
  */
-export function pushText(projectName: string | null, line: ReportLine | null): { title: string; body: string } {
-  const title = projectName ?? "Scheduled run";
-  if (line === null) return { title, body: "New report" };
-  return { title, body: `${line.count} new suggestions` };
+export function pushText(
+  language: PushLanguage,
+  projectName: string | null,
+  line: ReportLine | null,
+): { title: string; body: string } {
+  const words = PUSH_WORDS[language];
+  const title = projectName ?? NO_PROJECT_TITLE;
+  if (line === null) return { title, body: words.generic };
+  return { title, body: [words.count(line.count), ...line.tags.map((tag) => words.tags[tag])].join(" · ") };
 }
+
+/** The push title of a run without a project placement, the same in every language. */
+const NO_PROJECT_TITLE = "Scheduled run";
+
+const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): string; tags: Record<ReportTag, string> }> = {
+  en: {
+    generic: "New report",
+    count: (n) => (n === 1 ? "1 new suggestion" : `${n} new suggestions`),
+    tags: { deadline: "Deadline", reply: "Reply possible", info: "FYI" },
+  },
+  de: {
+    generic: "Neuer Bericht",
+    count: (n) => (n === 1 ? "1 neuer Vorschlag" : `${n} neue Vorschläge`),
+    tags: { deadline: "Frist", reply: "Antwort möglich", info: "zur Info" },
+  },
+};
 
 /** RPC failures: the line for the log and the fixed text the settings screen gets. */
 export const rpcText = {

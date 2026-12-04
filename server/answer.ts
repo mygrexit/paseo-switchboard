@@ -25,6 +25,7 @@ export interface ReportLine {
   tags: ReportTag[];
 }
 export type ReportTag = "deadline" | "reply" | "info";
+const TAGS: ReadonlySet<string> = new Set<ReportTag>(["deadline", "reply", "info"]);
 
 /**
  * The report line of a report is its first non-empty line, trimmed. It matches when it is a number
@@ -32,7 +33,9 @@ export type ReportTag = "deadline" | "reply" | "info";
  * Anything else is generic (`null`).
  */
 export function reportLine(report: string): ReportLine | null {
-  const [number] = firstLine(report).split(" ");
+  const [number, ...words] = firstLine(report).toLowerCase().split(" ");
   if (number === undefined || !/^[1-9][0-9]?$/.test(number)) return null;
-  return { count: Number(number), tags: [] };
+  if (words.length > 3 || new Set(words).size !== words.length) return null;
+  if (!words.every((word) => TAGS.has(word))) return null;
+  return { count: Number(number), tags: words as ReportTag[] };
 }

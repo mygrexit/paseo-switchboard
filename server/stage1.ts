@@ -75,7 +75,9 @@ export function createStage1(deps: Stage1Deps) {
 
     // Rows 5 and 6.
     if (isSilent(turn.answer)) return { row: "archive", scheduleId, workspaceId: snapshot.workspaceId ?? null };
-    const push = schedule.push ? pushText(refreshed.project?.projectName ?? null, reportLine(turn.answer)) : null;
+    const push = schedule.push
+      ? pushText(settings.values.pushLanguage, refreshed.project?.projectName ?? null, reportLine(turn.answer))
+      : null;
     return { row: "report", scheduleId, push };
   }
 
