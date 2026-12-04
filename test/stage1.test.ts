@@ -210,6 +210,13 @@ test("row 4: a canceled run is only marked", async (t) => {
   assertSkipped(host);
 });
 
+test("row 4: an outcome other than completed, even one Paseo adds later, is only marked", async (t) => {
+  const host = start(t);
+  const run = addRun(host);
+  await host.fire("agent.turn.after", turnAfter(run, { outcome: { kind: "interrupted" } }));
+  assertSkipped(host);
+});
+
 test("row 4: a run with a pending permission is only marked", async (t) => {
   const host = start(t);
   const run = addRun(host, { pendingPermissions: [{ id: "perm-1", provider: "claude", name: "Bash", kind: "tool" }] });
@@ -269,7 +276,7 @@ test("the first turn is read as one whole turn from the tail", async (t) => {
   const host = start(t);
   const run = addRun(host);
   await host.fire("agent.turn.after", turnAfter(run));
-  assert.deepEqual(host.ops("agent.timeline").map((c) => c.arg), [{ direction: "tail", limit: 1, wholeTurns: true }]);
+  assert.deepEqual(host.ops("agent.timeline").map((c) => c.arg), [{ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }]);
 });
 
 test("row 4: a turn without assistant text is only marked", async (t) => {
@@ -301,6 +308,16 @@ test("workspace protection: a background agent in the run's workspace keeps the 
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), []);
+});
+
+test("workspace protection (blocker): an internal Paseo agent in the run's workspace keeps the workspace", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { workspaceId: "ws-shared" });
+  addChat(host, "branch-namer", "ws-shared", { internal: true });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), ["run-1"]);
+  assert.deepEqual(archivedWorkspaces(host), []);
+  assert.equal(host.agents.get("branch-namer")?.archivedAt, null);
 });
 
 test("workspace protection: every agent of the host is considered, not only the first page", async (t) => {
