@@ -1,0 +1,138 @@
+// Stage 1: the decision table of spec #1 for the `agent.turn.after` hook. The rows are checked
+// in order and the first match decides.
+import type { PluginHookContext, PluginHookEvents, PluginSettings } from "@getpaseo/plugin/server";
+import { enabledSchedule, settingsDefinition } from "../shared/settings";
+import { listOpenAgents } from "./agents";
+import { isSilent } from "./answer";
+import { createSerialQueue } from "./serial";
+import { log, stage1Text, type WorkspaceResult } from "./texts";
+import { readFirstTurn } from "./timeline";
+
+type PaseoApi = PluginHookContext["paseo"];
+type TurnAfter = PluginHookEvents["agent.turn.after"];
+
+export const MARKER_KEY = "switchboard/handled";
+const SCHEDULE_LABEL = "paseo.schedule-id";
+const PARENT_LABEL = "paseo.parent-agent-id";
+
+/** Why row 4 applies; fixed words for the log. */
+export type SkipReason =
+  | "outcome-failed"
+  | "outcome-canceled"
+  | "pending-permission"
+  | "archived"
+  | "timeline-unreadable"
+  | "more-than-one-turn"
+  | "no-assistant-text";
+
+type Decision =
+  | { row: "nothing" }
+  | { row: "skip"; scheduleId: string; reason: SkipReason }
+  | { row: "archive"; scheduleId: string; workspaceId: string | null }
+  | { row: "report"; scheduleId: string };
+
+interface Stage1Deps {
+  settings: PluginSettings<typeof settingsDefinition.schema>;
+  now: () => Date;
+}
+
+function hasMarker(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
+  return metadata?.[MARKER_KEY] !== undefined && metadata[MARKER_KEY] !== null;
+}
+
+export function createStage1(deps: Stage1Deps) {
+  async function decide(event: TurnAfter, paseo: PaseoApi): Promise<Decision> {
+    // Row 1: background agents and subagents are not runs.
+    if (event.agent.background || event.agent.parentAgentId !== null) return { row: "nothing" };
+    const agent = paseo.agents.ref(event.agent.id);
+    const refreshed = await agent.refresh();
+    if (!refreshed) return { row: "nothing" };
+    const snapshot = refreshed.agent;
+    if (snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined) return { row: "nothing" };
+
+    // Row 2: only runs of enabled schedules.
+    const scheduleId = snapshot.labels[SCHEDULE_LABEL];
+    if (scheduleId === undefined) return { row: "nothing" };
+    const settings = await deps.settings.read();
+    if (settings.status !== "ready" || !enabledSchedule(settings.values, scheduleId)) return { row: "nothing" };
+
+    // Row 3: every run is handled at most once.
+    if (hasMarker(event.agent.metadata) || hasMarker(snapshot.metadata)) return { row: "nothing" };
+
+    // Row 4: anything but a plain, finished first turn is left to the owner.
+    const skip = (reason: SkipReason): Decision => ({ row: "skip", scheduleId, reason });
+    if (event.outcome.kind === "failed") return skip("outcome-failed");
+    if (event.outcome.kind === "canceled") return skip("outcome-canceled");
+    if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
+    if (snapshot.archivedAt) return skip("archived");
+    const turn = await readFirstTurn(agent, event.turnId);
+    if (turn.kind === "unreadable") return skip("timeline-unreadable");
+    if (turn.kind === "more-than-one-turn") return skip("more-than-one-turn");
+    if (turn.answer === null) return skip("no-assistant-text");
+
+    // Rows 5 and 6.
+    if (isSilent(turn.answer)) return { row: "archive", scheduleId, workspaceId: snapshot.workspaceId ?? null };
+    return { row: "report", scheduleId };
+  }
+
+  /** Archives the run's workspace only when no other non-archived agent is in it. */
+  async function archiveWorkspace(paseo: PaseoApi, runId: string, workspaceId: string | null): Promise<WorkspaceResult> {
+    if (workspaceId === null) return { kind: "none" };
+    try {
+      const open = await listOpenAgents(paseo, true);
+      if (open.some((e) => e.agent.workspaceId === workspaceId && e.agent.id !== runId)) {
+        return { kind: "kept-shared", workspaceId };
+      }
+    } catch {
+      return { kind: "kept-unknown", workspaceId };
+    }
+    try {
+      const result = await paseo.workspaces.ref(workspaceId).archive();
+      if (result.error) return { kind: "failed", workspaceId, error: new Error(result.error) };
+      return { kind: "archived", workspaceId };
+    } catch (error) {
+      return { kind: "failed", workspaceId, error };
+    }
+  }
+
+  /** Writes the marker, then acts. Returns the decision's log line. */
+  async function act(paseo: PaseoApi, runId: string, decision: Exclude<Decision, { row: "nothing" }>): Promise<string> {
+    const agent = paseo.agents.ref(runId);
+    const { scheduleId } = decision;
+    const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
+    try {
+      await agent.setMetadata({ [MARKER_KEY]: { outcome, at: deps.now().toISOString() } });
+    } catch (error) {
+      return stage1Text.markerFailed(runId, scheduleId, error);
+    }
+    switch (decision.row) {
+      case "skip":
+        return stage1Text.skipped(runId, scheduleId, decision.reason);
+      case "report":
+        return stage1Text.reported(runId, scheduleId);
+      case "archive":
+        try {
+          await agent.archive();
+        } catch (error) {
+          return stage1Text.archiveFailed(runId, scheduleId, error);
+        }
+        return stage1Text.archived(runId, scheduleId, await archiveWorkspace(paseo, runId, decision.workspaceId));
+    }
+  }
+
+  /** The `agent.turn.after` handler. It never throws; one run is handled at a time. */
+  function turnAfter(event: TurnAfter, paseo: PaseoApi): Promise<void> {
+    const runId = event.agent.id;
+    return queue.run(runId, async () => {
+      try {
+        const decision = await decide(event, paseo);
+        if (decision.row !== "nothing") log(await act(paseo, runId, decision));
+      } catch (error) {
+        log(stage1Text.unexpected(runId, error));
+      }
+    });
+  }
+
+  const queue = createSerialQueue();
+  return { turnAfter };
+}

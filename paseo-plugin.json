@@ -1,0 +1,8 @@
+{
+  "id": "switchboard",
+  "name": "Switchboard",
+  "description": "Archives scheduled runs that have nothing to report and keeps the others open",
+  "requirements": {
+    "paseo": ">=0.18.2"
+  }
+}

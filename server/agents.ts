@@ -1,0 +1,35 @@
+import type { PluginHookContext } from "@getpaseo/plugin/server";
+
+type PaseoApi = PluginHookContext["paseo"];
+type AgentEntry = Awaited<ReturnType<PaseoApi["agents"]["list"]>>["entries"][number];
+
+const PAGE_SIZE = 200;
+/** The most pages read; a host with more agents than this counts as unknown. */
+const MAX_PAGES = 50;
+
+export class IncompleteListError extends Error {
+  constructor() {
+    super("The agent list did not end within the page limit");
+  }
+}
+
+/**
+ * Every non-archived agent of the host, page by page. With `includeBackground`, background agents
+ * too. Throws when the list cannot be read completely, so callers can fail closed.
+ */
+export async function listOpenAgents(paseo: PaseoApi, includeBackground: boolean): Promise<AgentEntry[]> {
+  const entries: AgentEntry[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await paseo.agents.list({
+      includeBackground,
+      filter: { includeArchived: false, includeBackground },
+      page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
+    });
+    entries.push(...result.entries.filter((e) => !e.agent.archivedAt));
+    if (!result.pageInfo.hasMore) return entries;
+    if (!result.pageInfo.nextCursor) throw new IncompleteListError();
+    cursor = result.pageInfo.nextCursor;
+  }
+  throw new IncompleteListError();
+}
