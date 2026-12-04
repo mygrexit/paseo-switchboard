@@ -12,7 +12,7 @@ type PaseoApi = PluginHookContext["paseo"];
 type TurnAfter = PluginHookEvents["agent.turn.after"];
 
 export const MARKER_KEY = "switchboard/handled";
-const SCHEDULE_LABEL = "paseo.schedule-id";
+export const SCHEDULE_LABEL = "paseo.schedule-id";
 const PARENT_LABEL = "paseo.parent-agent-id";
 
 /** Why row 4 applies; fixed words for the log. */

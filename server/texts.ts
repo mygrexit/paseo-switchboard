@@ -48,9 +48,10 @@ export const stage1Text = {
   unexpected: (agentId: string, error: unknown) => `${PREFIX} stage 1 stopped for agent ${agentId}: ${brief(error)}`,
 };
 
-/** RPC failures, logged by the server before answering. */
+/** RPC failures: the line for the log and the fixed text the settings screen gets. */
 export const rpcText = {
   failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${brief(error)}`,
+  agentsUnlisted: "The agents could not be listed",
 };
 
 export function log(line: string): void {
