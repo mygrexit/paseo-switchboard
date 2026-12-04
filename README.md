@@ -2,7 +2,8 @@
 
 A [Paseo](https://github.com/getpaseo/paseo) plugin that tidies up scheduled runs. For each schedule
 you enable, it reads the first answer of every run. A run that answers `silent` is archived, with its
-workspace when no other agent is in it. Every other run stays open for you to read.
+workspace when no other agent is in it. Every other run stays open for you to read and, if push is on
+for its schedule, sends you a short push.
 
 Requires Paseo 0.18.2 or later. Plugin id `switchboard`, npm package `paseo-switchboard`.
 
@@ -13,6 +14,8 @@ Requires Paseo 0.18.2 or later. Plugin id `switchboard`, npm package `paseo-swit
    schedule IDs it sees on open run agents, or take them from `paseo schedule ls`.
 3. Turn **Archive on finish** off for those schedules. Otherwise Paseo archives each run itself and
    Switchboard leaves it alone.
+4. Push is on for each added schedule; switch it off per schedule on the same page. The language of
+   push texts (English or German) is set there too.
 
 ## Answer protocol for scheduled runs
 
@@ -25,6 +28,19 @@ The first non-empty line of a run's first answer decides:
 
 Text that only resembles `silent`, such as `**silent**`, `` `silent` ``, `silently` or `silent – but`,
 counts as a report, so nothing with content is archived.
+
+## Push for a report
+
+The push is built from fixed texts only; no other character of the answer reaches it. Tapping it opens
+the run's chat.
+
+- Title: the run's Paseo project name, or "Scheduled run" when the run has no project.
+- Body: for a report line in the format above, the count and the tags in the order given, for example
+  `3 deadline reply` gives "3 new suggestions · Deadline · Reply possible" (German: "3 neue Vorschläge
+  · Frist · Antwort möglich"); `info` reads "FYI" ("zur Info"). Any other first line, such as `0`,
+  `123`, an unknown or repeated tag, free text or Markdown, gives "New report" ("Neuer Bericht").
+
+A push is sent at most once per run and never retried; a rate-limited or failed push is only logged.
 
 ## What is never touched
 

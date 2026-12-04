@@ -17,6 +17,10 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 - **Marker**: the metadata entry `switchboard/handled` on a run agent, with the value
   `{ "outcome": "skipped" | "archived" | "reported", "at": <ISO time> }`. It is written before any
   action and makes every stage-1 action happen at most once per run, also across restarts.
+- **Push**: the one notification a report run of a schedule with `push` on sends, keyed
+  `switchboard:run:<agentId>` and opening the run's chat. Title and body are built from fixed texts in
+  the settings' `pushLanguage` (`en` or `de`), the project name and the parsed report line; never
+  retried.
 - **Workspace protection**: a silent run's workspace is archived only when no other non-archived agent
   (background agents included) is in it.
 

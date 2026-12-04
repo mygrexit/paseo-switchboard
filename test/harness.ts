@@ -2,6 +2,8 @@
 // Paseo API that hooks and RPC handlers receive. It behaves like Paseo 0.18.2 where the plugin can
 // observe it: snapshots from `refresh()`, whole-turn timeline pages, agent listing that hides
 // archived and background agents unless asked, and workspace archive that archives its agents.
+// Notifications are recorded and answer as `notify.result` says (sent, deduplicated, rate_limited
+// or a thrown error).
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
