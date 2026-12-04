@@ -37,6 +37,14 @@ test("the plugin registers a host-scope settings document with the id switchboar
   assert.equal(definition.scope, "host");
 });
 
+test("settings: pushLanguage is en by default and can be de", (t) => {
+  const host = start(t);
+  const schema = host.settingsDefinition().schema;
+  assert.equal(schema.parse({}).pushLanguage, "en");
+  assert.equal(schema.parse({ pushLanguage: "de" }).pushLanguage, "de");
+  assert.equal(schema.safeParse({ pushLanguage: "fr" }).success, false);
+});
+
 test("settings: schedules is empty by default; an entry is { scheduleId, push } with push on by default", (t) => {
   const host = start(t);
   const schema = host.settingsDefinition().schema;

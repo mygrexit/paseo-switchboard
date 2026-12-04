@@ -1,77 +1,12 @@
 // Stage 1, as the owner sees it: runs of enabled schedules that answer `silent` disappear,
 // everything else stays as it is. Expected values come from spec #1 ("Terms", "Stage 1: decision
 // table") and ticket #2.
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createPlugin } from "../server/plugin";
-import { answer, createHost, prompt, type FakeAgent, type Host } from "./harness";
-
-const NOW = "2026-12-04T08:30:00.000Z";
-const MARKER = "switchboard/handled";
-
-function start(t: TestContext, settings: unknown = { schedules: [{ scheduleId: "sched-1", push: true }] }): Host {
-  const host = createHost();
-  t.after(() => host.restoreConsole());
-  host.setSettings(settings);
-  const stop = createPlugin(host.server, { now: () => new Date(NOW) });
-  t.after(() => stop());
-  return host;
-}
-
-interface RunOptions extends Partial<FakeAgent> {
-  /** The first answer, as one assistant message of the first turn. */
-  says?: string;
-  scheduleId?: string | null;
-}
-
-function addRun(host: Host, options: RunOptions = {}): FakeAgent {
-  const { says = "silent", scheduleId = "sched-1", ...over } = options;
-  const id = over.id ?? "run-1";
-  const workspaceId = "workspaceId" in over ? over.workspaceId : `ws-${id}`;
-  if (workspaceId && !host.workspaces.has(workspaceId)) {
-    host.workspaces.set(workspaceId, { id: workspaceId, projectId: "prj-a", projectName: "Alpha", cwd: "/projects/alpha", archivedAt: null });
-  }
-  const agent: FakeAgent = {
-    id,
-    workspaceId,
-    cwd: "/projects/alpha",
-    provider: "claude",
-    title: "Status report",
-    labels: scheduleId === null ? {} : { "paseo.schedule-id": scheduleId, "paseo.schedule-run": `run-of-${id}` },
-    metadata: {},
-    archivedAt: null,
-    pendingPermissions: [],
-    background: false,
-    timeline: [prompt("Write the status report.", "t1"), answer(says, "t1")],
-    ...over,
-  };
-  host.agents.set(id, agent);
-  return agent;
-}
-
-function turnAfter(agent: FakeAgent, over: Record<string, unknown> = {}) {
-  return {
-    agent: {
-      id: agent.id,
-      workspaceId: agent.workspaceId ?? null,
-      parentAgentId: null,
-      provider: agent.provider,
-      cwd: agent.cwd,
-      title: agent.title,
-      background: agent.background,
-      metadata: structuredClone(agent.metadata),
-    },
-    turnId: "t1",
-    outcome: { kind: "completed" },
-    ...over,
-  };
-}
-
-const archivedAgents = (host: Host) => host.ops("agent.archive").map((c) => c.id);
-const archivedWorkspaces = (host: Host) => host.ops("workspace.archive").map((c) => c.id);
-const marker = (host: Host, id = "run-1") => host.agents.get(id)?.metadata[MARKER];
+import { answer, prompt, type FakeAgent, type Host } from "./harness";
+import { addRun, archivedAgents, archivedWorkspaces, marker, MARKER, NOW, start, turnAfter } from "./runs";
 
 test("a silent run of an enabled schedule is archived with its workspace", async (t) => {
   const host = start(t);

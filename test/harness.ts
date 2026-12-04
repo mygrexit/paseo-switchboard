@@ -2,6 +2,8 @@
 // Paseo API that hooks and RPC handlers receive. It behaves like Paseo 0.18.2 where the plugin can
 // observe it: snapshots from `refresh()`, whole-turn timeline pages, agent listing that hides
 // archived, background and internal agents unless asked, and workspace archive that archives its agents.
+// Notifications are recorded and answer as `notify.result` says (sent, deduplicated, rate_limited
+// or a thrown error).
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -88,7 +90,10 @@ export function createHost() {
 
   /** Everything the plugin did to Paseo, in order. */
   const calls: Array<{ op: string; id?: string; arg?: unknown }> = [];
+  /** Every `notifications.send` input, in order. */
   const notifications: unknown[] = [];
+  /** What `notifications.send` answers: one of Paseo's results, or a thrown error. */
+  const notify: { result: "sent" | "deduplicated" | "rate_limited" | "throw" } = { result: "sent" };
 
   function snapshot(a: FakeAgent) {
     return {
@@ -277,8 +282,11 @@ export function createHost() {
     },
     notifications: {
       async send(input: unknown) {
-        notifications.push(input);
-        return { status: "sent", notificationId: `n${notifications.length}` };
+        notifications.push(structuredClone(input));
+        calls.push({ op: "notifications.send" });
+        if (notify.result === "throw") throw new Error("notification service unavailable");
+        if (notify.result === "sent") return { status: "sent", notificationId: `n${notifications.length}` };
+        return { status: notify.result };
       },
     },
   } as unknown as PluginServerContext;
@@ -301,6 +309,7 @@ export function createHost() {
     fail,
     calls,
     notifications,
+    notify,
     logs,
     /** Stores a raw settings document, as the settings screen would. */
     setSettings(values: unknown) {

@@ -1,11 +1,11 @@
 // Stage 1: the decision table of spec #1 for the `agent.turn.after` hook. The rows are checked
 // in order and the first match decides.
-import type { PluginHookContext, PluginHookEvents, PluginSettings } from "@getpaseo/plugin/server";
+import type { PluginHookContext, PluginHookEvents, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
 import { enabledSchedule, settingsDefinition } from "../shared/settings";
 import { listOpenAgents } from "./agents";
-import { isSilent } from "./answer";
+import { isSilent, reportLine } from "./answer";
 import { createSerialQueue } from "./serial";
-import { log, stage1Text, type WorkspaceResult } from "./texts";
+import { log, pushText, stage1Text, type PushResult, type WorkspaceResult } from "./texts";
 import { readFirstTurn } from "./timeline";
 
 type PaseoApi = PluginHookContext["paseo"];
@@ -30,10 +30,11 @@ type Decision =
   | { row: "nothing" }
   | { row: "skip"; scheduleId: string; reason: SkipReason }
   | { row: "archive"; scheduleId: string; workspaceId: string | null }
-  | { row: "report"; scheduleId: string };
+  | { row: "report"; scheduleId: string; push: { title: string; body: string } | null };
 
 interface Stage1Deps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
+  notifications: PluginNotifications;
   now: () => Date;
 }
 
@@ -55,7 +56,9 @@ export function createStage1(deps: Stage1Deps) {
     const scheduleId = snapshot.labels[SCHEDULE_LABEL];
     if (scheduleId === undefined) return { row: "nothing" };
     const settings = await deps.settings.read();
-    if (settings.status !== "ready" || !enabledSchedule(settings.values, scheduleId)) return { row: "nothing" };
+    if (settings.status !== "ready") return { row: "nothing" };
+    const schedule = enabledSchedule(settings.values, scheduleId);
+    if (!schedule) return { row: "nothing" };
 
     // Row 3: every run is handled at most once.
     if (hasMarker(event.agent.metadata) || hasMarker(snapshot.metadata)) return { row: "nothing" };
@@ -76,7 +79,24 @@ export function createStage1(deps: Stage1Deps) {
 
     // Rows 5 and 6.
     if (isSilent(turn.answer)) return { row: "archive", scheduleId, workspaceId: snapshot.workspaceId ?? null };
-    return { row: "report", scheduleId };
+    const push = schedule.push
+      ? pushText(settings.values.pushLanguage, refreshed.project?.projectName ?? null, reportLine(turn.answer))
+      : null;
+    return { row: "report", scheduleId, push };
+  }
+
+  /** Sends a report run's push once; never retried, never throws. */
+  async function sendPush(runId: string, push: { title: string; body: string }): Promise<PushResult> {
+    try {
+      const result = await deps.notifications.send({
+        ...push,
+        key: `switchboard:run:${runId}`,
+        open: { type: "agent", agentId: runId },
+      });
+      return { kind: result.status };
+    } catch (error) {
+      return { kind: "failed", error };
+    }
   }
 
   /** Archives the run's workspace only when no other non-archived agent is in it. */
@@ -113,7 +133,7 @@ export function createStage1(deps: Stage1Deps) {
       case "skip":
         return stage1Text.skipped(runId, scheduleId, decision.reason);
       case "report":
-        return stage1Text.reported(runId, scheduleId);
+        return stage1Text.reported(runId, scheduleId, decision.push ? await sendPush(runId, decision.push) : { kind: "off" });
       case "archive":
         try {
           await agent.archive();

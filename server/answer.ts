@@ -18,3 +18,24 @@ export function isSilent(firstAnswer: string): boolean {
   const word = line.endsWith(".") ? line.slice(0, -1) : line;
   return word.toLowerCase() === "silent";
 }
+
+/** A report line that matches the protocol: the count and the tags in the order given. */
+export interface ReportLine {
+  count: number;
+  tags: ReportTag[];
+}
+export type ReportTag = "deadline" | "reply" | "info";
+const TAGS: ReadonlySet<string> = new Set<ReportTag>(["deadline", "reply", "info"]);
+
+/**
+ * The report line of a report is its first non-empty line, trimmed. It matches when it is a number
+ * from 1 to 99 followed by zero to three distinct tags, separated by single spaces, in any case.
+ * Anything else is generic (`null`).
+ */
+export function reportLine(report: string): ReportLine | null {
+  const [number, ...words] = firstLine(report).toLowerCase().split(" ");
+  if (number === undefined || !/^[1-9][0-9]?$/.test(number)) return null;
+  if (words.length > 3 || new Set(words).size !== words.length) return null;
+  if (!words.every((word) => TAGS.has(word))) return null;
+  return { count: Number(number), tags: words as ReportTag[] };
+}
