@@ -19,6 +19,7 @@ const PARENT_LABEL = "paseo.parent-agent-id";
 export type SkipReason =
   | "outcome-failed"
   | "outcome-canceled"
+  | "outcome-not-completed"
   | "pending-permission"
   | "archived"
   | "timeline-unreadable"
@@ -61,8 +62,11 @@ export function createStage1(deps: Stage1Deps) {
 
     // Row 4: anything but a plain, finished first turn is left to the owner.
     const skip = (reason: SkipReason): Decision => ({ row: "skip", scheduleId, reason });
-    if (event.outcome.kind === "failed") return skip("outcome-failed");
-    if (event.outcome.kind === "canceled") return skip("outcome-canceled");
+    // Anything but `completed` counts, including outcome kinds a later Paseo adds.
+    const kind: string = event.outcome.kind;
+    if (kind !== "completed") {
+      return skip(kind === "failed" ? "outcome-failed" : kind === "canceled" ? "outcome-canceled" : "outcome-not-completed");
+    }
     if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
     if (snapshot.archivedAt) return skip("archived");
     const turn = await readFirstTurn(agent, event.turnId);

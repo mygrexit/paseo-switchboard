@@ -17,7 +17,7 @@ export type FirstTurn =
 export async function readFirstTurn(agent: AgentHandle, turnId: string | null): Promise<FirstTurn> {
   let page: Page;
   try {
-    page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+    page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
   } catch {
     return { kind: "unreadable" };
   }

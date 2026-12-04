@@ -1,7 +1,7 @@
 // A fake Paseo host: the plugin server context (settings, hooks, RPC, notifications) and the
 // Paseo API that hooks and RPC handlers receive. It behaves like Paseo 0.18.2 where the plugin can
 // observe it: snapshots from `refresh()`, whole-turn timeline pages, agent listing that hides
-// archived and background agents unless asked, and workspace archive that archives its agents.
+// archived, background and internal agents unless asked, and workspace archive that archives its agents.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -33,6 +33,8 @@ export interface FakeAgent {
   archivedAt: string | null;
   pendingPermissions: unknown[];
   background: boolean;
+  /** Paseo's internal helper agents (branch-name and git-metadata generators). */
+  internal?: boolean;
   timeline: TimelineEntry[] | "unreadable";
 }
 
@@ -216,6 +218,8 @@ export function createHost() {
         const matching = [...agents.values()].filter((a) => {
           if (a.archivedAt && filter.includeArchived !== true) return false;
           if (a.background && !includeBackground) return false;
+          // As Paseo's agent list: internal agents only with `filter.includeInternal`.
+          if (a.internal && filter.includeInternal !== true) return false;
           for (const [k, v] of Object.entries((filter.labels ?? {}) as Record<string, string>)) if (a.labels[k] !== v) return false;
           return true;
         });
