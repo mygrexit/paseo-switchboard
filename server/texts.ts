@@ -353,7 +353,7 @@ export function schedulePushText(language: PushLanguage, projectName: string): {
   return { title, body: language === "de" ? "Neuer Zeitplan von einem Agenten" : "New schedule by an agent" };
 }
 
-/** The longest name an agent may give a schedule. */
+/** The longest name an agent may give a schedule, in characters (Unicode code points). */
 export const SCHEDULE_NAME_LIMIT = 80;
 
 /**

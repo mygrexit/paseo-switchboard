@@ -109,7 +109,7 @@ export async function newSchedule(
   if (prompt.trim() === "" || prompt.includes("\0")) return refused("bad-prompt");
 
   const name = optionalText(fields.name);
-  if (name === undefined || (name !== null && (name.length > SCHEDULE_NAME_LIMIT || name.includes("\0")))) return refused("bad-name");
+  if (name === undefined || (name !== null && ([...name].length > SCHEDULE_NAME_LIMIT || name.includes("\0")))) return refused("bad-name");
 
   // Provider and mode: exactly a pair the owner approved for this project. No default.
   const { provider, mode } = fields;
