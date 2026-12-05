@@ -3,6 +3,7 @@
 // 127.0.0.1; codes, limits and defaults come from the spec.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { connect } from "node:net";
 import type { FakeProject } from "./harness";
 import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
 
@@ -261,3 +262,69 @@ for (const [what, breakage] of Object.entries(BREAKAGES)) {
     assert.equal((await allowed()).status, 202);
   });
 }
+
+/**
+ * Writes raw bytes to the listener (all at once, or in parts) and returns what came back until the
+ * server closed the connection, or after `ms`. With `abort` the client goes away after writing.
+ */
+async function raw(port: number, parts: Array<string | Buffer>, options: { ms?: number; abort?: boolean } = {}): Promise<string> {
+  const socket = connect(port, "127.0.0.1");
+  await new Promise((resolve, reject) => {
+    socket.once("connect", resolve);
+    socket.once("error", reject);
+  });
+  let seen = "";
+  socket.on("data", (chunk) => (seen += chunk.toString("latin1")));
+  socket.on("error", () => undefined);
+  const closed = new Promise<void>((resolve) => socket.on("close", () => resolve()));
+  for (const part of parts) socket.write(part);
+  if (options.abort) {
+    socket.destroy();
+    return seen;
+  }
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, options.ms ?? 1000))]);
+  socket.destroy();
+  return seen;
+}
+
+test("hostile input never crashes the listener: each gets an answer or a closed connection, and the next request is served", async (t) => {
+  const { host, port, headers, allowed } = await ready(t, { rateLimitPerHour: 100 }, { limits: { headersTimeoutMs: 300, requestTimeoutMs: 500, checkIntervalMs: 50 } });
+  const identified = Object.entries(headers())
+    .map(([k, v]) => `${k}: ${v}\r\n`)
+    .join("");
+  const post = (extra: string, body: string | Buffer = "") => [`POST /message HTTP/1.1\r\nHost: 127.0.0.1\r\n${extra}\r\n`, body];
+  const json = (value: string) => post(`${identified}content-length: ${Buffer.byteLength(value)}\r\n`, value);
+  const cases: Record<string, Array<string | Buffer>> = {
+    "binary garbage": [Buffer.from([0, 255, 13, 10, 0, 1, 2, 13, 10, 13, 10])],
+    "a request line without a path": ["POST\r\n\r\n"],
+    "an unknown HTTP version": ["POST /message HTTP/9.9\r\nHost: x\r\n\r\n"],
+    "HTTP/1.0": ["POST /message HTTP/1.0\r\n\r\n"],
+    "headers over Node's limit": [`POST /message HTTP/1.1\r\nHost: x\r\nX-Pad: ${"a".repeat(20_000)}\r\n\r\n`],
+    "a header line without a colon": ["POST /message HTTP/1.1\r\nHost: x\r\nno colon here\r\n\r\n"],
+    "a URL of 8 KB": [`POST /${"m".repeat(8192)} HTTP/1.1\r\nHost: x\r\n\r\n`],
+    "a CONNECT request": ["CONNECT 127.0.0.1:1 HTTP/1.1\r\nHost: x\r\n\r\n"],
+    "Content-Length that is not a number": post("content-length: abc\r\n", "{}"),
+    "a negative Content-Length": post("content-length: -1\r\n", "{}"),
+    "two different Content-Lengths": post("content-length: 2\r\ncontent-length: 3\r\n", "{}"),
+    "Content-Length and chunked together": post("content-length: 2\r\ntransfer-encoding: chunked\r\n", "2\r\n{}\r\n0\r\n\r\n"),
+    "a broken chunk": post(`${identified}transfer-encoding: chunked\r\n`, "zz\r\n{}\r\n"),
+    "a body of invalid UTF-8": post(`${identified}content-length: 4\r\n`, Buffer.from([0xff, 0xfe, 0xc3, 0x28])),
+    "deeply nested JSON": json(`{"text":"x","to":${"[".repeat(5000)}${"]".repeat(5000)}}`),
+    "an unterminated JSON nest": json("[".repeat(16_000)),
+    "a __proto__ field": json('{"__proto__":{"text":"hello"},"to":"Beta"}'),
+    "a body shorter than declared, then nothing": post(`${identified}content-length: 100\r\n`, '{"to":'),
+    "two pipelined requests": [...json('{"to":"Nowhere","text":"hello"}'), ...json('{"to":"Nowhere","text":"hello"}')],
+    "an agent ID with non-ASCII bytes": post(`authorization: Bearer ${TOKEN}\r\nx-switchboard-agent: agent-é\r\nx-switchboard-badge: 00\r\ncontent-length: 2\r\n`, "{}"),
+  };
+  for (const [what, parts] of Object.entries(cases)) {
+    const seen = await raw(port, parts);
+    assert.doesNotMatch(seen, /^HTTP\/1\.1 [235]\d\d /, `${what}: no success and no server error`);
+  }
+  // Clients that go away in the middle of the headers or the body.
+  await raw(port, ["POST /message HTTP/1.1\r\nHost: x\r\n"], { abort: true });
+  await raw(port, post(`${identified}content-length: 100\r\n`, '{"to":'), { abort: true });
+  // Many at once.
+  await Promise.all(Array.from({ length: 50 }, () => raw(port, post("content-length: 2\r\n", "{}"))));
+  assert.equal((await allowed()).status, 202, "the listener still serves");
+  assert.ok(!host.logs.some((line) => /TypeError|RangeError|stack/i.test(line)), host.logs.join("\n"));
+});
