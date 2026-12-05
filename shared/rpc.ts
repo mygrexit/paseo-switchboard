@@ -45,3 +45,19 @@ export const listsRpc = defineRpc({
   }),
 });
 export type Lists = z.output<typeof listsRpc.output>;
+
+/**
+ * The agent schedules the plugin recorded (stage 3), oldest first, and whether the private folder
+ * that holds them can be used. Never a prompt: the plugin does not keep one.
+ */
+export const agentSchedulesRpc = defineRpc({
+  name: "switchboard.agent-schedules",
+  input: z.object({}),
+  output: z.object({
+    schedules: z.array(
+      z.object({ id: z.string(), projectId: z.string(), createdBy: z.string(), created: z.string(), expiresAt: z.string() }),
+    ),
+    usable: z.boolean(),
+  }),
+});
+export type AgentScheduleRow = z.output<typeof agentSchedulesRpc.output>["schedules"][number];
