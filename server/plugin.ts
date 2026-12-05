@@ -1,4 +1,6 @@
+import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
+import type { ZodType, z } from "zod";
 import {
   agentSchedulesRpc,
   deleteAgentScheduleRpc,
@@ -11,7 +13,7 @@ import {
   tokenStatusRpc,
 } from "../shared/rpc";
 import { projectsWithSettings, settingsDefinition, stage3Rules } from "../shared/settings";
-import { agentSchedulesOf, isAgentSchedule, readListed, scheduleRow } from "./agent-schedules";
+import { agentSchedulesOf, isAgentSchedule, readListed, scheduleRow, type CliDeps } from "./agent-schedules";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
 import { readLists } from "./lists";
@@ -22,9 +24,24 @@ import { SCHEDULE_LABEL } from "./run-decision";
 import { createStage1 } from "./stage1";
 import { createStage2, type Stage2Limits } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
-import { listenerStatusText, log, rpcText, stage2Text } from "./texts";
+import { carriesScreenText, listenerStatusText, log, rpcError, rpcText, stage2Text, type ScreenText } from "./texts";
 import { within } from "./within";
 import { deleteOwnerSchedule } from "./writes";
+
+type PaseoApi = PluginHookContext["paseo"];
+
+/** An RPC's answer as `server.handle` takes it (the plugin package's `PluginWireInput`, which it does not export). */
+type Wire<Value> = Value extends Uint8Array ? Uint8Array : Value;
+
+/** What an RPC's handler gets of its one time limit. */
+interface RpcTime {
+  /** What is left of it, at least 1 ms. */
+  left(): number;
+  /** The limit for a Paseo call started now: what is left, at most the limit for one Paseo call. */
+  paseoMs(): number;
+  /** The CLI's settings for a call started now, with what is left as its limit. */
+  cli(): CliDeps;
+}
 
 export interface RpcLimits {
   /** Time limit for one RPC, all its calls together; below Paseo's 30 s limit for a plugin request. */
@@ -49,7 +66,7 @@ function openStore(deps: PluginDeps): PrivateStore | null {
   try {
     return openPrivateStore(privateDir(deps.env ?? process.env), deps.uid ?? process.getuid?.());
   } catch (error) {
-    log(stage2Text.storeRefused(error));
+    log(stage2Text.storeUnusable(error));
     return null;
   }
 }
@@ -79,7 +96,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * The one time limit of an RPC, started when the RPC begins: each call it makes gets what is left
    * of it (a Paseo call no more than its own limit), so the calls together never exceed it.
    */
-  const rpcTime = () => {
+  const rpcTime = (): RpcTime => {
     const end = Date.now() + limits.rpcMs;
     // At least 1 ms: a CLI time limit of 0 would mean none.
     const left = () => Math.max(1, end - Date.now());
@@ -103,17 +120,32 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   ];
 
-  server.handle(seenSchedulesRpc, async (_input, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    const time = rpcTime();
-    let agents;
-    try {
-      // One call per page, each with its own limit; the RPC's limit holds for all pages together.
-      agents = await within(listOpenAgents(paseo, false, time.paseoMs()), time.left());
-    } catch (error) {
-      log(rpcText.failed(seenSchedulesRpc.name, error));
-      throw new Error(rpcText.agentsUnlisted);
-    }
+  /**
+   * Registers an RPC. It keeps the Paseo API and gives `handler` the RPC's one time limit. An error
+   * the handler raises with `rpcError` reaches the settings screen as it is; any other is logged in
+   * one line and becomes the RPC's fixed screen text `failure`, so no error's own text reaches the
+   * screen.
+   */
+  function rpc<I extends ZodType, O extends ZodType>(
+    contract: PluginRpcContract<I, O>,
+    failure: ScreenText,
+    handler: (input: z.output<I>, paseo: PaseoApi, time: RpcTime) => Wire<z.input<O>> | Promise<Wire<z.input<O>>>,
+  ): void {
+    server.handle(contract, async (input, { paseo }) => {
+      stage2.keepPaseo(paseo);
+      try {
+        return await handler(input, paseo, rpcTime());
+      } catch (error) {
+        if (carriesScreenText(error)) throw error;
+        log(rpcText.failed(contract.name, error));
+        throw rpcError[failure]();
+      }
+    });
+  }
+
+  rpc(seenSchedulesRpc, "agentsUnlisted", async (_input, paseo, time) => {
+    // One call per page, each with its own limit; the RPC's limit holds for all pages together.
+    const agents = await within(listOpenAgents(paseo, false, time.paseoMs()), time.left());
     const ids = new Set<string>();
     for (const { agent } of agents) {
       const id = agent.labels[SCHEDULE_LABEL];
@@ -122,29 +154,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { scheduleIds: [...ids].sort() };
   });
 
-  server.handle(listsRpc, async (_input, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    try {
-      return await readLists(paseo, rpcTime().paseoMs());
-    } catch (error) {
-      log(rpcText.failed(listsRpc.name, error));
-      throw new Error(rpcText.listsUnread);
-    }
-  });
+  rpc(listsRpc, "listsUnread", (_input, paseo, time) => readLists(paseo, time.paseoMs()));
 
-  server.handle(pairNotesRpc, async (_input, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    const time = rpcTime();
-    let read;
-    try {
-      read = await Promise.all([readLists(paseo, time.paseoMs()), within(settings.read(), time.paseoMs())]);
-    } catch (error) {
-      log(rpcText.failed(pairNotesRpc.name, error));
-      throw new Error(rpcText.rulesUnchecked);
-    }
-    const [lists, state] = read;
+  rpc(pairNotesRpc, "rulesUnchecked", async (_input, paseo, time) => {
+    const [lists, state] = await Promise.all([readLists(paseo, time.paseoMs()), within(settings.read(), time.paseoMs())]);
     // An invalid document has no rules the plugin can tell; the screen shows that the check failed.
-    if (state.status !== "ready") throw new Error(rpcText.rulesUnchecked);
+    if (state.status !== "ready") throw rpcError.rulesUnchecked();
     return { rules: pairNotes(state.values.pairs, lists) };
   });
 
@@ -159,7 +174,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * those the settings name, whether or not stage 3 is on for them; with the settings. Null, logged under
    * `rpc`, when either read fails or the settings are not valid.
    */
-  const knownProjects = async (paseo: PluginHookContext["paseo"], rpc: string, ms: number) => {
+  const knownProjects = async (paseo: PaseoApi, rpc: string, ms: number) => {
     try {
       const [{ projects }, values] = await Promise.all([within(paseo.projects.list(), ms), settingsNow(ms)]);
       if (values === null) return null;
@@ -170,12 +185,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   };
 
-  server.handle(agentSchedulesRpc, async (_input, { paseo }) => {
-    stage2.keepPaseo(paseo);
+  rpc(agentSchedulesRpc, "notAnswered", async (_input, paseo, time) => {
     if (store === null) return { schedules: [], usable: false, listed: false };
-    const time = rpcTime();
     const known = await knownProjects(paseo, agentSchedulesRpc.name, time.paseoMs());
-    if (known === null) throw new Error(rpcText.projectsUnread);
+    if (known === null) throw rpcError.projectsUnread();
     const read = await readListed(time.cli());
     if (!read.ok) {
       log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
@@ -192,37 +205,27 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { schedules, usable: true, listed: true };
   });
 
-  server.handle(deleteAgentScheduleRpc, async ({ id }, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    if (store === null) throw new Error(rpcText.storeUnusable);
-    const time = rpcTime();
+  rpc(deleteAgentScheduleRpc, "scheduleNotDeleted", async ({ id }, paseo, time) => {
+    if (store === null) throw rpcError.storeUnusable();
     // Only an agent schedule Paseo's list shows with a valid mark reaches the CLI.
     const projects = async () => (await knownProjects(paseo, deleteAgentScheduleRpc.name, time.paseoMs()))?.projectIds ?? null;
     const outcome = await deleteOwnerSchedule(store.secret, time.cli, projects, id);
     if (!outcome.ok) {
       if (outcome.why === "unlisted") log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "ls", outcome.failure));
-      if (outcome.why === "projects-unread") throw new Error(rpcText.projectsUnread);
-      throw new Error(outcome.why === "unknown" ? rpcText.notAnAgentSchedule : rpcText.scheduleNotDeleted);
+      if (outcome.why === "projects-unread") throw rpcError.projectsUnread();
+      throw outcome.why === "unknown" ? rpcError.notAnAgentSchedule() : rpcError.scheduleNotDeleted();
     }
     if (!outcome.deleted.ok) {
       log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "delete", outcome.deleted.why));
-      throw new Error(rpcText.scheduleNotDeleted);
+      throw rpcError.scheduleNotDeleted();
     }
     log(rpcText.scheduleDeleted(id));
     return { deleted: true as const };
   });
 
-  server.handle(scheduleNotesRpc, async (_input, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    const time = rpcTime();
-    let state;
-    try {
-      state = await within(settings.read(), time.paseoMs());
-    } catch (error) {
-      log(rpcText.failed(scheduleNotesRpc.name, error));
-      throw new Error(rpcText.settingsUnread);
-    }
-    if (state.status !== "ready") throw new Error(rpcText.settingsUnread);
+  rpc(scheduleNotesRpc, "settingsUnread", async (_input, _paseo, time) => {
+    const state = await within(settings.read(), time.paseoMs());
+    if (state.status !== "ready") throw rpcError.settingsUnread();
     const ids = state.values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
     if (ids.length === 0) return { listed: true, unlisted: [] };
     // One `ls`, which needs no private folder.
@@ -234,27 +237,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { listed: true, unlisted: [...new Set(ids.filter((id) => !read.rows.has(id)))] };
   });
 
-  server.handle(tokenStatusRpc, (_input, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    return { set: store?.tokenHash() != null, usable: store !== null };
-  });
+  rpc(tokenStatusRpc, "notAnswered", () => ({ set: store?.tokenHash() != null, usable: store !== null }));
 
   // From memory only: no Paseo call, no CLI call.
-  server.handle(listenerStatusRpc, (_input, { paseo }) => {
-    stage2.keepPaseo(paseo);
+  rpc(listenerStatusRpc, "notAnswered", () => {
     const status = stage2.listenerStatus();
     return { ...status, text: listenerStatusText(status) };
   });
 
-  server.handle(setTokenRpc, ({ token }, { paseo }) => {
-    stage2.keepPaseo(paseo);
-    if (store === null) throw new Error(rpcText.storeUnusable);
-    try {
-      store.setTokenHash(sha256(token));
-    } catch (error) {
-      log(rpcText.failed(setTokenRpc.name, error));
-      throw new Error(rpcText.tokenNotStored);
-    }
+  rpc(setTokenRpc, "tokenNotStored", ({ token }) => {
+    if (store === null) throw rpcError.storeUnusable();
+    store.setTokenHash(sha256(token));
     log(stage2Text.tokenSet);
     return { set: true as const };
   });

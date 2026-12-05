@@ -69,16 +69,24 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
 - **One command, two success criteria** (the schedule delete in #100): call sites of one CLI command count
   different answers as success. Impossible by: one function per CLI command (`deleteInPaseo`). Enforced by: none
   yet.
-- **Error text outside `server/texts.ts`** (#81, #87): a log line or error carries text from an error message or
-  is built elsewhere. Impossible by: none. Enforced by: `check:rules` rule 2, widened in #109 (no `.message` or
-  `.stack` read in `server/texts.ts` either, no thrown literal); a text through a variable is not seen.
+- **Error text outside `server/texts.ts`** (#81, #87, and in #126 the workspace archive's error from Paseo's own
+  error string, the listener's from `String(error)`, the store's refusals and the incomplete agent list without a
+  code): a log line or error carries text from an error message or is built elsewhere. Impossible by: the plugin
+  has one error class, with a code, in `server/texts.ts`, and every error it raises is built by a factory there;
+  a log line carries only an error's code or class name (`failureOf`), and details are joined in `detailText`
+  (#126). Enforced by: `check:rules` rule 2 (#109, #126): outside `server/texts.ts` no error is built or defined,
+  whatever its argument; nowhere a `.message` or `.stack` read or a thrown literal. Not seen: a log line passed
+  to `log()` through a variable (a typed line was decided against in #109).
 - **Limit off at its bound** (#80): a limit does not hold at the value the owner sets. Impossible by: none.
   Enforced by: the question "Bounds" and its tests (`test/bounds.test.ts`, the rate-limit tests named there).
-- **Outlives the stop** (#117): the plugin's stop resolves while something the stopped instance began can still
-  take effect: a listener bound after the stop (#117), a CLI call that completes after it (see "Lost intent").
-  Impossible by: the listener's shutdown awaits the move under way, which closes what it opened once it sees the
-  shutdown (#117); Paseo disposes its API before the cleanup, so later Paseo calls fail. Enforced by: the stop
-  test in `test/listener.test.ts`.
+- **Outlives the stop** (#117, and in #126 three stop flags that could disagree): the plugin's stop resolves while
+  something the stopped instance began can still take effect: a listener bound after the stop (#117), a CLI call
+  that completes after it (see "Lost intent"). Impossible by: one stop flag, `stopped` in `createStage2`, set
+  first by its `close` and read by the request handler (every decision) and the listener (every move) (#126); the
+  listener's shutdown awaits the move under way, which closes what it opened once it sees the flag (#117);
+  Paseo disposes its API before the cleanup, so later Paseo calls fail. Enforced by: the stop test in
+  `test/listener.test.ts` and "a request under way when the plugin stops makes no write" in
+  `test/decided-before-write.test.ts`.
 
 ## README
 
@@ -91,11 +99,12 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
 
 - Tests reach the plugin through `server/plugin` only. The one exception is the settings page's pure draft module
   `client/draft`, which tests may import too; any other client module stays out of reach.
-- Log lines and error texts are built in `server/texts.ts`. Elsewhere in `server/` and `shared/`, no call of
-  `log()`, of `…Error(...)` or `…Refused(...)` (with or without `new`) or of `super(...)` starts with a string
-  or template literal, and no code writes to the console. Everywhere in `server/` and `shared/`,
-  `server/texts.ts` included, no code reads an error's `.message` or `.stack`, and no `throw` is followed by a
-  string or template literal. A text that reaches a call or a `throw` through a variable is not seen.
+- Log lines and errors are built in `server/texts.ts`. Elsewhere in `server/` and `shared/`, no call of `log()`
+  starts with a string or template literal; no error is built or defined, whatever its argument: no `new` of a
+  name ending in `Error` or `Refused`, no call of such a name, no `extends` of such a name, no `super(`; and no
+  code writes to the console. Everywhere in `server/` and `shared/`, `server/texts.ts` included, no code reads an
+  error's `.message` or `.stack`, and no `throw` is followed by a string or template literal. A text that
+  reaches `log()` through a variable is not seen.
 - Every write is made in `server/writes.ts`. Elsewhere in `server/` and `shared/`, no call of `.archive(`,
   `.send(`, `.setMetadata(` or `agents.create(`, and no CLI argument list that names `schedule` then `create` or
   `delete`.

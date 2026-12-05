@@ -4,7 +4,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, isIP } from "node:net";
 import type { ListenerStatus } from "./stage2";
-import { errorCode, listenerText, log } from "./texts";
+import { errorCode, listenerError, listenerText, log } from "./texts";
 
 export interface ListenerLimits {
   /** Time for a client to send its headers. */
@@ -84,12 +84,12 @@ export function createListener(limits: ListenerLimits, handler: Handler, stopped
       try {
         server.listen({ host: target.address, port: target.port, exclusive: true }, () => {
           server.off("error", failed);
-          server.on("error", (error) => log(listenerText.serverError(target, error)));
+          server.on("error", (error) => log(listenerText.serverFailed(target, error)));
           log(listenerText.listening(target));
           resolve({ server });
         });
       } catch (error) {
-        failed(error instanceof Error ? error : new Error(String(error)));
+        failed(error instanceof Error ? error : listenerError.notBound());
       }
     });
   }

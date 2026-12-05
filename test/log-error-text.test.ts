@@ -30,17 +30,30 @@ test("the token RPC when the hash cannot be stored: the log line gives the error
   assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
 });
 
-test("a refused private folder: the log line says only that an error was raised, not where", async (t) => {
+/** The end of a log line for an error the plugin raised itself: its code (issue #126), not a class name such as "Error". */
+const OWN_CODE = /: error \([A-Z][A-Z0-9_]*\)$/;
+
+test("a refused private folder: the log line gives the refusal's code, not where", async (t) => {
   const host = createHost();
   // A secret that is not one: the plugin refuses the folder itself, and its message names the file's path.
   mkdirSync(dataDir(host), { recursive: true, mode: 0o700 });
   writeFileSync(join(dataDir(host), "secret"), "not a secret", { mode: 0o600 });
   start(t, {}, {}, host);
-  assert.match(
-    lineWith(host, "the private folder cannot be used"),
-    /^switchboard: the private folder cannot be used, stage 2 stays off: error( \([A-Za-z]\w*\))?$/,
-  );
+  const line = lineWith(host, "the private folder cannot be used");
+  assert.match(line, /^switchboard: the private folder cannot be used, stage 2 stays off: error \(/);
+  assert.match(line, OWN_CODE);
   assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
+});
+
+test("an agent list that does not end: the RPC's log line gives the error's code", async (t) => {
+  const { host } = start(t);
+  // Paseo says there are more pages but gives no cursor to read them.
+  const list = host.paseo.agents.list;
+  host.paseo.agents.list = async (options) => ({ ...(await list(options)), pageInfo: { nextCursor: null, prevCursor: null, hasMore: true } });
+  await assert.rejects(host.rpc("switchboard.seen-schedules", {}), (error: Error) => error.message === "The agents could not be listed");
+  const line = lineWith(host, "switchboard.seen-schedules failed");
+  assert.match(line, /^switchboard: switchboard\.seen-schedules failed: error \(/);
+  assert.match(line, OWN_CODE);
 });
 
 const CANARY = "canary-4d1e8b72-from-the-error";

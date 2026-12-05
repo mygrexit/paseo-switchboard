@@ -70,6 +70,7 @@ import {
   log,
   messageText,
   nonceFor,
+  paseoError,
   replyText,
   requestError,
   requestText,
@@ -194,7 +195,7 @@ export async function archiveRunWorkspace(
   }
   try {
     const result = await within(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs);
-    if (result.error) return { kind: "failed", workspaceId, error: new Error(result.error) };
+    if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };
     return { kind: "archived", workspaceId };
   } catch (error) {
     return { kind: "failed", workspaceId, error };
@@ -216,8 +217,8 @@ export interface WriteRefused {
  * which write it did not reach (not for a refused body).
  */
 function refusedAt(refusal: Refusal, write: WriteKind): WriteRefused {
-  const parts = [refusal.detail ?? null, refusal.body ? null : detailText.refusedAt(write)].filter((part) => part !== null);
-  return { ok: false, reason: refusal.reason, response: refusal.response, detail: parts.length === 0 ? null : parts.join("; ") };
+  const detail = detailText.joined([refusal.detail ?? null, refusal.body ? null : detailText.refusedAt(write)]);
+  return { ok: false, reason: refusal.reason, response: refusal.response, detail };
 }
 
 const failed = (reason: DecisionReason, detail: string | null): WriteRefused => ({ ok: false, reason, response: RESPONSES.notFound, detail });
@@ -347,21 +348,21 @@ export async function sendMessage(ctx: DecisionContext, request: MessageRequest,
  * An agent that holds its thread record loses it first: Paseo may open an archived agent again (a
  * send that completes after its time limit), and without the record it can never reply.
  */
-export async function discardMessageAgent(ctx: DecisionContext, agentId: string, recorded: boolean): Promise<string> {
-  let removal = "";
+export async function discardMessageAgent(ctx: DecisionContext, agentId: string, recorded: boolean): Promise<string | null> {
+  let removal: string | null = null;
   if (recorded) {
     try {
       await within(ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.paseoCallMs);
     } catch (error) {
       // The archive below still runs.
-      removal = `${detailText.recordNotRemoved(agentId, error)}; `;
+      removal = detailText.recordNotRemoved(agentId, error);
     }
   }
   try {
     await within(ctx.paseo.agents.ref(agentId).archive(), ctx.paseoCallMs);
-    return `${removal}${detailText.archived(agentId)}`;
+    return detailText.joined([removal, detailText.archived(agentId)]);
   } catch (error) {
-    return `${removal}${detailText.notArchived(agentId, error)}`;
+    return detailText.joined([removal, detailText.notArchived(agentId, error)]);
   }
 }
 

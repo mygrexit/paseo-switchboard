@@ -37,7 +37,8 @@ such a behaviour, read the source first and update the facts in the same pull re
   `host.paseo.agents.create`) and call `void host.setSettings(...)` inside the wrapper: awaiting it waits for the
   listener to close, which waits for the turn.
 - **Holding a request in the queue.** `host.hang.create` or `host.hang.send` with small `limits.paseoCreateMs` /
-  `limits.paseoCallMs`; `host.late.send` with `host.releaseSends()` for a send that completes after its limit.
+  `limits.paseoCallMs`; `host.late.send` with `host.releaseSends()` for a send that completes after its limit,
+  `host.late.create` with `host.releaseCreates()` for a create (its agent appears only on release).
 - **Calls before a write.** Each write of stages 2 and 3 decides its request again (`server/request-decision.ts`).
   A message's create, record write and send: `projects.list`, an `agent.refresh` of the sender, for the record
   and the send one of the new agent, then the settings read. A reply's count and send: an `agent.refresh` of the

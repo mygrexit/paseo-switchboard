@@ -1,5 +1,5 @@
-// Every log line the plugin writes is built here. Lines carry IDs and fixed words, never answer
-// text, message text or a secret. A line that describes an error carries only `failureOf`, the
+// Every log line the plugin writes and every error it raises is built here. Lines carry IDs and
+// fixed words, never answer text, message text or a secret. A line that describes an error carries only `failureOf`, the
 // error's code or class name, and nothing from its message, its stack or a path: an error from
 // Paseo, Node or the file system can repeat a request's text, a token or a path in its message.
 // Nothing in this file reads an error's message.
@@ -144,34 +144,11 @@ const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): stri
   },
 };
 
-/** Stage-2 log lines. */
-export const stage2Text = {
-  storeRefused: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${failureOf(error)}`,
-  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
-  tokenSet: `${PREFIX} a new service token was set`,
-  settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
-  settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
-};
-
 /**
- * Why the private folder or one of its files is refused: paths and a uid, never a file's content.
- * These are the messages of the store's own errors; no log line carries them.
+ * The plugin's one error class: a code that names it in a log line (see `failureOf`), and a message
+ * built here. Only this file builds errors (`npm run check:rules`).
  */
-export const storeText = {
-  notAFolder: (dir: string) => `${dir} is a symlink or not a folder`,
-  symlink: (path: string) => `${path} is a symlink`,
-  notAFile: (path: string) => `${path} is not a file`,
-  otherUser: (path: string, uid: number) => `${path} belongs to another user (uid ${uid})`,
-  malformed: (path: string) => `${path} is malformed`,
-};
-
-/** The message of the agent list reader's own error; no log line carries it. */
-export const agentListText = {
-  incomplete: "The agent list did not end within the page limit",
-};
-
-/** An error the plugin raises itself while deciding a request; its code names it in the log line. */
-class RequestError extends Error {
+class PluginError extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -180,11 +157,50 @@ class RequestError extends Error {
   }
 }
 
+/** Stage-2 log lines. */
+export const stage2Text = {
+  storeUnusable: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${failureOf(error)}`,
+  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
+  tokenSet: `${PREFIX} a new service token was set`,
+  settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
+  settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+};
+
+/**
+ * The store's refusals of the private folder or one of its files. Their messages name paths and a
+ * uid, never a file's content; a log line carries only their code.
+ */
+export const storeError = {
+  notAFolder: (dir: string) => new PluginError("STORE_NOT_A_FOLDER", `${dir} is a symlink or not a folder`),
+  symlink: (path: string) => new PluginError("STORE_SYMLINK", `${path} is a symlink`),
+  notAFile: (path: string) => new PluginError("STORE_NOT_A_FILE", `${path} is not a file`),
+  otherUser: (path: string, uid: number) => new PluginError("STORE_OTHER_USER", `${path} belongs to another user (uid ${uid})`),
+  malformed: (path: string) => new PluginError("STORE_MALFORMED", `${path} is malformed`),
+};
+
+/** The agent list reader's error: the list did not end within its page limit. */
+export const agentListError = {
+  incomplete: () => new PluginError("AGENT_LIST_INCOMPLETE", "The agent list did not end within the page limit"),
+};
+
 /** The errors the plugin raises itself while deciding a request. */
 export const requestError = {
-  clientClosed: () => new RequestError("CLIENT_CLOSED", "the client closed the request before its end"),
-  noAgentId: () => new RequestError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
-  timeLimit: (ms: number) => new RequestError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
+  clientClosed: () => new PluginError("CLIENT_CLOSED", "the client closed the request before its end"),
+  noAgentId: () => new PluginError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
+  timeLimit: (ms: number) => new PluginError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
+};
+
+/**
+ * Errors from a Paseo answer that reports a failure without rejecting. The answer's own error text
+ * is not kept: it can repeat what the call was given.
+ */
+export const paseoError = {
+  workspaceNotArchived: () => new PluginError("WORKSPACE_NOT_ARCHIVED", "Paseo answered the workspace archive with an error"),
+};
+
+/** The listener's error for a bind that threw something other than an error. */
+export const listenerError = {
+  notBound: () => new PluginError("LISTEN_FAILED", "the listener could not be bound"),
 };
 
 const where = (target: { address: string; port: number }) =>
@@ -196,7 +212,7 @@ export const listenerText = {
   closed: (target: { address: string; port: number }) => `${PREFIX} stopped listening on ${where(target)}`,
   notListening: (target: { address: string; port: number }, error: unknown) =>
     `${PREFIX} cannot listen on ${where(target)}, the listener stays off: ${failureOf(error)}`,
-  serverError: (target: { address: string; port: number }, error: unknown) =>
+  serverFailed: (target: { address: string; port: number }, error: unknown) =>
     `${PREFIX} listener on ${where(target)}: ${failureOf(error)}`,
   invalidTarget: (problem: "missing" | "address" | "port") =>
     problem === "missing"
@@ -357,6 +373,11 @@ const WRITE_WORDS: Record<WriteKind, string> = {
 /** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
 export const detailText = {
   error: (error: unknown) => failureOf(error),
+  /** Several details in one line, in order; null when there is none. */
+  joined: (parts: ReadonlyArray<string | null>): string | null => {
+    const present = parts.filter((part) => part !== null);
+    return present.length === 0 ? null : present.join("; ");
+  },
   /** A request whose decision refused at a write: which write it did not reach. */
   refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
@@ -526,18 +547,34 @@ export const replyText = {
   },
 };
 
-/** RPC failures: the line for the log and the fixed text the settings screen gets. */
+/** The code of every error an RPC fails with on purpose; its message is the settings screen's text. */
+const SCREEN_CODE = "SCREEN_TEXT";
+
+const screen = (text: string) => () => new PluginError(SCREEN_CODE, text);
+
+/** The errors an RPC fails with, one per fixed text the settings screen shows. */
+export const rpcError = {
+  agentsUnlisted: screen("The agents could not be listed"),
+  listsUnread: screen("Paseo's projects and providers could not be read"),
+  settingsUnread: screen("The settings could not be read; see the plugin log"),
+  projectsUnread: screen("The settings or Paseo's projects could not be read; see the plugin log"),
+  rulesUnchecked: screen("The pair rules could not be checked: the settings or Paseo's projects and providers could not be read"),
+  storeUnusable: screen("The plugin's private folder cannot be used; see the plugin log"),
+  tokenNotStored: screen("The service token could not be stored; see the plugin log"),
+  notAnAgentSchedule: screen("This is not an agent schedule of Switchboard's"),
+  scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
+  notAnswered: screen("The plugin could not answer; see the plugin log"),
+};
+
+/** One of the fixed texts the settings screen gets from a failed RPC. */
+export type ScreenText = keyof typeof rpcError;
+
+/** Whether `error` is one of `rpcError`'s, which an RPC fails with on purpose. */
+export const carriesScreenText = (error: unknown): boolean => error instanceof PluginError && error.code === SCREEN_CODE;
+
+/** RPC log lines. */
 export const rpcText = {
   failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${failureOf(error)}`,
-  agentsUnlisted: "The agents could not be listed",
-  listsUnread: "Paseo's projects and providers could not be read",
-  settingsUnread: "The settings could not be read; see the plugin log",
-  projectsUnread: "The settings or Paseo's projects could not be read; see the plugin log",
-  rulesUnchecked: "The pair rules could not be checked: the settings or Paseo's projects and providers could not be read",
-  storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
-  tokenNotStored: "The service token could not be stored; see the plugin log",
-  notAnAgentSchedule: "This is not an agent schedule of Switchboard's",
-  scheduleNotDeleted: "The schedule could not be deleted; see the plugin log",
   /** A CLI call of an RPC that failed: what failed, never the CLI's message. */
   cliFailed: (name: string, command: "ls" | "delete", why: CliFailure) => `${PREFIX} ${name} failed: ${detailText.cli(command, why)}`,
   /** The owner deleted an agent schedule on the settings screen. */

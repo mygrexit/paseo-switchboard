@@ -1,5 +1,5 @@
 import type { PluginHookContext } from "@getpaseo/plugin/server";
-import { agentListText } from "./texts";
+import { agentListError } from "./texts";
 import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
@@ -8,12 +8,6 @@ type AgentEntry = Awaited<ReturnType<PaseoApi["agents"]["list"]>>["entries"][num
 const PAGE_SIZE = 200;
 /** The most pages read; a host with more agents than this counts as unknown. */
 const MAX_PAGES = 50;
-
-export class IncompleteListError extends Error {
-  constructor() {
-    super(agentListText.incomplete);
-  }
-}
 
 /**
  * Every non-archived agent of the host that Paseo lists, page by page. With `includeBackground`,
@@ -36,10 +30,10 @@ export async function listOpenAgents(paseo: PaseoApi, includeBackground: boolean
     );
     entries.push(...result.entries.filter((e) => !e.agent.archivedAt));
     if (!result.pageInfo.hasMore) return entries;
-    if (!result.pageInfo.nextCursor) throw new IncompleteListError();
+    if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
     cursor = result.pageInfo.nextCursor;
   }
-  throw new IncompleteListError();
+  throw agentListError.incomplete();
 }
 
 /**

@@ -4,13 +4,13 @@
 // 1. Tests reach the plugin through server/plugin only: in a file under test/, a relative import resolves to a
 //    file under test/, to server/plugin or to client/draft (the settings page's pure draft module); a bare import is a node: built-in or a package (for @scope/name/sub,
 //    @scope/name) listed in package.json dependencies or devDependencies. Anything else is refused.
-// 2. Every log line and error text is built in server/texts.ts, and none carries an error's own text: elsewhere in
-//    server/ and shared/, no call of log(), of …Error/…Refused (with or without new) or of super() starts with a
-//    string or template literal, on the same line or after a line break, and no code writes to the console.
-//    super() is refused in every class, so an error class with another name is covered too. Everywhere in
-//    server/ and shared/, server/texts.ts included, no code reads an error's .message or .stack, and no throw is
-//    followed by a string or template literal. A text that reaches the call or the throw through a variable is
-//    not seen.
+// 2. Every log line is built in server/texts.ts and every error is built there, and none carries an error's own
+//    text: elsewhere in server/ and shared/, no call of log() starts with a string or template literal, on the same
+//    line or after a line break; no error is built or defined, whatever its argument: no `new` of a name ending in
+//    Error or Refused, no call of such a name, no `extends` of such a name and no super(), which catches an error
+//    class of any name; and no code writes to the console. Everywhere in server/ and shared/, server/texts.ts
+//    included, no code reads an error's .message or .stack, and no throw is followed by a string or template
+//    literal. A text that reaches log() through a variable is not seen.
 // 3. Every write is made in server/writes.ts: elsewhere in server/ and shared/, no call of .archive(, .send(,
 //    .setMetadata( or agents.create(, and no CLI argument list that names "schedule" then "create" or "delete".
 //    Arguments that reach the CLI through a variable are not seen.
@@ -55,7 +55,10 @@ function allowedImport(file, spec) {
 /** Rule 2, server/texts.ts exempt. Matched against the whole file, so a literal on the line after the opening parenthesis counts too. */
 const TEXT_RULES = [
   [/\blog\s*\(\s*["'`]/g, "log() with a literal; build the line in server/texts.ts"],
-  [/\b(?:\w*(?:Error|Refused)|super)\s*\(\s*["'`]/g, "error text as a literal; build it in server/texts.ts"],
+  [/\bnew\s+\w*(?:Error|Refused)\b/g, "builds an error; build it through a factory in server/texts.ts"],
+  [/(?<!\bnew\s+)\b\w*(?:Error|Refused)\s*\(/g, "calls an error class; build the error through a factory in server/texts.ts"],
+  [/\bextends\s+\w*(?:Error|Refused)\b/g, "defines an error class; define it in server/texts.ts"],
+  [/\bsuper\s*\(/g, "super() builds an error of any class; define the class in server/texts.ts"],
   [/\bconsole\./g, "writes to the console; use log() from server/texts.ts"],
 ];
 
