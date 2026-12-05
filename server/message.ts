@@ -5,6 +5,7 @@
 // configuration.
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, sameProjectAllowed, type Settings } from "../shared/settings";
+import type { EffectGate } from "./gate";
 import type { Sender } from "./requests";
 import { THREAD_KEY, sealThread } from "./thread";
 import { RESPONSES, detailText, log, messageText, nonceFor, requestError, requestText, type DecisionReason, type Response } from "./texts";
@@ -18,6 +19,8 @@ export interface MessageDeps {
   paseo: PaseoApi;
   secret: Buffer;
   settings: Settings;
+  /** Decides the pair rule again on the settings as saved right before the create and the send. */
+  gate: EffectGate;
   now: Date;
   /** Runs a Paseo call under the time limit for lookups. */
   within<T>(promise: Promise<T>): Promise<T>;
@@ -71,6 +74,9 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   const rule = pairRule(deps.settings, sender.projectId, target.projectId);
   if (rule === null) return refused("pair-not-allowed", target.projectId);
   if (!target.projectRootPath) return refused("no-root-path", target.projectId);
+  const pair = { fromProject: sender.projectId, toProject: target.projectId, rule };
+  const beforeCreate = await deps.gate({ effect: "create-agent", ...pair });
+  if (beforeCreate !== null) return refused(beforeCreate.reason, target.projectId, beforeCreate.detail);
 
   // Neither the record nor the text is part of the create call: the record's MAC binds the new
   // agent's ID, known only after, and the text goes only to an agent placed in B. Without a prompt
@@ -130,7 +136,10 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   }
 
   // Only now does the text leave the plugin: into the agent that is placed in B and holds its
-  // record. Paseo's queue without a sending agent ID never touches a pending permission.
+  // record, while the pair rule it was created under is still the one saved. Paseo's queue without
+  // a sending agent ID never touches a pending permission.
+  const beforeSend = await deps.gate({ effect: "send-message", ...pair });
+  if (beforeSend !== null) return refused(beforeSend.reason, target.projectId, `${beforeSend.detail}; ${await discard(deps, agentId)}`);
   try {
     await deps.within(
       deps.paseo.agents.ref(agentId).send(messageText.prompt(sender.projectName, nonceFor(text), text), { activeTurnBehavior: "queue" }),

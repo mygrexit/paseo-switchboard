@@ -7,6 +7,7 @@ import { pairApproved, type AgentScheduleRules, type Settings } from "../shared/
 import { cronCadence, readCurrent, type CliDeps } from "./agent-schedules";
 import { runPaseo, type CliLimits } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
+import type { EffectGate } from "./gate";
 import type { Sender } from "./requests";
 import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
 import {
@@ -33,6 +34,8 @@ export interface ScheduleDeps {
   paseo: PaseoApi;
   store: PrivateStore;
   settings: Settings;
+  /** Decides the project's stage-3 rules again on the settings as saved right before the CLI create. */
+  gate: EffectGate;
   notifications: PluginNotifications;
   now: Date;
   /** The plugin's environment; the CLI gets it without `PASEO_AGENT_ID`. */
@@ -174,6 +177,8 @@ export async function newSchedule(
     "--",
     prompt,
   ];
+  const gated = await deps.gate({ effect: "create-schedule", project: sender.projectId, rules });
+  if (gated !== null) return refused(gated.reason, gated.detail);
   const created = await runPaseo(args, deps.env, deps.cliLimits);
   // Paseo may have made the schedule even though the call failed; one it made is found and deleted.
   const made: Made = { name: fullName, cron: cron.expression, timeZone, provider, mode, root, prompt, from };
