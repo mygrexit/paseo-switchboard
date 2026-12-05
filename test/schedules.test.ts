@@ -4,7 +4,7 @@
 // call. Codes, defaults, arguments and texts come from the spec.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDeps } from "../server/plugin";
 import { createHost, type Host } from "./harness";
@@ -728,6 +728,31 @@ test("if recording fails and the delete fails too, the answer is still 404 and t
   cli.answer("delete", { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "DAEMON_UNREACHABLE", message: "x" } }) });
   assert.equal((await create()).status, 404);
   assert.ok(host.logs.some((l) => l.includes("schedule a0000001 could not be deleted, delete it by hand") && l.includes("DAEMON_UNREACHABLE")));
+});
+
+test("a created schedule that could not be recorded but was deleted again does not count toward the cap", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
+  mkdirSync(recordFile(host));
+  assert.equal((await create()).status, 404);
+  rmdirSync(recordFile(host));
+  // Without Paseo's list the recorded count stands.
+  cli.answer("ls", { kind: "exit", code: 1 });
+  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202);
+  assert.deepEqual(recordedIds(host), ["a0000002"]);
+});
+
+test("regression: a created schedule that can be neither recorded nor deleted still counts toward the cap", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
+  mkdirSync(recordFile(host));
+  cli.answer("delete", { kind: "exit", code: 1 });
+  assert.equal((await create()).status, 404);
+  // The list can be written again; the schedule is still in Paseo.
+  rmdirSync(recordFile(host));
+  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429);
+  assert.deepEqual(
+    cli.schedules().map((s) => s.id),
+    ["a0000001"],
+  );
 });
 
 test("a restart keeps the recorded agent schedules", async (t) => {

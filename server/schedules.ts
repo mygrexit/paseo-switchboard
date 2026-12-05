@@ -209,6 +209,14 @@ export async function newSchedule(
   } catch (error) {
     // A schedule the plugin cannot record is one it could never list, delete or tidy up.
     const deleted = await runPaseo(["schedule", "delete", id, "--json"], deps.env, deps.cliLimits);
+    // Kept in memory until it is deleted, so it counts toward the cap while it may exist.
+    if (deleted.ok) {
+      try {
+        deps.store.removeAgentSchedules(new Set([id]));
+      } catch {
+        // Removed in memory; the file never held it.
+      }
+    }
     return refused("record-failed", detailText.unrecorded(id, error, deleted.ok ? null : deleted.why));
   }
 

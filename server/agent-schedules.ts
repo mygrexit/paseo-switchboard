@@ -138,7 +138,7 @@ export type Deleted = { ok: true; removeFailed: unknown } | { ok: false; why: Cl
 /**
  * Deletes a recorded agent schedule in Paseo, then removes its entry. The caller has checked that
  * the ID is in the plugin's list. A schedule Paseo has deleted counts as deleted even when its entry
- * cannot be removed: the next read drops it.
+ * cannot be removed from the file: it is removed in memory, and the next write leaves it out.
  */
 export async function deleteSchedule(deps: CliDeps, id: string): Promise<Deleted> {
   if (!SCHEDULE_ID.test(id)) return { ok: false, why: { kind: "unexpected-output" } };

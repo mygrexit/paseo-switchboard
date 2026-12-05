@@ -118,7 +118,8 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   expiry the schedule would have. Looked for again, in the project's queue, right after the failure, at
   the project's next stage-3 request before its own work, and when the plugin stops. Cleared once its
   schedule was deleted or a list read that began after the due time did not show it; dropped a minute
-  after the expiry. Until then it counts toward the cap.
+  after the expiry. Until then it counts toward the cap, also when the file cannot be written: it is
+  then kept in memory until the plugin stops.
 - **Effect**: a call by which a request reaches beyond the plugin. There are exactly three: creating an
   agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
   deleting a schedule, writing a thread record and a push to the owner are not effects.

@@ -152,28 +152,28 @@ async function look(cli: CliDeps, entries: readonly PendingCleanUp[], clock: () 
 /** What became of a failed create's pending clean-up right away. */
 export interface FirstLook {
   result: LeftBehind;
-  /** Null when the entry is settled; else whether it is kept for later, or why it could not be. */
+  /** Null when the entry is settled; else whether it is kept on disk too, or why it could not be written. */
   later: { kept: true } | { kept: false; error: unknown } | null;
 }
 
 /**
- * Right after a failed create: keeps its pending clean-up first, so it is never lost, then looks for
- * the schedule once and clears the entry if that settled it. Never throws.
+ * Right after a failed create: keeps its pending clean-up first, so it is never lost (in memory also
+ * when the list cannot be written), then looks for the schedule once and clears the entry if that
+ * settled it. Never throws.
  */
 export async function firstLook(cli: CliDeps, entry: PendingCleanUp, clock: () => Date): Promise<FirstLook> {
-  let notKept: unknown = null;
+  let notWritten: unknown = null;
   try {
     cli.store.addPendingCleanUp(entry);
   } catch (error) {
-    notKept = error;
+    notWritten = error;
   }
   const looked = (await look(cli, [entry], clock)).get(entry.id)!;
-  if (notKept !== null) return { result: looked.result, later: looked.settled ? null : { kept: false, error: notKept } };
-  if (!looked.settled) return { result: looked.result, later: { kept: true } };
+  if (!looked.settled) return { result: looked.result, later: notWritten === null ? { kept: true } : { kept: false, error: notWritten } };
   try {
     cli.store.removePendingCleanUps(new Set([entry.id]));
   } catch {
-    // Kept on disk: the next look clears it again.
+    // Removed in memory; after a restart the next look clears it again.
   }
   return { result: looked.result, later: null };
 }
