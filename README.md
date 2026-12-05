@@ -121,12 +121,31 @@ Switchboard calls `paseo schedule create` without a shell: `--cwd`, `--cron`, `-
 `--name "Switchboard: <name, or the cron expression>"`, `--json`, then `--` and the prompt as the last
 argument. `PASEO_AGENT_ID` is removed from its environment; the call has a 30-second time limit and a
 bounded output buffer. The schedule is recorded in the private folder before the answer
-`202 { "schedule": "<id>" }`; if that fails, it is deleted again and the answer is `404`. You get one
-push, titled with the project name, "New schedule by an agent", which opens this settings page.
+`202 { "schedule": "<id>" }`; if that fails, it is deleted again and the answer is `404`. If the create
+call fails in a way Paseo may still have made the schedule (no answer in time, no usable ID, an error
+exit), Switchboard looks for it with `paseo schedule ls --json` and `paseo schedule inspect <id> --json`
+and deletes it: only a schedule it has not recorded, with the name, cadence and target it sent, and,
+per `inspect`, the same prompt, project root, mode and a creation time no earlier than the request.
+You get one push, titled with the project name, "New schedule by an agent", which opens this settings
+page.
+
+At the cap, Switchboard reads `paseo schedule ls --json` first: agent schedules Paseo no longer lists
+or lists as completed no longer count. If the list cannot be read, the recorded count stands (`429`).
+
+`GET /schedules` answers `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt",
+"expiresAt" }] }` with the agent schedules of the sender's own project: name, cron, time zone and next
+run from `paseo schedule ls --json`, the expiry from Switchboard's record. Never a prompt. Entries
+Paseo no longer lists or lists as completed are dropped from the record on the way. If Paseo's list
+cannot be read, the answer is `404`. `DELETE /schedules/<id>` deletes one of them with
+`paseo schedule delete <id> --json`, removes the entry and answers `202 {}`. The owner's schedules,
+another project's agent schedules and unknown IDs get `404` without any CLI call; so does every other
+method or path (agents cannot change a schedule). Both count toward the rate limit; a body is ignored.
 
 Runs of agent schedules are tidied up like those of the schedules you enabled, with push on. The list
-**Agent schedules** on the settings page switches push off per schedule (it then appears under
-**Enabled schedules** with push off).
+**Agent schedules** on the settings page shows them per project with name, cron, next run, expiry and
+the creating agent, and switches push off per schedule (it then appears under **Enabled schedules**
+with push off). Its **Delete** button deletes a schedule with the same CLI call; the page's CLI calls
+have a 20-second time limit, below Paseo's 30 seconds for a plugin request.
 
 The badge secret, an installation ID, the hash of the service token and the list of agent schedules are
 kept in `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no

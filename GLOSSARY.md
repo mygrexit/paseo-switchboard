@@ -90,7 +90,9 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   of one sending project are decided one at a time.
 - **Agent schedule**: a schedule created through stage 3 (`POST /schedules`). The plugin records
   `{ id, projectId, createdBy, created, expiresAt }` in `agent-schedules.json` in the private folder; the
-  prompt is not recorded. Its project is always the creating agent's placement project.
+  prompt is not recorded. Its project is always the creating agent's placement project. Agents of that
+  project list (`GET /schedules`) and delete (`DELETE /schedules/<id>`) it; the owner deletes any on the
+  settings page. No other schedule is ever listed to or deleted for an agent.
 - **Stage-3 rules**: the entry for a project ID in the settings map `agentSchedules`:
   `{ enabled, cap, minIntervalMinutes, maxExpiryDays, allowed: [{ provider, mode }] }`, default off, 3,
   30, 30, empty. Only `enabled: true` turns it on; an entry that does not parse counts as off.
@@ -100,7 +102,15 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   from now to the expiry (plus the CLI's time limit), evaluated in Paseo's cron grammar and the
   schedule's time zone (UTC without one) the way Paseo's scheduler finds runs. An expression without a
   run in that window, or one outside Paseo's grammar, is refused.
-- **Cap**: agent schedules of a project counted until a minute after their recorded expiry.
+- **Cap**: agent schedules of a project counted until a minute after their recorded expiry. At the cap,
+  Paseo's list is read first and entries it no longer lists or lists as completed are dropped; if it
+  cannot be read, the recorded count stands.
+- **Stale entry**: a recorded agent schedule that `paseo schedule ls --json` no longer lists or lists
+  as `completed`. Dropped whenever the list is read (`GET /schedules`, the settings page, the cap); only
+  entries recorded before that read began can be dropped.
+- **Left-behind schedule**: one Paseo may have made although `paseo schedule create` failed (no answer
+  in time, no usable ID, an error exit). Found through `ls` and `inspect` by everything the request sent
+  and a creation time no earlier than the request, never one Switchboard recorded, and deleted.
 
 ## Everywhere
 
