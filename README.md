@@ -55,6 +55,20 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 Each run is handled at most once, also across restarts: the plugin marks it with the metadata entry
 `switchboard/handled` before it acts.
 
+## Stage 2: messages between projects (in progress, off by default)
+
+Stage 2 is not usable yet: the listener identifies the sending agent but delivers nothing. Turned on
+under **Settings → Switchboard → Messages between projects**, it:
+
+- gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
+- listens on the address and port set there (the IP address of one interface; a busy port or a bad
+  address leaves it off with a log entry);
+- accepts a request only with the service token set on the same page (`Authorization: Bearer …`), the
+  agent's ID in `X-Switchboard-Agent` and its badge in `X-Switchboard-Badge`.
+
+The badge secret, an installation ID and the hash of the service token are kept in
+`$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged.
+
 ## Development
 
 ```sh

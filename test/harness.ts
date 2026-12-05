@@ -76,6 +76,8 @@ function continues(previous: TimelineEntry, next: TimelineEntry): boolean {
   return !isTrigger(next.item);
 }
 
+const ORIGINAL_CONSOLE = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+
 export function createHost() {
   const dir = mkdtempSync(join(tmpdir(), "switchboard-test-"));
   const hooks = new Map<string, Handler[]>();
@@ -83,6 +85,9 @@ export function createHost() {
   let settingsDefinition: any = null;
   let storedSettings: unknown = {};
   let settingsRevision = 1;
+  const settingsListeners = new Set<(state: unknown) => unknown>();
+  /** While set, `settings.read()` or `refresh()` never settle. */
+  const hang = { settingsRead: false, refresh: false };
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
@@ -119,6 +124,18 @@ export function createHost() {
     };
   }
 
+  // As Paseo's agent fetch: the trimmed ID, else a unique ID prefix. An empty or ambiguous ID
+  // makes the call fail; no match is null.
+  function resolveAgent(id: string): FakeAgent | undefined {
+    const key = id.trim();
+    if (key === "") throw new Error("Agent ID is empty");
+    const exact = agents.get(key);
+    if (exact) return exact;
+    const matches = [...agents.values()].filter((a) => a.id.startsWith(key));
+    if (matches.length > 1) throw new Error(`Agent ID ${key} is ambiguous`);
+    return matches[0];
+  }
+
   function placement(a: FakeAgent) {
     const ws = a.workspaceId ? workspaces.get(a.workspaceId) : undefined;
     if (!ws) return null;
@@ -150,7 +167,8 @@ export function createHost() {
           async refresh() {
             calls.push({ op: "agent.refresh", id });
             if (fail.refresh) throw new Error("refresh failed");
-            const a = agents.get(id);
+            if (hang.refresh) return new Promise<never>(() => {});
+            const a = resolveAgent(id);
             return a ? { agent: snapshot(a), project: placement(a) } : null;
           },
           async setMetadata(patch: Record<string, Json>) {
@@ -255,17 +273,28 @@ export function createHost() {
     },
   };
 
+  function settingsState() {
+    const parsed = settingsDefinition.schema.safeParse(storedSettings);
+    return parsed.success
+      ? { status: "ready", revision: String(settingsRevision), values: parsed.data }
+      : { status: "invalid", revision: String(settingsRevision), error: "invalid settings" };
+  }
+
   const server = {
     registerSettings(definition: any) {
       settingsDefinition = definition;
       return {
         async read() {
-          const parsed = definition.schema.safeParse(storedSettings);
-          return parsed.success
-            ? { status: "ready", revision: String(settingsRevision), values: parsed.data }
-            : { status: "invalid", revision: String(settingsRevision), error: "invalid settings" };
+          if (hang.settingsRead) return new Promise<never>(() => {});
+          return settingsState();
         },
-        subscribe: () => () => {},
+        // As Paseo: no call on registration, one call per stored document.
+        subscribe(listener: (state: unknown) => unknown) {
+          settingsListeners.add(listener);
+          return () => {
+            settingsListeners.delete(listener);
+          };
+        },
       };
     },
     addHook(name: string, handler: Handler) {
@@ -293,7 +322,9 @@ export function createHost() {
 
   // Console output is what Paseo shows as the plugin's log; collect it.
   const logs: string[] = [];
-  const original = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+  // Restoring always goes back to the console as it was when this module loaded, so that hosts
+  // restored in any order never leave the console captured.
+  const original = ORIGINAL_CONSOLE;
   for (const method of ["log", "info", "warn", "error"] as const) {
     console[method] = (...args: unknown[]) => {
       logs.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
@@ -307,15 +338,23 @@ export function createHost() {
     agents,
     workspaces,
     fail,
+    hang,
     calls,
     notifications,
     notify,
     logs,
-    /** Stores a raw settings document, as the settings screen would. */
-    setSettings(values: unknown) {
+    /**
+     * Stores a raw settings document, as the settings screen would, and tells the subscribers.
+     * Resolves once every subscriber's returned promise settled.
+     */
+    async setSettings(values: unknown): Promise<void> {
       storedSettings = values;
       settingsRevision++;
+      if (settingsDefinition === null) return;
+      const state = settingsState();
+      await Promise.allSettled([...settingsListeners].map(async (listener) => listener(structuredClone(state))));
     },
+    settingsSubscribers: () => settingsListeners.size,
     settingsDefinition: () => settingsDefinition,
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
     /** Fires a hook as Paseo does and waits until every handler finished. */
@@ -323,6 +362,24 @@ export function createHost() {
       for (const handler of hooks.get(name) ?? []) {
         await handler(structuredClone(payload), { paseo, signal: new AbortController().signal });
       }
+    },
+    /**
+     * Opens an agent session as Paseo does: every `agent.open.before` handler gets the previous
+     * handler's request and returns a changed one or nothing. Resolves to the final request.
+     */
+    async open(request: Record<string, any>): Promise<Record<string, any>> {
+      let current = structuredClone(request);
+      for (const handler of hooks.get("agent.open.before") ?? []) {
+        const result = await handler({ request: structuredClone(current) }, { paseo, signal: new AbortController().signal });
+        if (result !== undefined) current = result;
+      }
+      return current;
+    },
+    /** The `agent.open.before` handlers' raw results, without waiting; for timing checks. */
+    openRaw(request: Record<string, any>): Promise<unknown>[] {
+      return (hooks.get("agent.open.before") ?? []).map((handler) =>
+        Promise.resolve(handler({ request: structuredClone(request) }, { paseo, signal: new AbortController().signal })),
+      );
     },
     async rpc(name: string, input: unknown): Promise<any> {
       const entry = rpcs.get(name);
