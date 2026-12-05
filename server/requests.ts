@@ -261,8 +261,8 @@ async function message(ctx: RequestContext, subject: RequestSubject, to: unknown
     return { ...refusal, detail: detailText.joined([refusal.detail, discard]) };
   };
   // Without its record the agent could never reply; an agent Paseo placed elsewhere never gets one. A record
-  // write that failed or ran over its limit counts as written: its removal is applied after it, as Paseo runs
-  // one agent's changes in order (`docs/agents/paseo-facts.md`).
+  // write that failed or ran over its limit counts as written. Premise of removing it then: Paseo runs one
+  // agent's changes in order, so the removal is applied after a late write (`docs/agents/paseo-facts.md`).
   const unrecorded = await writeThreadRecord(ctx, to, made);
   if (unrecorded !== null) return discarded(unrecorded, unrecorded.reason === "record-failed");
   // Only now does the text leave the plugin: into the agent that is placed in the target project,

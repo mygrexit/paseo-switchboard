@@ -116,7 +116,8 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   const schedule = enabledSchedule(settings.values, scheduleId, agentSchedule ? new Set([scheduleId]) : undefined);
   if (!schedule) return nothing("schedule-not-enabled");
 
-  // Row 3: every run is handled at most once.
+  // Row 3: every run is handled at most once. Premise of leaving it out after the run record: this handler wrote
+  // the run record itself (another writer replacing it within the same moment is accepted, #145).
   if (stage === "first" && (hasRunRecord(event.agent.metadata) || hasRunRecord(now.metadata))) return nothing("already-handled");
 
   // Row 4: anything but a plain, finished first turn is left to the owner.
@@ -127,6 +128,8 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
     return skip(kind === "failed" ? "outcome-failed" : kind === "canceled" ? "outcome-canceled" : "outcome-not-completed");
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
+  // Premise of leaving this check and the timeline read out for `archived`: the run is still archived (one opened
+  // again between its archive and this decision is accepted, #145).
   if (typeof stage === "string" && now.state === "archived") return skip("archived");
   const turn = typeof stage === "string" ? await reads.firstTurn(event.agent.id, event.turnId) : stage.archived.turn;
   if (turn.kind === "unreadable") return skip("timeline-unreadable");
