@@ -3,9 +3,11 @@
 // Expected values come from the tickets: a removed project is an ID with settings left (a pair rule from or to it,
 // an own-project entry, a stage-3 entry) that Paseo's project list, read successfully, does not contain; Remove
 // leaves none of them and changes nothing else; with the list unreadable nothing is removed.
+// #115: Remove waits while the project has agent schedules in Paseo's schedule list, or while that list is not read:
+// afterwards the page would have no project to check their marks against.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedFields, pairTargets, projectSummary, removedProjects, withoutProject } from "../client/draft";
+import { changedFields, pairTargets, projectSummary, removeWaits, removedProjects, withoutProject } from "../client/draft";
 
 type Settings = Parameters<typeof changedFields>[1];
 
@@ -65,6 +67,14 @@ test("Remove leaves no pair rule from or to the project, no own-project entry an
     agentSchedules: { [ALPHA]: rules() },
   });
   assert.deepEqual(removedProjects(withoutProject(SAVED, GONE), LISTED), []);
+});
+
+test("Remove waits while Paseo's schedule list shows agent schedules of the project, and while that list is not read", () => {
+  const row = (projectId: string) => ({ projectId });
+  assert.equal(removeWaits(GONE, [row(ALPHA), row(GONE)]), "Remove waits until the project's agent schedules, listed below, are deleted.");
+  assert.equal(removeWaits(GONE, null), "Remove waits until Paseo's schedule list can be read.");
+  assert.equal(removeWaits(GONE, [row(ALPHA)]), null);
+  assert.equal(removeWaits(GONE, []), null);
 });
 
 test("the summary names the targets, the projects it receives from, the own-project switch, and stage 3 with count and cap", () => {

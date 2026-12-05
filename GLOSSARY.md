@@ -122,7 +122,8 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   list, read for each decision, is the only truth. Its create is always in the creating agent's
   placement project, and the mark is signed for that project. Agents of P list (`GET /schedules`) and
   delete (`DELETE /schedules/<id>`) it; the owner deletes it on the settings page, which shows the
-  agent schedules of every project the settings have stage-3 rules for. No other schedule is ever
+  agent schedules of every project Paseo lists or the settings name, those of a project whose stage 3
+  is off as off. No other schedule is ever
   listed to or deleted for an agent.
 - **Stage-3 rules**: the entry for a project ID in the settings map `agentSchedules`:
   `{ enabled, cap, minIntervalMinutes, maxExpiryDays, allowed: [{ provider, mode }] }`, default off, 3,

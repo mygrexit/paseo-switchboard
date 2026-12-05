@@ -37,7 +37,7 @@
 //   between the decision and the create without anything awaited;
 // - `paseo schedule delete` of an agent's own schedule (`deleteOwnSchedule`): `decideDelete`;
 // - `paseo schedule delete` from the settings screen (`deleteOwnerSchedule`): `decideOwnerDelete`,
-//   the list and the settings; the owner's own action needs no other rule.
+//   the list and the projects the page knows of; the owner's own action needs no other rule.
 //
 // Writes that need no Paseo read, and why:
 // - archiving an agent a message created and now discards, and removing its thread record first
@@ -492,12 +492,13 @@ export async function deleteOwnSchedule(
 }
 
 /**
- * The owner's delete on the settings screen: only an agent schedule of a project the settings have
- * stage-3 rules for, as Paseo's list shows it now, reaches the CLI. `settings` reads them under a
- * time limit; `cli` gives each CLI call what is left of the screen's one time limit when it starts.
+ * The owner's delete on the settings screen: only an agent schedule of a project the page knows of,
+ * whether or not stage 3 is on for it, as Paseo's list shows it now, reaches the CLI. `projects` reads
+ * them under a time limit; `cli` gives each CLI call what is left of the screen's one time limit when
+ * it starts.
  */
-export async function deleteOwnerSchedule(secret: Buffer, cli: () => CliDeps, settings: () => Promise<Settings | null>, id: string) {
-  const decided = await decideOwnerDelete(secret, cli, settings, id);
+export async function deleteOwnerSchedule(secret: Buffer, cli: () => CliDeps, projects: () => Promise<readonly string[] | null>, id: string) {
+  const decided = await decideOwnerDelete(secret, cli, projects, id);
   if (!decided.ok) return decided;
   return { ok: true as const, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }

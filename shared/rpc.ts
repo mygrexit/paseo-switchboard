@@ -104,11 +104,12 @@ export type PairNotes = z.output<typeof pairNotesRpc.output>["rules"];
 
 /**
  * The agent schedules (stage 3) as one `paseo schedule ls --json` shows them, by project: those whose
- * mark verifies for a project the settings have stage-3 rules for and that Paseo has not completed,
- * with name (without the mark), cron, time zone, next run and status from the list and the expiry from
- * the mark; whether the private folder that holds the secret the marks are signed with can be used;
- * and whether Paseo's list could be read (if not, there are no rows). Fails when the settings cannot
- * be read. Never a prompt: the plugin reads none.
+ * mark verifies for a project the page knows of (Paseo lists it or the settings name it, whether or not
+ * stage 3 is on for it) and that Paseo has not completed, with name (without the mark), cron, time
+ * zone, next run and status from the list, the expiry from the mark, and whether stage 3 is on for
+ * the project now (`stage3On`); whether the private folder that holds the secret the marks are signed
+ * with can be used; and whether Paseo's list could be read (if not, there are no rows). Fails when the
+ * settings or Paseo's project list cannot be read. Never a prompt: the plugin reads none.
  */
 export const agentSchedulesRpc = defineRpc({
   name: "switchboard.agent-schedules",
@@ -124,6 +125,7 @@ export const agentSchedulesRpc = defineRpc({
         timezone: z.string().nullable(),
         nextRunAt: z.string().nullable(),
         status: z.string().nullable(),
+        stage3On: z.boolean(),
       }),
     ),
     usable: z.boolean(),

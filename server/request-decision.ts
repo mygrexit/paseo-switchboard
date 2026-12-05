@@ -319,27 +319,23 @@ export async function decideDelete(ctx: DecisionContext, deps: Stage3Deps, sende
 }
 
 /**
- * The owner's delete on the settings screen: one `ls`, then the settings, then the schedule: only one
- * whose mark, signed with `secret`, verifies for a project the settings have stage-3 rules for and
- * that Paseo has not completed. The owner's own action needs no other rule. `cli` gives each CLI call
- * its limits when it starts.
+ * The owner's delete on the settings screen: one `ls`, then the projects the page knows of (`projects`:
+ * those Paseo lists and those the settings name, whether or not stage 3 is on for them; null when they
+ * cannot be read), then the schedule: only one whose mark, signed with `secret`, verifies for one of
+ * them and that Paseo has not completed. The owner's own action needs no other rule. `cli` gives each
+ * CLI call its limits when it starts.
  */
 export async function decideOwnerDelete(
   secret: Buffer,
   cli: () => CliDeps,
-  settings: () => Promise<Settings | null>,
+  projects: () => Promise<readonly string[] | null>,
   id: string,
-): Promise<{ ok: true; schedule: AgentSchedule } | { ok: false; why: "unlisted"; failure: CliFailure } | { ok: false; why: "settings-unread" | "unknown" }> {
+): Promise<{ ok: true; schedule: AgentSchedule } | { ok: false; why: "unlisted"; failure: CliFailure } | { ok: false; why: "projects-unread" | "unknown" }> {
   const listed = await readListed(cli());
   if (!listed.ok) return { ok: false, why: "unlisted", failure: listed.why };
-  let read: Settings | null;
-  try {
-    read = await settings();
-  } catch {
-    read = null;
-  }
-  if (read === null) return { ok: false, why: "settings-unread" };
-  for (const projectId of Object.keys(read.agentSchedules)) {
+  const projectIds = await projects();
+  if (projectIds === null) return { ok: false, why: "projects-unread" };
+  for (const projectId of projectIds) {
     const schedule = agentSchedulesOf(secret, listed.rows, projectId).find((s) => s.listed.id === id);
     if (schedule !== undefined) return { ok: true, schedule };
   }
