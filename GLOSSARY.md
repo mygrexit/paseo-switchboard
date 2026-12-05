@@ -26,10 +26,14 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   action and makes every stage-1 action happen at most once per run, also across restarts. `archived`
   records the decision: a run the last check kept, or whose archive failed, carries it too.
 - **Last check**: for a silent run only, the decision made again after the marker write and right
-  before the archive call: agent, settings and timeline are read again. The run is archived only when
-  the answer is again "archive, for the same schedule"; anything else, also a read that fails or runs
-  over its time limit, **keeps** the run: open, marked, no push, one log line with the reason as a
-  fixed word.
+  before the archive call: agent, settings and timeline are read again, one after the other. The run is
+  archived only when the answer is again "archive, for the same schedule"; anything else, also a read
+  that fails or runs over its time limit, **keeps** the run: open, marked, no push, one log line with
+  the reason as a fixed word. Each read shows its part as it was when it was read. A change that comes
+  after the read which would have shown it, during a following read or between the timeline read and
+  the archive call, is not seen, and the run is archived. That window lasts from the moment the last
+  check begins to read until the archive call; each of the three reads may take up to the time limit
+  for one Paseo call.
 - **Push**: the one notification a report run of a schedule with `push` on sends, keyed
   `switchboard:run:<agentId>` and opening the run's chat. Title and body are built from fixed texts in
   the settings' `pushLanguage` (`en` or `de`), the project name and the parsed report line; never
@@ -128,6 +132,10 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 - **Stale entry**: a recorded agent schedule that `paseo schedule ls --json` no longer lists or lists
   as `completed`. Dropped whenever the list is read (`GET /schedules`, the settings page, the cap); only
   entries recorded before that read began can be dropped.
+- **Deleted schedule**: a schedule counts as deleted only when `paseo schedule delete <id> --json`
+  answered `{ "status": "deleted" }`, for every delete Switchboard makes: an agent's, the owner's on the
+  settings page, and the clean-up's own. After any other answer the schedule's entry or pending
+  clean-up stays as it is.
 - **Mark**: a random value (16 hex digits) generated for one `paseo schedule create` and put at the
   end of the schedule's name, after " #". Paseo stores a name as given apart from trimming its ends, so
   the mark is the one thing only Switchboard's create carries. It is kept in the create's pending
@@ -138,7 +146,10 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   recorded and never one without that mark, whatever its other fields. It is deleted when `inspect`
   also shows the rest of the request: name, prompt, cadence, working directory, provider, mode and a
   creation time no earlier than the request. One that carries the mark but shows something else is not
-  deleted and keeps its pending clean-up.
+  deleted and keeps its pending clean-up. So that a schedule Paseo made from the request does not show
+  something else, the request's name and prompt are taken as the CLI receives them before anything is
+  built from them: an unpaired surrogate in either is U+FFFD in the arguments and in what the pending
+  clean-up keeps alike.
 - **Pending clean-up**: what every create gets for its project in `pending-cleanups.json` in the
   private folder before `paseo schedule create` runs: the mark, what else recognises the schedule (the
   prompt only as the HMAC, with the badge secret, of the prompt as Paseo stores it, trimmed at both

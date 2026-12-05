@@ -9,16 +9,21 @@
 // schedule carries. It is deleted when `inspect` also shows everything else the request sent. One
 // that carries the mark but could not be inspected, could not be deleted or shows something else
 // keeps the entry, so a field Paseo stores differently than it was sent can cost a place under the
-// cap but never frees one. An entry is cleared once its schedule was deleted, or once a list read
-// that began after its due time showed no schedule with its mark; it is dropped once the schedule
-// would have expired. Until then it counts toward the project's cap.
+// cap but never frees one. The two differences known are taken out before the entry is written: a
+// name and a prompt are kept as the CLI receives them (no unpaired surrogate), and the prompt's MAC
+// is over the prompt trimmed, as Paseo stores it. An entry is cleared once its schedule was deleted,
+// or once a list read that began after its due time showed no schedule with its mark; it is dropped
+// once the schedule would have expired. Until then it counts toward the project's cap.
 import { createHmac, randomBytes } from "node:crypto";
-import { stillCounts, type CliDeps } from "./agent-schedules";
+import { deleteInPaseo, stillCounts, type CliDeps } from "./agent-schedules";
 import { runPaseo, type CliFailure } from "./cli";
 import { SCHEDULE_ID, type PendingCleanUp } from "./store";
 import { carriesMark, scheduleName, type LeftBehind, type PendingLooked } from "./texts";
 
-/** What a request is about to ask Paseo to create. */
+/**
+ * What a request is about to ask Paseo to create. The name and the prompt are the values the CLI's
+ * arguments are built from, already in the form the CLI receives them (`asArgument`).
+ */
 export interface Making {
   projectId: string;
   /** The name the agent gave, if any. */
@@ -125,9 +130,13 @@ function isMade(value: unknown, id: string, entry: Marked, secret: Buffer): bool
   );
 }
 
+/** What a look found for one pending clean-up, and whether that settled it. */
 interface Looked {
   result: LeftBehind;
-  /** Whether the entry is done with: its schedule deleted, or none with its mark shown by a list read begun after its due time. */
+  /**
+   * Whether the entry is done with: its schedule deleted, or none with its mark shown by a list read
+   * begun after its due time. False while the entry stays for a later look.
+   */
   settled: boolean;
 }
 
@@ -187,7 +196,7 @@ async function look(cli: CliDeps, entries: readonly Marked[], clock: () => Date)
         result.differing.push(id);
         continue;
       }
-      const deleted = await runPaseo(["schedule", "delete", id, "--json"], cli.env, cli.limits);
+      const deleted = await deleteInPaseo(cli, id);
       if (deleted.ok) {
         result.deleted.push(id);
         handled.add(id);
@@ -203,15 +212,8 @@ async function look(cli: CliDeps, entries: readonly Marked[], clock: () => Date)
   return looked;
 }
 
-/** What a look right after a failed create found, and whether that settled its pending clean-up. */
-export interface FirstLook {
-  result: LeftBehind;
-  /** False while the entry stays for a later look. */
-  settled: boolean;
-}
-
 /** Right after a failed create: looks for its schedule once and clears the entry if that settled it. Never throws. */
-export async function firstLook(cli: CliDeps, entry: Marked, clock: () => Date): Promise<FirstLook> {
+export async function firstLook(cli: CliDeps, entry: Marked, clock: () => Date): Promise<Looked> {
   const looked = (await look(cli, [entry], clock)).get(entry.id)!;
   // Not removed from the file: removed in memory, and after a restart the next look clears it again.
   if (looked.settled) forgetPending(cli, entry);

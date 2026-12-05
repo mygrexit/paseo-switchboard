@@ -42,6 +42,9 @@ read their doc comments for the knobs. This file holds what the code does not sa
   is recognised only with the name of its create, `nameIn(creates(cli)[n].argv)`. A pending clean-up whose
   schedule never appears is cleared only after `time.advance` beyond two CLI time limits. The fake trims a name
   and a prompt at both ends, as Paseo's CLI does.
+- **Unpaired surrogates in a schedule request.** The name and the prompt are sent and kept with U+FFFD in
+  place of each, so `calls()` and `pending(host)` show that form, not the body's. To send one, put the JSON
+  escape into the body text, as `test/pending-name-as-sent.test.ts` does.
 - **Ports.** Stage-2 tests take ephemeral ports; the request model binds below 32768 so they do not collide.
 - **Invisible characters.** Write them as code points (`String.fromCodePoint`), not as `\uXXXX` escapes in an
   edit: the file-writing tool can turn escapes into the literal characters.

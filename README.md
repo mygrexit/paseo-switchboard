@@ -154,15 +154,20 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 Each run is handled at most once, also across restarts: the plugin marks it with the metadata entry
 `switchboard/handled` before it acts.
 
-Right before it archives a run, Switchboard checks once more: the schedule is still enabled, the run is
-not archived and waits on no permission, and its only turn still answers `silent`. If anything changed
-since it first looked, or Paseo does not answer within 10 seconds, the run stays open and marked, no
-push is sent, and the log says why it was not archived.
+Right before it archives a run, Switchboard checks once more, in three reads one after the other: the
+run itself (not archived, waiting on no permission), the settings (its schedule still enabled) and the
+run's timeline (its only turn still answers `silent`). If a read shows something else than the first
+look did, or Paseo does not answer one within 10 seconds, the run stays open and marked, no push is
+sent, and the log says why it was not archived.
 
-Paseo offers no lock on an agent or a workspace, so two short windows remain, each lasting seconds and
-only for a run that answered `silent` on an enabled schedule:
+Paseo offers no lock on an agent or a workspace, so two windows remain, only for a run that answered
+`silent` on an enabled schedule. Both are short as long as Paseo answers promptly:
 
-- A reply you send into the run between this last check and the archive call is archived with it.
+- The last check sees each of the three as it was when it read it. Its window lasts from the moment it
+  begins to read until the archive call, and each read may take up to 10 seconds. A change in that
+  window that comes after the read which would have shown it is not seen, and the run is archived: a
+  schedule you disable while the timeline is read, or a reply you send into the run after the timeline
+  was read (the reply is archived with it).
 - Before it archives the run's workspace, Switchboard lists the agents open in it. An agent that starts
   in that workspace between the list and the archive is not seen.
 
@@ -245,7 +250,8 @@ creates one, with the same headers and checks as the other requests, the rate li
 - `expiresIn` is mandatory, in Paseo's duration form (`7d`, `12h`, `2h30m`, or seconds), at most the
   maximum expiry.
 - `provider` (`provider/model`) and `mode` must be exactly a pair approved for the project.
-- `prompt` is at most 4096 bytes, `name` at most 80 characters.
+- `prompt` is at most 4096 bytes, `name` at most 80 characters. An unpaired surrogate in either is
+  replaced by U+FFFD, as it would reach Paseo's CLI anyway.
 
 Over the cap the answer is `429`; every other refused check, and a failed CLI call, get the same `404`.
 Switchboard calls `paseo schedule create` without a shell: `--cwd`, `--cron`, `--timezone` if given,

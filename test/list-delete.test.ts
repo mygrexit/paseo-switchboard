@@ -493,6 +493,22 @@ test("when the settings screen's list cannot drop a stale entry, that is logged 
   );
 });
 
+/**
+ * Asserts the one log line of `rpc` about a `paseo schedule <command>` call that gave no answer, and
+ * that the time limit it names is the RPC's own, `rpcMs`, or less. An RPC hands each CLI call what is
+ * left of its limit when the call starts, so the line names `rpcMs` minus the milliseconds the RPC
+ * had already used, never more; the exact number depends on the clock.
+ */
+function assertStoppedWithin(logs: readonly string[], rpc: string, command: "ls" | "delete", rpcMs: number): void {
+  const start = `switchboard: ${rpc} failed: paseo schedule ${command} gave no answer within `;
+  const lines = logs.filter((l) => l.startsWith(start));
+  assert.equal(lines.length, 1, `one log line starting with ${JSON.stringify(start)}: ${JSON.stringify(logs)}`);
+  const rest = lines[0]!.slice(start.length);
+  const ms = /^(\d+) ms and was stopped$/.exec(rest)?.[1];
+  assert.ok(ms !== undefined, `the line ends in the time limit and "and was stopped": ${lines[0]}`);
+  assert.ok(Number(ms) >= 1 && Number(ms) <= rpcMs, `a time limit from 1 to ${rpcMs} ms: ${lines[0]}`);
+}
+
 test("when Paseo's list cannot be read, the settings screen still lists the recorded entries, without Paseo's fields, and says so", async (t) => {
   const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 300 } });
   assert.equal((await create()).status, 202);
@@ -519,7 +535,7 @@ test("when Paseo's list cannot be read, the settings screen still lists the reco
     listed: false,
   });
   assert.deepEqual(recordedIds(host), ["a0000001"]);
-  assert.ok(host.logs.some((l) => l.includes(`${LIST_RPC} failed: paseo schedule ls gave no answer within 300 ms`)));
+  assertStoppedWithin(host.logs, LIST_RPC, "ls", 300);
 });
 
 test("with the private folder refused, the RPCs list nothing, delete nothing and say so", async (t) => {
@@ -574,7 +590,7 @@ test("when Paseo's delete fails from the settings screen, the RPC says so, withi
     assert.ok(Date.now() - started < 5000);
   }
   assert.deepEqual(recordedIds(host), ["a0000001"]);
-  assert.ok(host.logs.some((l) => l.includes(`${DELETE_RPC} failed: paseo schedule delete gave no answer within 300 ms`)));
+  assertStoppedWithin(host.logs, DELETE_RPC, "delete", 300);
 });
 
 /** The IDs a list answer carries. */

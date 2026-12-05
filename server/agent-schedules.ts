@@ -1,7 +1,8 @@
 // The agent schedules as Paseo has them (spec #1 "Stage 3": the list is read through
 // `paseo schedule ls --json`, deleting goes through `paseo schedule delete <id> --json`). Reading
-// drops every recorded entry whose schedule Paseo no longer lists or lists as completed. Only IDs
-// from the plugin's own list reach the CLI, and never anything an agent sent.
+// drops every recorded entry whose schedule Paseo no longer lists or lists as completed. Only
+// schedule IDs reach the CLI, and never anything an agent sent. Every delete of the plugin, also the
+// clean-up's of a schedule it never recorded, is `deleteInPaseo`.
 import { runPaseo, type CliFailure, type CliLimits } from "./cli";
 import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
 import { detailText, withoutMark, type ListedForAgent } from "./texts";
@@ -143,6 +144,20 @@ export async function readCurrent(deps: CliDeps): Promise<Current> {
   return { ok: true, current, rows, dropped: detailText.dropped([...stale], dropFailed) };
 }
 
+/**
+ * The plugin's one `paseo schedule delete`: every delete goes through here, so one answer counts as
+ * deleted for all of them, Paseo's own `{ status: "deleted" }`. Any other answer, also exit 0 with
+ * other JSON, did not delete as far as the plugin can tell (fail closed), and the caller keeps what
+ * stands for the schedule. Only a schedule ID reaches the CLI.
+ */
+export async function deleteInPaseo(deps: Omit<CliDeps, "store">, id: string): Promise<{ ok: true } | { ok: false; why: CliFailure }> {
+  if (!SCHEDULE_ID.test(id)) return { ok: false, why: { kind: "unexpected-output" } };
+  const result = await runPaseo(["schedule", "delete", id, "--json"], deps.env, deps.limits);
+  if (!result.ok) return { ok: false, why: result.why };
+  if ((result.output as { status?: unknown } | null)?.status !== "deleted") return { ok: false, why: { kind: "unexpected-output" } };
+  return { ok: true };
+}
+
 export type Deleted = { ok: true; removeFailed: unknown } | { ok: false; why: CliFailure };
 
 /**
@@ -151,10 +166,8 @@ export type Deleted = { ok: true; removeFailed: unknown } | { ok: false; why: Cl
  * cannot be removed from the file: it is removed in memory, and the next write leaves it out.
  */
 export async function deleteSchedule(deps: CliDeps, id: string): Promise<Deleted> {
-  if (!SCHEDULE_ID.test(id)) return { ok: false, why: { kind: "unexpected-output" } };
-  const result = await runPaseo(["schedule", "delete", id, "--json"], deps.env, deps.limits);
-  if (!result.ok) return { ok: false, why: result.why };
-  if ((result.output as { status?: unknown } | null)?.status !== "deleted") return { ok: false, why: { kind: "unexpected-output" } };
+  const deleted = await deleteInPaseo(deps, id);
+  if (!deleted.ok) return deleted;
   try {
     deps.store.removeAgentSchedules(new Set([id]));
     return { ok: true, removeFailed: null };

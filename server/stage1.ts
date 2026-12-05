@@ -43,7 +43,7 @@ type UnreadReason = "agent-unreadable" | "settings-unreadable";
  * Why the last check keeps a run its first decision would archive: what the second decision says
  * instead of "archive, for the same schedule". Fixed words for the log.
  */
-type KeptReason =NothingReason | UnreadReason | SkipReason | "not-silent" | "schedule-changed";
+export type KeptReason = NothingReason | UnreadReason | SkipReason | "not-silent" | "schedule-changed";
 
 type Decision =
   | { row: "nothing"; reason: NothingReason }
@@ -132,8 +132,11 @@ export function createStage1(deps: Stage1Deps) {
   /**
    * The last check, for row 5 only: the run is decided again after the marker write, and nothing
    * is awaited between this decision and the archive call. Anything but "archive, for the same
-   * schedule" keeps the run (fail closed). Paseo has no lock on an agent, so what happens after
-   * the timeline read answered is still not seen.
+   * schedule" keeps the run (fail closed). The decision is three reads in a row (agent, settings,
+   * timeline), each up to the time limit for one Paseo call, and Paseo has no lock on an agent: a
+   * change to what an earlier read saw, made during a later read or after the timeline read
+   * answered, is not seen. The run's window is from the moment this check begins to read until
+   * the archive call.
    */
   async function lastCheck(
     event: TurnAfter,
