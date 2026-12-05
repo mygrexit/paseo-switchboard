@@ -152,6 +152,7 @@ export async function newSchedule(
   if (typeof root !== "string" || !root.startsWith("/")) return refused("no-root-path");
 
   const expiresIn = `${Math.round(expiryMs / SECOND)}s`;
+  const fullName = scheduleName(name, cron.expression);
   const args = [
     "schedule",
     "create",
@@ -168,14 +169,14 @@ export async function newSchedule(
     expiresIn,
     "--no-archive-on-finish",
     "--name",
-    scheduleName(name, cron.expression),
+    fullName,
     "--json",
     "--",
     prompt,
   ];
   const created = await runPaseo(args, deps.env, deps.cliLimits);
   // Paseo may have made the schedule even though the call failed; one it made is found and deleted.
-  const made: Made = { name: args[args.indexOf("--name") + 1]!, cron: cron.expression, timeZone, provider, mode, root, prompt, from };
+  const made: Made = { name: fullName, cron: cron.expression, timeZone, provider, mode, root, prompt, from };
   if (!created.ok) {
     const failed = detailText.cli("create", created.why);
     if (created.why.kind === "not-started") return refused("cli-failed", failed);
