@@ -6,7 +6,7 @@ import type { PluginDeps } from "../server/plugin";
 import { installFakePaseo, type CliCall, type FakePaseo } from "./fake-paseo";
 import { createHost, type FakeProject, type Host } from "./harness";
 import { addRun } from "./runs";
-import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start } from "./stage2";
+import { NOW, TOKEN, addAgent, badgeOf, freePort, listenOnFreePort, send, start } from "./stage2";
 
 export const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 export const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -46,20 +46,20 @@ export function clock(start = NOW) {
  * from an agent. The rate limit is raised unless the test sets it.
  */
 export async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: PluginDeps = {}, host: Host = createHost()) {
-  const port = await freePort();
   const time = clock();
   const cli = installFakePaseo(host.dir);
-  const settings = {
+  const first = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: port,
+    listenPort: await freePort(),
     rateLimitPerHour: 100,
     agentSchedules: ALPHA_ON,
     ...over,
   };
   const env = { PASEO_HOME: host.dir, PATH: cli.path, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
-  const started = start(t, settings, { now: time.now, env, ...deps }, host);
-  await host.setSettings(settings);
+  const started = start(t, first, { now: time.now, env, ...deps }, host);
+  const settings = await listenOnFreePort(host, first);
+  const port = settings.listenPort;
   await host.rpc("switchboard.token.set", { token: TOKEN });
   for (const project of [ALPHA, BETA]) host.projects.set(project.projectId, project);
   addAgent(host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });

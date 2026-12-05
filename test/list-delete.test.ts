@@ -3,13 +3,14 @@
 // the agent schedules are those Paseo's list shows with a mark that verifies for the project.
 // Real HTTP requests to 127.0.0.1, and a fake `paseo` first on the PATH the plugin hands to its real
 // `execFile` call. The fake's `ls` rows carry each schedule's prompt, so a prompt passed on would show.
-import { test } from "node:test";
+// Tests whose time limits must not depend on how fast a process starts use the in-process fake instead.
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { installFakePaseo, type CliAnswer } from "./fake-paseo";
+import { inProcessPaseo, installFakePaseo, type CliAnswer, type InProcessAnswer } from "./fake-paseo";
 import { createHost } from "./harness";
-import { badgeOf, dataDir, send, start } from "./stage2";
+import { NOW, badgeOf, dataDir, send, start } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
@@ -28,6 +29,34 @@ import type { FakePaseo } from "./fake-paseo";
 
 /** The IDs of Paseo's schedules, as the fake keeps them. */
 const inPaseo = (cli: FakePaseo) => cli.schedules().map((s) => s.id);
+
+/** How the in-process fake answers `ls` and `delete`: after `lsMs`, and "hang" never. */
+interface InProcessPlan {
+  lsMs: number;
+  ls: InProcessAnswer | "hang";
+  delete: InProcessAnswer | "hang";
+}
+
+/**
+ * The fake `paseo` inside the test process for this test, answering as Paseo at once until the test
+ * changes `plan`. No call starts a process, so no call's duration grows with the machine's load: an
+ * `ls` takes `plan.lsMs` on the test's timers, and only a call that hangs meets its time limit.
+ */
+function inProcess(t: TestContext) {
+  const plan: InProcessPlan = { lsMs: 0, ls: "paseo", delete: "paseo" };
+  const paseo = inProcessPaseo({
+    now: () => NOW,
+    begin: (call) => {
+      const sub = call.argv[1];
+      const answer = sub === "ls" ? plan.ls : sub === "delete" ? plan.delete : "paseo";
+      if (answer === "hang") return new Promise(() => undefined);
+      call.answer = answer;
+      return new Promise((resolve) => setTimeout(resolve, sub === "ls" ? plan.lsMs : 0));
+    },
+  });
+  t.after(paseo.install());
+  return { paseo, plan };
+}
 
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
   const { create, list, cli } = await ready(t);
@@ -131,9 +160,13 @@ test("fail closed: when Paseo's list cannot be read, GET /schedules gets the ide
   ];
   for (const [what, answer, detail] of cases) {
     await t.test(what, async (t) => {
-      const { host, create, list, cli, port } = await ready(t, {}, { limits: { cliMs: 400 } });
+      // A short CLI time limit only where a call is to meet it; there the create before it runs in
+      // the test process, so it does not depend on how fast a process starts.
+      const hang = answer.kind === "hang" ? inProcess(t).plan : null;
+      const { host, create, list, cli, port } = await ready(t, {}, hang ? { limits: { cliMs: 400 } } : {});
       assert.equal((await create()).status, 202);
-      cli.answer("ls", answer);
+      if (hang) hang.ls = "hang";
+      else cli.answer("ls", answer);
       const reply = await list();
       assert.equal(reply.status, 404, what);
       assert.equal(reply.body, (await identityRefusal(port)).body);
@@ -224,9 +257,12 @@ test("when Paseo's delete fails or answers in another shape, the answer is 404",
   ];
   for (const [what, answer, detail] of cases) {
     await t.test(what, async (t) => {
-      const { host, create, remove, cli, port } = await ready(t, {}, { limits: { cliMs: 400 } });
+      // As above: the short limit only for the call that hangs, the calls before it in the test process.
+      const hang = answer.kind === "hang" ? inProcess(t).plan : null;
+      const { host, create, remove, cli, port } = await ready(t, {}, hang ? { limits: { cliMs: 400 } } : {});
       assert.equal((await create()).status, 202);
-      cli.answer("delete", answer);
+      if (hang) hang.delete = "hang";
+      else cli.answer("delete", answer);
       const reply = await remove("a0000001");
       assert.equal(reply.status, 404);
       assert.equal(reply.body, (await identityRefusal(port)).body);
@@ -534,29 +570,57 @@ test("blocker: the delete RPC refuses any ID that is not an agent schedule with 
   assert.deepEqual(inPaseo(cli), ["a0000001", "0a1b2c3d"]);
 });
 
-test("when Paseo's delete fails from the settings screen, the RPC says so, within its own CLI time limit", async (t) => {
-  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 300 } });
-  assert.equal((await create()).status, 202);
-  for (const answer of [{ kind: "hang" }, { kind: "exit", code: 1 }, { kind: "exit", code: 0, stdout: "{}" }] as const) {
-    cli.answer("delete", answer);
-    const started = Date.now();
-    await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => error.message === "The schedule could not be deleted; see the plugin log");
-    assert.ok(Date.now() - started < 5000);
+/**
+ * Far over an RPC's limit in these tests and far under the CLI's own limit of 60 s, which a call
+ * would get if the RPC's limit did not apply: a bound on the RPC's duration that holds on a loaded
+ * machine. That each call gets no more than what is left of the limit shows in its log line.
+ */
+const FAR_BELOW_CLI_MS = 10_000;
+
+/** The log lines of `rpc` saying it failed. */
+const failures = (logs: readonly string[], rpc: string) => logs.filter((l) => l.startsWith(`switchboard: ${rpc} failed: `));
+
+test("when Paseo's delete fails from the settings screen, the RPC fails within its one time limit and logs why", async (t) => {
+  const RPC_MS = 1000;
+  const cases: Array<[string, InProcessAnswer | "hang", string | null]> = [
+    ["no answer", "hang", null],
+    ["exit 1", "exit", "paseo schedule delete failed (exit 1, SCHEDULE_FAILED)"],
+    ["exit 0 with JSON of another shape", "other-json", "paseo schedule delete answered with output of an unexpected shape"],
+  ];
+  for (const [what, answer, detail] of cases) {
+    await t.test(what, async (t) => {
+      // The ls before the delete answers at once in the test process: the delete's share of the
+      // RPC's limit is all of it but the RPC's own steps, whatever the machine's load.
+      const { paseo, plan } = inProcess(t);
+      const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: RPC_MS } });
+      assert.equal((await create()).status, 202);
+      plan.delete = answer;
+      const started = Date.now();
+      await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => error.message === "The schedule could not be deleted; see the plugin log");
+      assert.ok(Date.now() - started < FAR_BELOW_CLI_MS, "the RPC's limit applies, not the CLI's");
+      if (detail === null) assertStoppedWithin(host.logs, DELETE_RPC, "delete", RPC_MS);
+      else assert.deepEqual(failures(host.logs, DELETE_RPC), [`switchboard: ${DELETE_RPC} failed: ${detail}`]);
+      assert.equal(failures(host.logs, DELETE_RPC).length, 1, "one line, about the delete");
+      assert.deepEqual(
+        paseo.schedules.map((s) => s.id),
+        ["a0000001"],
+      );
+    });
   }
-  assert.deepEqual(inPaseo(cli), ["a0000001"]);
-  assertStoppedWithin(host.logs, DELETE_RPC, "delete", 300);
 });
 
 test("the settings screen's delete: the ls before it and the delete together stay within the RPC's one time limit", async (t) => {
-  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 1500 } });
+  const { plan } = inProcess(t);
+  const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 1500 } });
   assert.equal((await create()).status, 202);
-  cli.answer("ls", { kind: "paseo", delayMs: 900 });
-  cli.answer("delete", { kind: "hang" });
+  // The ls takes at least 900 ms on the test's timers, however loaded the machine is.
+  plan.lsMs = 900;
+  plan.delete = "hang";
   const started = Date.now();
   await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), /could not be deleted/);
-  const took = Date.now() - started;
-  assert.ok(took < 1500 + 400, `the RPC took ${took} ms, its limit is 1500 ms`);
+  assert.ok(Date.now() - started < FAR_BELOW_CLI_MS, "the RPC's limit applies, not the CLI's");
   assertStoppedWithin(host.logs, DELETE_RPC, "delete", 1500 - 900);
+  assert.equal(failures(host.logs, DELETE_RPC).length, 1, "one line, about the delete");
 });
 
 /** The IDs a list answer carries. */
