@@ -3,6 +3,7 @@ import { seenSchedulesRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { listOpenAgents } from "./agents";
 import { SCHEDULE_LABEL, createStage1 } from "./stage1";
+import { createStage2 } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
 import { log, rpcText, stage2Text } from "./texts";
 
@@ -25,15 +26,27 @@ function openStore(deps: PluginDeps): PrivateStore | null {
   }
 }
 
-export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => void {
+export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
   const now = deps.now ?? (() => new Date());
   const store = openStore(deps);
   const settings = server.registerSettings(settingsDefinition);
   const stage1 = createStage1({ settings, notifications: server.notifications, now });
+  const stage2 = createStage2({ store, settings });
 
-  const removers = [server.addHook("agent.turn.after", (event, { paseo }) => stage1.turnAfter(event, paseo))];
+  const removers = [
+    server.addHook("agent.turn.after", (event, { paseo }) => {
+      stage2.keepPaseo(paseo);
+      return stage1.turnAfter(event, paseo);
+    }),
+    // No `await` in here: an agent's start never waits on the plugin.
+    server.addHook("agent.open.before", async ({ request }, { paseo }) => {
+      stage2.keepPaseo(paseo);
+      return stage2.openBefore(request);
+    }),
+  ];
 
   server.handle(seenSchedulesRpc, async (_input, { paseo }) => {
+    stage2.keepPaseo(paseo);
     let agents;
     try {
       agents = await listOpenAgents(paseo, false);
@@ -49,7 +62,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { scheduleIds: [...ids].sort() };
   });
 
-  return () => {
+  return async () => {
     for (const remove of removers) remove();
+    await stage2.close();
   };
 }

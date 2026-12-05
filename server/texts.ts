@@ -110,6 +110,7 @@ const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): stri
 /** Stage-2 log lines. */
 export const stage2Text = {
   storeRefused: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${brief(error)}`,
+  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${brief(error)}`,
 };
 
 /** RPC failures: the line for the log and the fixed text the settings screen gets. */

@@ -17,6 +17,14 @@ export const settingsSchema = z.object({
   schedules: z.array(scheduleSchema).max(500).default([]),
   /** The language of push texts. */
   pushLanguage: z.enum(["en", "de"]).default("en"),
+  /** Stage 2: badges for agents and the listener. Off by default. */
+  stage2Enabled: z.boolean().default(false),
+  /**
+   * The address and port the listener binds to. Kept loose here so that a bad value only keeps the
+   * listener off (with a log entry) and never invalidates the whole document; the listener checks them.
+   */
+  listenAddress: z.string().trim().max(255).nullable().default(null),
+  listenPort: z.number().int().nullable().default(null),
 });
 export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;
