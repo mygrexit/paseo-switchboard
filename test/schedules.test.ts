@@ -2,86 +2,33 @@
 // "Settings document" (`agentSchedules`) and "Testing Decisions"; ticket #9. Real HTTP requests to
 // 127.0.0.1, and a fake `paseo` executable first on the PATH the plugin hands to its real `execFile`
 // call. Codes, defaults, arguments and texts come from the spec.
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDeps } from "../server/plugin";
-import { createHost, type FakeProject, type Host } from "./harness";
-import { installFakePaseo, type FakePaseo } from "./fake-paseo";
+import { createHost, type Host } from "./harness";
+import type { FakePaseo } from "./fake-paseo";
 import { addRun, archivedAgents, turnAfter } from "./runs";
-import { NOW, TOKEN, addAgent, badgeOf, dataDir, freePort, send, start } from "./stage2";
-
-const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
-const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-
-const PROMPT = "Check the build and report what changed.";
-/** A request the default rules accept. */
-const VALID = {
-  prompt: PROMPT,
-  cron: "0 9 * * *",
-  expiresIn: "7d",
-  provider: "claude/sonnet",
-  mode: "default",
-  name: "Daily build check",
-};
-/** Stage 3 on for Alpha with the spec's defaults and one approved provider/mode pair. */
-const ALPHA_ON = { [ALPHA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
-
-/** A clock the test moves by hand. */
-function clock(start = NOW) {
-  let ms = Date.parse(start);
-  return {
-    now: () => new Date(ms),
-    advance(by: number) {
-      ms += by;
-    },
-  };
-}
-
-/**
- * Stage 2 on and listening, a token set, agent-1 in Alpha and agent-2 in Beta, the fake `paseo` first
- * on the plugin's PATH and an agent ID in the plugin's environment, as when the daemon was started
- * from an agent. The rate limit is raised unless the test sets it.
- */
-async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: PluginDeps = {}, host: Host = createHost()) {
-  const port = await freePort();
-  const time = clock();
-  const cli = installFakePaseo(host.dir);
-  const settings = {
-    stage2Enabled: true,
-    listenAddress: "127.0.0.1",
-    listenPort: port,
-    rateLimitPerHour: 100,
-    agentSchedules: ALPHA_ON,
-    ...over,
-  };
-  const env = { PASEO_HOME: host.dir, PATH: cli.path, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
-  const started = start(t, settings, { now: time.now, env, ...deps }, host);
-  await host.setSettings(settings);
-  await host.rpc("switchboard.token.set", { token: TOKEN });
-  for (const project of [ALPHA, BETA]) host.projects.set(project.projectId, project);
-  addAgent(host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });
-  addAgent(host, "agent-2", { id: BETA.projectId, name: BETA.name });
-  const headers = (agentId: string): Record<string, string> => ({
-    "content-type": "application/json",
-    authorization: `Bearer ${TOKEN}`,
-    "x-switchboard-agent": agentId,
-    "x-switchboard-badge": badgeOf(host, agentId),
-  });
-  /** POST /schedules as `agentId` (agent-1 in Alpha by default). */
-  const create = (body: unknown = VALID, agentId = "agent-1") =>
-    send(port, { path: "/schedules", headers: headers(agentId), body: typeof body === "string" ? body : JSON.stringify(body) });
-  /** Replaces the whole settings document, keeping the listener where it is. */
-  const settle = (next: Record<string, unknown>) => host.setSettings({ ...settings, ...next });
-  return { ...started, port, time, cli, env, headers, create, settle };
-}
-
-/** The `schedule create` calls the fake `paseo` saw. */
-const creates = (cli: FakePaseo) => cli.calls().filter((c) => c.argv[0] === "schedule" && c.argv[1] === "create");
+import { NOW, badgeOf, dataDir, freePort, send, start } from "./stage2";
+import {
+  ALPHA,
+  ALPHA_ON,
+  BETA,
+  DAY,
+  MINUTE,
+  PROMPT,
+  VALID,
+  alphaWith,
+  callsOf,
+  creates,
+  identityRefusal,
+  ready,
+  recordFile,
+  recorded,
+  recordedIds,
+  refusedWithoutCli,
+} from "./stage3";
 
 /** The argument list the spec fixes for `body` in Alpha. */
 function argsFor(body: Record<string, unknown>, expiresIn: string, name: string): string[] {
@@ -117,23 +64,6 @@ test("an accepted schedule is created through `paseo schedule create` with the s
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0]!.argv, argsFor(VALID, "604800s", "Switchboard: Daily build check"));
 });
-
-/** The 404 body every identity refusal gets, to compare refusals with. */
-function identityRefusal(port: number) {
-  return send(port, { path: "/schedules", headers: { authorization: "Bearer wrong-token" }, body: "{}" });
-}
-
-/** Asserts a refusal with `status` and no CLI call; a 404 must have the identity refusal's body. */
-async function refusedWithoutCli(cli: FakePaseo, answer: { status: number; body: string }, status: number, what: string, port?: number) {
-  assert.equal(answer.status, status, what);
-  if (status === 404 && port !== undefined) assert.equal(answer.body, (await identityRefusal(port)).body, what);
-  assert.deepEqual(cli.calls(), [], `${what}: no CLI call`);
-}
-
-const recordFile = (host: Host) => join(dataDir(host), "agent-schedules.json");
-const recorded = (host: Host) => (existsSync(recordFile(host)) ? JSON.parse(readFileSync(recordFile(host), "utf8")) : []);
-/** Alpha's rules with some values changed. */
-const alphaWith = (over: Record<string, unknown>) => ({ [ALPHA.projectId]: { ...ALPHA_ON[ALPHA.projectId], ...over } });
 
 // --- Settings -------------------------------------------------------------------------------------
 
@@ -218,12 +148,11 @@ test("a body that is no JSON object gets 400, and so does a prompt that is not a
   }
 });
 
-test("an identified agent with stage 3 on gets 404 and no CLI call for any other method or path under /schedules", async (t) => {
+test("an identified agent with stage 3 on gets 404 and no CLI call for any method or path under /schedules that creates, lists or deletes nothing", async (t) => {
   const { port, headers, cli } = await ready(t);
   const body = JSON.stringify(VALID);
   const requests: Array<{ method: string; path: string }> = [
-    // Listing and deleting come with the next ticket; updating never does.
-    { method: "GET", path: "/schedules" },
+    // GET /schedules lists and DELETE /schedules/<id> deletes (list-delete.test.ts); nothing updates.
     { method: "PUT", path: "/schedules" },
     { method: "PATCH", path: "/schedules" },
     { method: "DELETE", path: "/schedules" },
@@ -282,7 +211,7 @@ test("a sender whose project Paseo lists without an absolute root path gets 404 
 
 // --- Guard rails ----------------------------------------------------------------------------------
 
-test("blocker: over the cap, the fourth agent schedule of a project gets 429 and no CLI call; another project keeps its own cap", async (t) => {
+test("blocker: over the cap, the fourth agent schedule of a project gets 429 and no create call; another project keeps its own cap", async (t) => {
   const both = { ...ALPHA_ON, [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
   const { create, cli } = await ready(t, { agentSchedules: both });
   for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202, `schedule ${i}`);
@@ -295,6 +224,41 @@ test("the cap is the project's own setting", async (t) => {
   const { create } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
   assert.equal((await create()).status, 202);
   assert.equal((await create()).status, 429);
+});
+
+test("the cap counts only agent schedules Paseo still lists and has not completed: at the cap, the list is read and stale entries dropped", async (t) => {
+  for (const [what, change] of [
+    ["deleted in the app", (cli: FakePaseo) => cli.remove("a0000002")],
+    ["completed", (cli: FakePaseo) => cli.change("a0000002", { status: "completed" })],
+  ] as const) {
+    await t.test(what, async (t) => {
+      const { host, create, cli } = await ready(t);
+      for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
+      change(cli);
+      assert.equal((await create()).status, 202, "a place was free");
+      assert.deepEqual(recordedIds(host), ["a0000001", "a0000003", "a0000004"]);
+      assert.equal((await create()).status, 429, "the cap holds again");
+    });
+  }
+});
+
+test("below the cap, creating reads no list", async (t) => {
+  const { create, cli } = await ready(t);
+  for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
+  assert.deepEqual(callsOf(cli, "ls"), []);
+});
+
+test("fail closed: at the cap, a list that cannot be read keeps the recorded count, 429 and no create call", async (t) => {
+  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 400 } });
+  for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
+  cli.remove("a0000001");
+  for (const answer of [{ kind: "exit", code: 1 }, { kind: "hang" }, { kind: "exit", code: 0, stdout: "{}" }] as const) {
+    cli.answer("ls", answer);
+    assert.equal((await create()).status, 429, answer.kind);
+  }
+  assert.equal(creates(cli).length, 3);
+  assert.deepEqual(recordedIds(host), ["a0000001", "a0000002", "a0000003"]);
+  assert.ok(host.logs.some((l) => l.includes(": 429 (over-cap); paseo schedule ls gave no answer within 400 ms")));
 });
 
 test("parallel requests cannot take more places than the cap", async (t) => {
@@ -611,6 +575,103 @@ test("after a CLI that never answered, the listener serves the next request norm
   assert.equal((await create()).status, 202);
 });
 
+// --- A schedule left behind by a failed create ----------------------------------------------------
+
+test("a create that fails after Paseo made the schedule leaves nothing behind: the schedule is found through ls and inspect and deleted; 404", async (t) => {
+  for (const then of ["hang", "not-json", "no-id", "exit"] as const) {
+    await t.test(then, async (t) => {
+      const { host, create, cli, port } = await ready(t, {}, { limits: { cliMs: 400 } });
+      cli.answer("create", { kind: "created-then", then });
+      const answer = await create();
+      assert.equal(answer.status, 404);
+      assert.equal(answer.body, (await identityRefusal(port)).body);
+      assert.deepEqual(
+        callsOf(cli, "inspect").map((c) => c.argv),
+        [["schedule", "inspect", "a0000001", "--json"]],
+      );
+      assert.deepEqual(
+        callsOf(cli, "delete").map((c) => c.argv),
+        [["schedule", "delete", "a0000001", "--json"]],
+      );
+      assert.deepEqual(cli.schedules(), []);
+      assert.deepEqual(recorded(host), []);
+      assert.deepEqual(host.notifications, []);
+      const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404 (cli-failed)"));
+      assert.ok(line?.includes("left behind: a0000001 deleted"), `log line: ${line}`);
+    });
+  }
+});
+
+test("blocker: the clean-up deletes only what the failed request made: nothing recorded, the owner's, another project's, older or otherwise different", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 5 }) });
+  // Recorded: matches in every field, created by an earlier request at the same time.
+  assert.equal((await create()).status, 202);
+  const same = {
+    name: "Switchboard: Daily build check",
+    cadence: "cron:0 9 * * *",
+    target: "new-agent:claude/sonnet",
+    prompt: PROMPT,
+    cwd: ALPHA.rootPath,
+    mode: "default",
+    createdAt: NOW,
+  };
+  cli.add({ ...same, id: "0b000001", cwd: "/projects/beta" });
+  cli.add({ ...same, id: "0b000002", createdAt: "2026-12-05T09:59:59.000Z" });
+  cli.add({ ...same, id: "0b000003", prompt: "Another prompt" });
+  cli.add({ ...same, id: "0b000004", mode: "bypassPermissions" });
+  cli.add({ ...same, id: "0b000005", cadence: "cron:0 9 * * * (Europe/Berlin)" });
+  cli.add({ ...same, id: "0b000006", target: "new-agent:claude/opus" });
+  cli.add({ ...same, id: "0b000007", name: "Daily build check" });
+  cli.add({ ...same, id: "0b000008", status: "completed" });
+  cli.answer("create", { kind: "created-then", then: "no-id" });
+  assert.equal((await create()).status, 404);
+  assert.deepEqual(
+    callsOf(cli, "delete").map((c) => c.argv),
+    [["schedule", "delete", "a0000002", "--json"]],
+  );
+  assert.deepEqual(
+    cli.schedules().map((s) => s.id),
+    ["a0000001", "0b000001", "0b000002", "0b000003", "0b000004", "0b000005", "0b000006", "0b000007", "0b000008"],
+  );
+  assert.deepEqual(recordedIds(host), ["a0000001"]);
+  // Only candidates that matched name, cadence and target in Paseo's list and were not completed were
+  // inspected, never a recorded one.
+  assert.deepEqual(
+    callsOf(cli, "inspect")
+      .map((c) => c.argv[2])
+      .sort(),
+    ["0b000001", "0b000002", "0b000003", "0b000004", "a0000002"],
+  );
+});
+
+test("when the clean-up cannot read the list or a candidate, nothing is deleted and the log says to check by hand", async (t) => {
+  for (const sub of ["ls", "inspect"] as const) {
+    await t.test(sub, async (t) => {
+      const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 400 } });
+      cli.answer("create", { kind: "created-then", then: "not-json" });
+      cli.answer(sub, { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "DAEMON_UNREACHABLE", message: PROMPT } }) });
+      assert.equal((await create()).status, 404);
+      assert.deepEqual(callsOf(cli, "delete"), []);
+      assert.deepEqual(
+        cli.schedules().map((s) => s.id),
+        ["a0000001"],
+      );
+      const line = host.logs.find((l) => l.includes(": 404 (cli-failed)"));
+      assert.ok(line?.includes("check `paseo schedule ls` by hand"), `log line: ${line}`);
+      assert.ok(line?.includes(`paseo schedule ${sub} failed (exit 1, DAEMON_UNREACHABLE)`), `log line: ${line}`);
+    });
+  }
+});
+
+test("a create that could not be started at all looks for nothing left behind", async (t) => {
+  const host = createHost();
+  const empty = join(host.dir, "empty-bin");
+  mkdirSync(empty);
+  const { create, cli } = await ready(t, {}, { env: { PASEO_HOME: host.dir, PATH: empty } }, host);
+  assert.equal((await create()).status, 404);
+  assert.deepEqual(cli.calls(), []);
+});
+
 // --- Recording ------------------------------------------------------------------------------------
 
 test("a created schedule is recorded in the private folder, 0600, before the 202 answer", async (t) => {
@@ -751,28 +812,6 @@ test("stage 1: a run of a schedule neither created through Switchboard nor enabl
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
   assert.equal(host.agents.get("run-1")!.metadata["switchboard/handled"], undefined);
-});
-
-// --- Settings screen ------------------------------------------------------------------------------
-
-test("the settings screen's RPC lists the recorded agent schedules, never a prompt", async (t) => {
-  const { host, create } = await ready(t);
-  assert.deepEqual(await host.rpc("switchboard.agent-schedules", {}), { schedules: [], usable: true });
-  assert.equal((await create()).status, 202);
-  const listed = await host.rpc("switchboard.agent-schedules", {});
-  assert.deepEqual(listed, {
-    schedules: [{ id: "a0000001", projectId: ALPHA.projectId, createdBy: "agent-1", created: NOW, expiresAt: "2026-12-12T10:00:00.000Z" }],
-    usable: true,
-  });
-  assert.ok(!JSON.stringify(listed).includes(PROMPT));
-});
-
-test("with the private folder refused, the RPC lists nothing and says so", async (t) => {
-  const host = createHost();
-  mkdirSync(join(host.dir, "plugin-data"), { recursive: true, mode: 0o700 });
-  writeFileSync(dataDir(host), "not a folder");
-  start(t, {}, {}, host);
-  assert.deepEqual(await host.rpc("switchboard.agent-schedules", {}), { schedules: [], usable: false });
 });
 
 // --- Log ------------------------------------------------------------------------------------------

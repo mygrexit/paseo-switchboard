@@ -47,17 +47,38 @@ export const listsRpc = defineRpc({
 export type Lists = z.output<typeof listsRpc.output>;
 
 /**
- * The agent schedules the plugin recorded (stage 3), oldest first, and whether the private folder
- * that holds them can be used. Never a prompt: the plugin does not keep one.
+ * The agent schedules the plugin recorded (stage 3), oldest first, with name, cron, time zone, next
+ * run and status from Paseo's list; whether the private folder that holds them can be used; and
+ * whether Paseo's list could be read (if not, Paseo's fields are null). Never a prompt: the plugin
+ * does not keep one and reads none.
  */
 export const agentSchedulesRpc = defineRpc({
   name: "switchboard.agent-schedules",
   input: z.object({}),
   output: z.object({
     schedules: z.array(
-      z.object({ id: z.string(), projectId: z.string(), createdBy: z.string(), created: z.string(), expiresAt: z.string() }),
+      z.object({
+        id: z.string(),
+        projectId: z.string(),
+        createdBy: z.string(),
+        created: z.string(),
+        expiresAt: z.string(),
+        name: z.string().nullable(),
+        cron: z.string().nullable(),
+        timezone: z.string().nullable(),
+        nextRunAt: z.string().nullable(),
+        status: z.string().nullable(),
+      }),
     ),
     usable: z.boolean(),
+    listed: z.boolean(),
   }),
 });
 export type AgentScheduleRow = z.output<typeof agentSchedulesRpc.output>["schedules"][number];
+
+/** Deletes one recorded agent schedule through Paseo's CLI and removes its entry. Any other ID is refused. */
+export const deleteAgentScheduleRpc = defineRpc({
+  name: "switchboard.agent-schedules.delete",
+  input: z.object({ id: z.string().min(1).max(200) }),
+  output: z.object({ deleted: z.literal(true) }),
+});

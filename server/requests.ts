@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { PluginHookContext, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
 import { agentScheduleRules, type settingsDefinition } from "../shared/settings";
+import { deleteSchedule, readCurrent, type CliDeps } from "./agent-schedules";
 import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
@@ -12,12 +13,14 @@ import { createRateWindow } from "./rate";
 import { reply } from "./reply";
 import { newSchedule } from "./schedules";
 import { createSerialQueue } from "./serial";
-import type { PrivateStore } from "./store";
+import { SCHEDULE_ID, type PrivateStore } from "./store";
 import {
   RESPONSES,
+  detailText,
   log,
   requestText,
   type DecisionReason,
+  type ListedForAgent,
   type RefusalReason,
   type RequestSubject,
   type Response,
@@ -57,14 +60,28 @@ interface RequestDeps {
   env: NodeJS.ProcessEnv;
 }
 
-type Route = "message" | "reply" | "schedule";
+type Route = RequestSubject["route"];
 
-/** The routes: exactly these method and path pairs, nothing else. */
-function routeOf(method: string | undefined, url: string | undefined): Route | null {
-  if (method !== "POST") return null;
-  if (url === "/message") return "message";
-  if (url === "/reply") return "reply";
-  if (url === "/schedules") return "schedule";
+/** `DELETE /schedules/<id>`: one path segment, a schedule ID as Paseo makes them. */
+const DELETE_PATH = /^\/schedules\/([^/?#]+)$/;
+
+/**
+ * The routes: exactly these method and path pairs, nothing else. Agents cannot update schedules, so
+ * no other method reaches a schedule; a path ID that is not a plain schedule ID (encoded, empty,
+ * with a slash or a query) is no route at all.
+ */
+function routeOf(method: string | undefined, url: string | undefined): { route: Route; schedule: string | null } | null {
+  if (method === "POST") {
+    if (url === "/message") return { route: "message", schedule: null };
+    if (url === "/reply") return { route: "reply", schedule: null };
+    if (url === "/schedules") return { route: "schedule", schedule: null };
+    return null;
+  }
+  if (method === "GET") return url === "/schedules" ? { route: "list", schedule: null } : null;
+  if (method === "DELETE") {
+    const id = DELETE_PATH.exec(url ?? "")?.[1];
+    return id !== undefined && SCHEDULE_ID.test(id) ? { route: "delete", schedule: id } : null;
+  }
   return null;
 }
 
@@ -108,6 +125,8 @@ interface Decision {
   line: string;
 }
 
+type Decided = (response: Response, reason: DecisionReason | null, detail?: string | null) => Decision;
+
 export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
   const rate = createRateWindow();
   const queue = createSerialQueue();
@@ -138,8 +157,8 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     // Check 1: without a Paseo API nothing can be decided.
     const paseo = deps.paseo();
     if (paseo === null) return refuse(RESPONSES.unavailable, "no-paseo-api");
-    const route = routeOf(req.method, req.url);
-    if (route === null) return refuse(RESPONSES.notFound, "no-route");
+    const routed = routeOf(req.method, req.url);
+    if (routed === null) return refuse(RESPONSES.notFound, "no-route");
     // Check 2: the body cap, before anything else is looked at.
     const body = await readBody(req);
     if (body.kind === "too-large") return refuse(RESPONSES.tooLarge, "body-too-large");
@@ -148,20 +167,27 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if ("refused" in identified) return refuse(RESPONSES.notFound, identified.refused);
     const sender = identified.sender;
     // The rest, one request at a time per sending project: the rate limit depends on it.
-    return queue.run(sender.projectId, () => decideFor(time, paseo, sender, route, body.bytes));
+    return queue.run(sender.projectId, () => decideFor(time, paseo, sender, routed.route, routed.schedule, body.bytes));
   }
 
   /** Checks 6 to 9 and the action, for a request of an identified sender; runs in its project's queue. */
-  async function decideFor(time: string, paseo: PaseoApi, sender: Sender, route: Route, bytes: Buffer): Promise<Decision> {
+  async function decideFor(
+    time: string,
+    paseo: PaseoApi,
+    sender: Sender,
+    route: Route,
+    schedule: string | null,
+    bytes: Buffer,
+  ): Promise<Decision> {
     // Check 8 is decided below, but every request that passed checks 3 to 5 counts, refused or not.
     const counted = rate.count(sender.projectId, deps.now().getTime());
 
-    const subject: RequestSubject = { route, targetProject: null, thread: null, schedule: null, textBytes: null };
+    const subject: RequestSubject = { route, targetProject: null, thread: null, schedule, textBytes: null, listed: null };
     const decided = (response: Response, reason: DecisionReason | null, detail: string | null = null): Decision => ({
       response,
       line: requestText.identified(time, sender, subject, response.status, reason, detail),
     });
-    if (route === "schedule") return decideSchedule(paseo, sender, bytes, counted, subject, decided);
+    if (route === "schedule" || route === "list" || route === "delete") return decideStage3(paseo, sender, bytes, counted, subject, decided);
     // Checks 6 and 7: the body and the text.
     const fields = parseObject(bytes);
     if (fields === null || typeof fields.text !== "string") return decided(RESPONSES.badRequest, "bad-body");
@@ -206,22 +232,25 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
   }
 
   /**
-   * POST /schedules (stage 3). With stage 2 or the sending project's stage-3 switch off, every
-   * stage-3 path is a 404 whatever the body; then the rate limit, the body and the broker.
+   * The stage-3 routes. With stage 2 or the sending project's stage-3 switch off, every stage-3 path
+   * is a 404 whatever the body; then the rate limit, then the route. Listing and deleting read no body.
    */
-  async function decideSchedule(
+  async function decideStage3(
     paseo: PaseoApi,
     sender: Sender,
     bytes: Buffer,
     counted: number,
     subject: RequestSubject,
-    decided: (response: Response, reason: DecisionReason | null, detail?: string | null) => Decision,
+    decided: Decided,
   ): Promise<Decision> {
     const settings = await within(deps.settings.read(), deps.limits.paseoCallMs);
     if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
     const rules = settings.values.stage2Enabled ? agentScheduleRules(settings.values, sender.projectId) : null;
     if (rules === null) return decided(RESPONSES.notFound, "stage3-off");
     if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
+    const cli = { store: deps.store, env: deps.env, limits: deps.limits };
+    if (subject.route === "list") return listSchedules(cli, sender, subject, decided);
+    if (subject.route === "delete") return deleteOwnSchedule(cli, sender, subject, decided);
     const fields = parseObject(bytes);
     if (fields === null) return decided(RESPONSES.badRequest, "bad-body");
     const outcome = await newSchedule(
@@ -242,6 +271,39 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     subject.schedule = outcome.schedule;
     subject.textBytes = outcome.promptBytes;
     return decided(outcome.response, outcome.reason, outcome.detail);
+  }
+
+  /** GET /schedules: the sender project's current agent schedules, read through Paseo's list. */
+  async function listSchedules(cli: CliDeps, sender: Sender, subject: RequestSubject, decided: Decided): Promise<Decision> {
+    // Nothing recorded for the project: nothing to read Paseo's list for.
+    if (!cli.store.agentSchedules().some((entry) => entry.projectId === sender.projectId)) {
+      subject.listed = 0;
+      return decided(RESPONSES.listed([]), null);
+    }
+    const read = await readCurrent(cli);
+    // Fail closed: without Paseo's list the plugin cannot tell which entries are current.
+    if (!read.ok) return decided(RESPONSES.notFound, "cli-failed", detailText.cli("ls", read.why));
+    const own = read.current.filter(({ entry }) => entry.projectId === sender.projectId);
+    subject.listed = own.length;
+    const schedules: ListedForAgent[] = own.map(({ entry, listed }) => ({
+      id: entry.id,
+      name: listed.name,
+      cron: listed.cron,
+      timezone: listed.timezone,
+      nextRunAt: listed.nextRunAt,
+      expiresAt: entry.expiresAt,
+    }));
+    return decided(RESPONSES.listed(schedules), null, detailText.dropped(read.dropped, read.dropFailed));
+  }
+
+  /** DELETE /schedules/<id>: only an agent schedule recorded for the sender's project reaches the CLI. */
+  async function deleteOwnSchedule(cli: CliDeps, sender: Sender, subject: RequestSubject, decided: Decided): Promise<Decision> {
+    const id = subject.schedule;
+    const entry = cli.store.agentSchedules().find((e) => e.id === id && e.projectId === sender.projectId);
+    if (entry === undefined) return decided(RESPONSES.notFound, "unknown-schedule");
+    const deleted = await deleteSchedule(cli, entry.id);
+    if (!deleted.ok) return decided(RESPONSES.notFound, "cli-failed", detailText.cli("delete", deleted.why));
+    return decided(RESPONSES.deleted, null, deleted.removeFailed === null ? null : detailText.notRemoved(entry.id, deleted.removeFailed));
   }
 
   function answer(res: ServerResponse, response: Response): void {
