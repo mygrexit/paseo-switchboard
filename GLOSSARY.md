@@ -26,10 +26,14 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   action and makes every stage-1 action happen at most once per run, also across restarts. `archived`
   records the decision: a run the last check kept, or whose archive failed, carries it too.
 - **Last check**: for a silent run only, the decision made again after the marker write and right
-  before the archive call: agent, settings and timeline are read again. The run is archived only when
-  the answer is again "archive, for the same schedule"; anything else, also a read that fails or runs
-  over its time limit, **keeps** the run: open, marked, no push, one log line with the reason as a
-  fixed word.
+  before the archive call: agent, settings and timeline are read again, one after the other. The run is
+  archived only when the answer is again "archive, for the same schedule"; anything else, also a read
+  that fails or runs over its time limit, **keeps** the run: open, marked, no push, one log line with
+  the reason as a fixed word. Each read shows its part as it was when it was read. A change that comes
+  after the read which would have shown it, during a following read or between the timeline read and
+  the archive call, is not seen, and the run is archived. That window lasts from the moment the last
+  check begins to read until the archive call; each of the three reads may take up to the time limit
+  for one Paseo call.
 - **Push**: the one notification a report run of a schedule with `push` on sends, keyed
   `switchboard:run:<agentId>` and opening the run's chat. Title and body are built from fixed texts in
   the settings' `pushLanguage` (`en` or `de`), the project name and the parsed report line; never
