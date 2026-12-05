@@ -10,6 +10,7 @@ import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
 import type { Effect } from "./gate";
+import type { KeptReason } from "./stage1";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
 
 const PREFIX = "switchboard:";
@@ -92,7 +93,7 @@ export const stage1Text = {
   archived: (agentId: string, scheduleId: string, workspace: WorkspaceResult) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: archived; ${workspaceText(workspace)}`,
   /** The last check before the archive kept the run; `reason` is one of stage 1's fixed words. */
-  notArchived: (agentId: string, scheduleId: string, reason: string) =>
+  notArchived: (agentId: string, scheduleId: string, reason: KeptReason) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: not archived, kept by the last check before the archive (${reason})`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,

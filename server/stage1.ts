@@ -43,7 +43,7 @@ type UnreadReason = "agent-unreadable" | "settings-unreadable";
  * Why the last check keeps a run its first decision would archive: what the second decision says
  * instead of "archive, for the same schedule". Fixed words for the log.
  */
-type KeptReason =NothingReason | UnreadReason | SkipReason | "not-silent" | "schedule-changed";
+export type KeptReason = NothingReason | UnreadReason | SkipReason | "not-silent" | "schedule-changed";
 
 type Decision =
   | { row: "nothing"; reason: NothingReason }

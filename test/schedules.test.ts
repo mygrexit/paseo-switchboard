@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDeps } from "../server/plugin";
-import { createHost, type Host } from "./harness";
+import { createHost } from "./harness";
 import type { FakePaseo } from "./fake-paseo";
 import { addRun, archivedAgents, turnAfter } from "./runs";
 import { NOW, badgeOf, dataDir, freePort, send, start, waitFor } from "./stage2";

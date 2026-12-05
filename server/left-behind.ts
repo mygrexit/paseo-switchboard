@@ -130,9 +130,13 @@ function isMade(value: unknown, id: string, entry: Marked, secret: Buffer): bool
   );
 }
 
+/** What a look found for one pending clean-up, and whether that settled it. */
 interface Looked {
   result: LeftBehind;
-  /** Whether the entry is done with: its schedule deleted, or none with its mark shown by a list read begun after its due time. */
+  /**
+   * Whether the entry is done with: its schedule deleted, or none with its mark shown by a list read
+   * begun after its due time. False while the entry stays for a later look.
+   */
   settled: boolean;
 }
 
@@ -208,15 +212,8 @@ async function look(cli: CliDeps, entries: readonly Marked[], clock: () => Date)
   return looked;
 }
 
-/** What a look right after a failed create found, and whether that settled its pending clean-up. */
-export interface FirstLook {
-  result: LeftBehind;
-  /** False while the entry stays for a later look. */
-  settled: boolean;
-}
-
 /** Right after a failed create: looks for its schedule once and clears the entry if that settled it. Never throws. */
-export async function firstLook(cli: CliDeps, entry: Marked, clock: () => Date): Promise<FirstLook> {
+export async function firstLook(cli: CliDeps, entry: Marked, clock: () => Date): Promise<Looked> {
   const looked = (await look(cli, [entry], clock)).get(entry.id)!;
   // Not removed from the file: removed in memory, and after a restart the next look clears it again.
   if (looked.settled) forgetPending(cli, entry);
