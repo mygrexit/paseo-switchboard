@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
-import { settingsDefinition, type Settings } from "../shared/settings";
+import { RATE_LIMIT_MAX, settingsDefinition, type Settings } from "../shared/settings";
 import { PairsSettings } from "./pairs-settings";
 
 type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
@@ -14,6 +14,10 @@ const STAGE2_INFO =
 
 const ADDRESS_HINT =
   "The IP address of one interface on this host, where Agent Vault reaches the plugin. Not 0.0.0.0 or ::.";
+
+const RATE_HINT =
+  "Requests one project's agents may make within any hour, refused ones included; 6 by default. " +
+  "Further requests get 429. A restart of the plugin starts counting anew.";
 
 const TOKEN_INFO =
   "The token the shared Infisical service attaches to every request. Only its SHA-256 hash is stored, in the " +
@@ -129,6 +133,18 @@ export function Stage2Settings({ settings }: { settings: Ready }) {
     void saveValues({ ...values, listenAddress, listenPort: parsed });
   }, [address, port, saveValues, values]);
 
+  const [rate, setRate] = useState(String(values.rateLimitPerHour));
+  const [rateError, setRateError] = useState<string | null>(null);
+  const saveRate = useCallback(() => {
+    const parsed = Number(rate.trim());
+    if (rate.trim() === "" || !Number.isInteger(parsed) || parsed < 1 || parsed > RATE_LIMIT_MAX) {
+      setRateError(`The limit is a whole number from 1 to ${RATE_LIMIT_MAX}.`);
+      return;
+    }
+    setRateError(null);
+    void saveValues({ ...values, rateLimitPerHour: parsed });
+  }, [rate, saveValues, values]);
+
   return (
     <>
       <SettingsSection title="Messages between projects" info={STAGE2_INFO}>
@@ -157,6 +173,18 @@ export function Stage2Settings({ settings }: { settings: Ready }) {
           />
           <SettingsAction label="Use this address and port" actionLabel="Save" disabled={settings.saving} onPress={saveTarget} />
           {formError ? <SettingsRow label="Not saved" error={formError} /> : null}
+        </SettingsCard>
+        <SettingsCard>
+          <SettingsInput
+            label="Requests per hour"
+            hint={RATE_HINT}
+            placeholder="6"
+            initialValue={String(values.rateLimitPerHour)}
+            onChangeText={setRate}
+            disabled={settings.saving}
+          />
+          <SettingsAction label="Use this limit" actionLabel="Save" disabled={settings.saving} onPress={saveRate} />
+          {rateError ? <SettingsRow label="Not saved" error={rateError} /> : null}
         </SettingsCard>
       </SettingsSection>
       <ServiceToken />
