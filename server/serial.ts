@@ -5,10 +5,13 @@
 export function createSerialQueue() {
   const tails = new Map<string, Promise<void>>();
   return {
-    run(key: string, work: () => Promise<void>): Promise<void> {
+    run<T>(key: string, work: () => Promise<T>): Promise<T> {
       const previous = tails.get(key) ?? Promise.resolve();
       const next = previous.then(work, work);
-      const tail = next.catch(() => undefined);
+      const tail = next.then(
+        () => undefined,
+        () => undefined,
+      );
       tails.set(key, tail);
       void tail.then(() => {
         if (tails.get(key) === tail) tails.delete(key);

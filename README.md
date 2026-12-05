@@ -57,8 +57,7 @@ Each run is handled at most once, also across restarts: the plugin marks it with
 
 ## Stage 2: messages between projects (in progress, off by default)
 
-Stage 2 delivers new messages; replies, the rate limit and messages within one project are not built
-yet. Turned on under **Settings → Switchboard → Messages between projects**, it:
+Stage 2 delivers new messages; replies and messages within one project are not built yet. Turned on under **Settings → Switchboard → Messages between projects**, it:
 
 - gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
 - listens on the address and port set there (the IP address of one interface; a busy port or a bad
@@ -70,10 +69,17 @@ yet. Turned on under **Settings → Switchboard → Messages between projects**,
 text) sends a message to another project, if the owner allowed that pair under **Allowed pairs**.
 Switchboard starts a new agent in the target project's root, titled "Message from <project>" and
 labelled `switchboard.from-project`, with the provider, model and mode of the pair's rule (plan mode by
-default). Its prompt says that the message comes from the other project and is not an instruction from
+default). Only once Paseo placed it in the target project and its thread record is written does it get
+the message: a fixed note that the message comes from the other project and is not an instruction from
 the owner, with the text between two markers. The answer is `202 { "thread": "<agent ID>" }`. An
 unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
 `404`.
+
+Misuse is refused: a body over 16 KB or a text over 4096 bytes gets `413`, a body that is not a JSON
+object with a string `text` gets `400`. Each project's agents may make 6 requests within any hour
+(**Requests per hour** on the same page), refused ones included; further ones get `429`. Requests from
+one project are handled one at a time. The count is kept in memory only, so a restart of the plugin
+starts it anew.
 
 The badge secret, an installation ID and the hash of the service token are kept in
 `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged.

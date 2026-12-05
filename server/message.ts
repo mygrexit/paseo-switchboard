@@ -1,7 +1,8 @@
 // A new message (spec #1 "Stage 2: new message"): look the target up by its exact Paseo project
-// name, apply the owner's pair rule, start a fresh agent in the target project's root with the rule's
-// provider, model and mode and the framed prompt, check where Paseo placed it, and only then write
-// the thread record sealed for that agent. Nothing in the request affects the agent's configuration.
+// name, apply the owner's pair rule, start a fresh, idle agent in the target project's root with the
+// rule's provider, model and mode, check where Paseo placed it, write the thread record sealed for
+// that agent, and only then send it the framed text. Nothing in the request affects the agent's
+// configuration.
 import { randomBytes } from "node:crypto";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, type Settings } from "../shared/settings";
@@ -48,6 +49,13 @@ function nonceFor(text: string): string {
   }
 }
 
+/** The ID of the agent `create` answered with; throws when the answer has none. */
+function idOf(created: unknown): string {
+  const id = (created as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || id === "") throw new Error("Paseo answered the create call without an agent ID");
+  return id;
+}
+
 /** Archives an agent this message created but must not keep; the outcome for the log. Never throws. */
 async function discard(deps: MessageDeps, agentId: string): Promise<string> {
   try {
@@ -70,30 +78,32 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   if (rule === null) return refused("pair-not-allowed", target.projectId);
   if (!target.projectRootPath) return refused("no-root-path", target.projectId);
 
-  // The record is not part of the create call: its MAC binds the new agent's ID, known only after.
+  // Neither the record nor the text is part of the create call: the record's MAC binds the new
+  // agent's ID, known only after, and the text goes only to an agent placed in B. Without a prompt
+  // the agent stays idle.
   const creating = deps.paseo.agents.create({
     cwd: target.projectRootPath,
     config: { provider: `${rule.provider}/${rule.model}`, modeId: rule.mode },
     title: messageText.title(sender.projectName),
     labels: { [FROM_PROJECT_LABEL]: sender.projectId },
-    prompt: messageText.prompt(sender.projectName, nonceFor(text), text),
   });
   let agentId: string;
   try {
-    agentId = (await deps.withinCreate(creating)).id;
+    agentId = idOf(await deps.withinCreate(creating));
   } catch (error) {
-    // An agent that appears after the time limit is not kept either.
-    void creating.then(
-      async (late) => {
+    // An agent that appears after the time limit is not kept either. Detached, so it must never
+    // reject: an unhandled rejection would end the daemon's plugin process.
+    void creating
+      .then(async (late) => {
+        const lateId = idOf(late);
         try {
-          await deps.within(deps.paseo.agents.ref(late.id).archive());
-          log(requestText.lateAgent(late.id, null));
+          await deps.within(deps.paseo.agents.ref(lateId).archive());
+          log(requestText.lateAgent(lateId, null));
         } catch (archiveError) {
-          log(requestText.lateAgent(late.id, archiveError));
+          log(requestText.lateAgent(lateId, archiveError));
         }
-      },
-      () => undefined,
-    );
+      })
+      .catch(() => undefined);
     return refused("create-failed", target.projectId, detailText.error(error));
   }
 
@@ -123,6 +133,16 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   } catch (error) {
     // Without its record the agent could never reply; it is not kept.
     return refused("record-failed", target.projectId, `${detailText.error(error)}; ${await discard(deps, agentId)}`);
+  }
+
+  // Only now does the text leave the plugin: into the agent that is placed in B and holds its
+  // record. Paseo's queue without a sending agent ID never touches a pending permission.
+  try {
+    await deps.within(
+      deps.paseo.agents.ref(agentId).send(messageText.prompt(sender.projectName, nonceFor(text), text), { activeTurnBehavior: "queue" }),
+    );
+  } catch (error) {
+    return refused("send-failed", target.projectId, `${detailText.error(error)}; ${await discard(deps, agentId)}`);
   }
   return { response: RESPONSES.accepted(agentId), targetProject: target.projectId, reason: null, detail: null };
 }

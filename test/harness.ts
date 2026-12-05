@@ -78,6 +78,8 @@ export interface Failures {
   createAgent: boolean;
   listProjects: boolean;
   providers: boolean;
+  settingsRead: boolean;
+  send: boolean;
 }
 
 export const prompt = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "user_message", text }, turnId });
@@ -110,7 +112,7 @@ export function createHost() {
   let settingsRevision = 1;
   const settingsListeners = new Set<(state: unknown) => unknown>();
   /** While set, the named calls never settle. */
-  const hang = { settingsRead: false, refresh: false, create: false, setMetadata: false };
+  const hang = { settingsRead: false, refresh: false, create: false, setMetadata: false, send: false };
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
@@ -123,6 +125,8 @@ export function createHost() {
     createAgent: false,
     listProjects: false,
     providers: false,
+    settingsRead: false,
+    send: false,
   };
   /** Projects in Paseo's list, besides those derived from workspaces. Order is creation order. */
   const projects = new Map<string, FakeProject>();
@@ -230,6 +234,15 @@ export function createHost() {
             if (!a) throw new Error(`Agent not found: ${id}`);
             a.archivedAt ??= "2026-12-04T09:00:00.000Z";
             return { archivedAt: a.archivedAt };
+          },
+          /** As Paseo's client: records the text and the options as given; the text joins the timeline. */
+          async send(text: string, options?: Record<string, unknown>) {
+            calls.push({ op: "agent.send", id, arg: { text, options: options === undefined ? undefined : structuredClone(options) } });
+            if (fail.send) throw new Error("send failed");
+            if (hang.send) return new Promise<never>(() => {});
+            const a = agents.get(id);
+            if (!a) throw new Error(`Agent not found: ${id}`);
+            if (a.timeline !== "unreadable") a.timeline.push(prompt(text));
           },
           timeline: {
             async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {
@@ -419,6 +432,7 @@ export function createHost() {
       settingsDefinition = definition;
       return {
         async read() {
+          if (fail.settingsRead) throw new Error("settings read failed");
           if (hang.settingsRead) return new Promise<never>(() => {});
           return settingsState();
         },

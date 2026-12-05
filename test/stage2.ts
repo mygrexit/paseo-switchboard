@@ -1,9 +1,11 @@
 // Helpers shared by the stage-2 tests: start the plugin on a fake host with its data under the
 // host's temporary PASEO_HOME, talk to the listener over real HTTP on 127.0.0.1, and check that no
-// secret reaches the log.
+// secret reaches the log. Every test that starts the plugin through `start` ends with a sweep: no
+// badge, secret, service token or message text in its console output or in any response body, and
+// every 404 body equal to every other.
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -26,12 +28,16 @@ export interface Started {
 
 /** Starts the plugin; the host's temporary folder is PASEO_HOME. The plugin stops after the test. */
 export function start(t: TestContext, settings: unknown = {}, deps: PluginDeps = {}, host: Host = createHost()): Started {
+  const from = traffic.length;
+  const tokens = recordTokens(host);
   void host.setSettings(settings);
   const cleanup = createPlugin(host.server, { now: () => new Date(NOW), env: { PASEO_HOME: host.dir }, ...deps });
   let stopped: Promise<void> | null = null;
   const stop = () => (stopped ??= Promise.resolve(cleanup()));
-  // After hooks run in order: stop first, so its log lines are still captured.
+  // After hooks run in order: stop first, so its log lines are still captured, then the sweep
+  // while the private folder still exists.
   t.after(stop);
+  t.after(() => sweep(host, tokens, traffic.slice(from)));
   t.after(() => host.restoreConsole());
   t.after(() => rmSync(host.dir, { recursive: true, force: true }));
   return { host, stop };
@@ -55,6 +61,91 @@ export async function waitFor(check: () => boolean | Promise<boolean>, what: str
   }
 }
 
+/** One request `send` made and its reply's status and body; the sweep reads them. */
+interface Exchange {
+  headers: Record<string, string>;
+  body: string | undefined;
+  status: number | null;
+  reply: string | null;
+}
+
+/** Every exchange of this test process, in order. Tests in one file run one after another. */
+const traffic: Exchange[] = [];
+
+/**
+ * Shorter values are not swept: they could match fixed words of the log ("wrong" as a presented
+ * token and the reason word "wrong-placement"). Message texts are swept from 5 characters ("hello").
+ */
+const SWEEP_MIN = { text: 5, credential: 8 };
+
+/** Remembers every service token the test hands to the plugin through the token RPC. */
+function recordTokens(host: Host): string[] {
+  const tokens: string[] = [];
+  const rpc = host.rpc;
+  host.rpc = (name, input) => {
+    const token = (input as { token?: unknown } | null)?.token;
+    if (typeof token === "string") tokens.push(token);
+    return rpc(name, input);
+  };
+  return tokens;
+}
+
+/**
+ * What must never leave the process: the secret, the badge of every agent the host knows or a
+ * request named, every badge and bearer token a request presented, every service token set, and
+ * the text of every message sent.
+ */
+function secretsOf(host: Host, tokens: string[], exchanges: Exchange[]): Array<{ kind: string; value: string }> {
+  const found: Array<{ kind: string; value: string }> = [];
+  const credential = (kind: string, value: string | undefined) => {
+    if (value !== undefined && value.trim().length >= SWEEP_MIN.credential) found.push({ kind, value });
+  };
+  for (const token of [TOKEN, ...tokens]) credential("service token", token);
+  const agentIds = new Set(host.agents.keys());
+  for (const { headers, body } of exchanges) {
+    if (headers["x-switchboard-agent"] !== undefined) agentIds.add(headers["x-switchboard-agent"]);
+    credential("presented badge", headers["x-switchboard-badge"]);
+    const authorization = headers.authorization;
+    credential("presented token", /^\S+ +(.*)$/.exec(authorization ?? "")?.[1] ?? authorization);
+    const text = textOf(body);
+    if (text !== null && text.trim().length >= SWEEP_MIN.text) found.push({ kind: "message text", value: text });
+  }
+  // Without a private folder there is no secret and no badge.
+  if (existsSync(join(dataDir(host), "secret")) && existsSync(join(dataDir(host), "installation-id"))) {
+    credential("secret", stored(host).secret);
+    for (const id of agentIds) credential(`badge of ${id}`, badgeOf(host, id));
+  }
+  return found;
+}
+
+/** The `text` field of a JSON request body, if any. */
+function textOf(body: string | undefined): string | null {
+  try {
+    const text = (JSON.parse(body ?? "") as { text?: unknown } | null)?.text;
+    return typeof text === "string" ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The end-of-test sweep over console output and response bodies. */
+function sweep(host: Host, tokens: string[], exchanges: Exchange[]): void {
+  const replies = exchanges.map((e) => e.reply ?? "");
+  const text = [...host.logs, ...replies].join("\n");
+  for (const { kind, value } of secretsOf(host, tokens, exchanges)) {
+    assert.ok(!text.includes(value), `a ${kind} reached the log or a response body`);
+  }
+  // Every 404 of every test in this process has the same body, whatever its reason.
+  for (const { status, reply } of exchanges) {
+    if (status !== 404 || reply === null) continue;
+    notFoundBody ??= reply;
+    assert.equal(reply, notFoundBody, "two 404 answers differ");
+  }
+}
+
+/** The body of the first 404 this process saw. */
+let notFoundBody: string | null = null;
+
 export interface Reply {
   status: number;
   body: string;
@@ -66,13 +157,19 @@ export function send(
   port: number,
   options: { method?: string; path?: string; headers?: Record<string, string>; body?: string } = {},
 ): Promise<Reply> {
+  const exchange: Exchange = { headers: { ...options.headers }, body: options.body, status: null, reply: null };
+  traffic.push(exchange);
   return new Promise((resolve, reject) => {
     const req = httpRequest(
       { host: "127.0.0.1", port, method: options.method ?? "POST", path: options.path ?? "/message", headers: options.headers, agent: false },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8"), headers: res.headers }));
+        res.on("end", () => {
+          exchange.status = res.statusCode ?? 0;
+          exchange.reply = Buffer.concat(chunks).toString("utf8");
+          resolve({ status: res.statusCode ?? 0, body: exchange.reply, headers: res.headers });
+        });
         res.on("error", reject);
       },
     );
