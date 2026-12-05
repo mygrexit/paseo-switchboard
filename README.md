@@ -102,6 +102,10 @@ the run, and your chat list stays empty. One hour it finds a reply with a deadli
 4. Push is on for each added schedule; switch it off per schedule on the same page. The language of
    push texts (English or German) is set there too.
 
+![Settings page: the status of each stage on top, then the enabled schedules](assets/screenshot-settings.png)
+
+![Settings page: stages 2 and 3, then one row per project with its rules](assets/screenshot-projects.png)
+
 Paseo keeps one source per plugin ID: to move Switchboard to another source (for example from a
 local checkout to the npm package), you remove the plugin and install it again, and its settings are
 lost on the way. Note your enabled schedules, rules and stage-2 address and port before you do.
