@@ -41,7 +41,10 @@ export interface Sender {
 }
 
 export interface RequestLimits extends CliLimits {
-  /** Time limit for one Paseo call while a request is decided; a call over it fails closed. */
+  /**
+   * Time limit for one Paseo call while a request is decided, and for each of stage 1's reads and calls;
+   * a call over it fails closed.
+   */
   paseoCallMs: number;
   /** Time limit for creating an agent; an agent that appears later is archived. */
   paseoCreateMs: number;

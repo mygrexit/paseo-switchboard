@@ -169,14 +169,16 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   old note "a queued batch carries `unarchive: false`" was read in 0.19.1 and does not hold for 0.18.2. The plugin
   checks `archivedAt` before each send, and removes a thread record before it archives the agent. A reply queued
   behind a running turn of a chat that the owner archives before delivery would unarchive that chat. Source:
-  `S/agent/agent-prompt.ts:440-448`, `S/agent/agent-messages/delivery.ts:270`. VM: open (#42).
+  `S/agent/agent-prompt.ts:440-448`, `S/agent/agent-messages/delivery.ts:270`. VM: checked (#42, owner side,
+  2026-12-05: a queued delivery into an archived, idle agent unarchives it and starts a turn).
 - **Labels starting with `paseo.`** In 0.18.2, agents with Paseo's agent tools can set any label on agents they
   create or update, `paseo.` labels included: there is no guard. The guard (`RESERVED_AGENT_LABEL_PREFIX`) exists
   only from 0.19.1 on. Stage 1 recognises a run by `paseo.schedule-id`, so on 0.18.2 this holds only while agents
   have no Paseo agent tools (README, "Separate projects close the agents' tool channel"). The label
   `switchboard.from-project` proves nothing in either version. Source: `S/agent/tools/paseo-tools.ts:1271`,
   `:1751-1756`, `:2399-2422`; 0.19.1 `S/agent/agent-caller-policy.ts:17`. VM: checked (#12: the agents reach
-  Switchboard only through Agent Vault, with the tool channel closed).
+  Switchboard only through Agent Vault, with the tool channel closed; the closed tool channel confirmed on the VM
+  by the owner side, 2026-12-05).
 
 ## Projects
 
@@ -276,7 +278,6 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 Each item is described above under its fact.
 
 - The plugin's own `refresh()` and timeline read of an archived agent (owner side, after install).
-- A queued reply into a chat archived before delivery: 0.18.2's source says delivery unarchives it (#42).
 - A background agent in a run's workspace keeps the workspace.
 - Archiving a run from `agent.turn.after` while the schedule service still waits on it does not mark the run failed.
 - A run's timeline has nothing before its prompt.
