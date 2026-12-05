@@ -142,8 +142,9 @@ function ServiceToken({
 }
 
 /**
- * Stage 2 in one row while off. While on: the listener status, then the listener setup, folded behind
- * Show/Hide once it works (`setupView`) and open otherwise.
+ * Stage 2 in one row while off. While on, the listener setup, folded behind Show/Hide once it works
+ * (`setupView`) and open otherwise; open, it starts with the listener status line, which the Status
+ * section at the top also shows.
  */
 export function Stage2Settings() {
   const page = usePage();
@@ -179,7 +180,6 @@ export function Stage2Settings() {
             onValueChange={(stage2Enabled) => void page.save((v) => ({ ...v, stage2Enabled }))}
           />
         </SettingsCard>
-        {view === "hidden" ? null : <ListenerStatus listener={listener} />}
         {view !== "hidden" && state.listening && state.tokenSet ? (
           <SettingsCard>
             <SettingsAction
@@ -193,6 +193,7 @@ export function Stage2Settings() {
         ) : null}
         {view === "open" ? (
           <>
+            <ListenerStatus listener={listener} />
             <SettingsCard>
               <DraftInput field="listenAddress" label="Listen address" hint={ADDRESS_HINT} placeholder="for example 100.64.0.1" />
               <DraftInput field="listenPort" label="Listen port" placeholder="for example 8787" />
