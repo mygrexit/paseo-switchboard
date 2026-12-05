@@ -44,8 +44,8 @@ such a behaviour, read the source first and update the facts in the same pull re
   replying agent, one of the original chat, then the settings read. A schedule create: the settings read, `ls`
   (the cap), `projects.list`, the sender, the settings read again. A `DELETE /schedules/<id>`: `ls`, the
   sender, the settings read. A change made right after `projects.list` answered, or during an `ls`, is
-  seen by the reads that follow. A refusal after the `ls` is asserted with `refusedWithoutWrite`, not
-  `refusedWithoutCli`.
+  seen by the reads that follow. A refusal is asserted with `refusedWithoutCli` from `test/stage3.ts`;
+  one decided after the `ls` passes the filter `ANY_BUT_LS`, so the `ls` itself is allowed.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
 - **Schedule names carry a signed mark.** Every create's `--name` ends in " #<random>.<expiry>.<signature>"

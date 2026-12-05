@@ -3,7 +3,7 @@
 // `--json` output for `schedule create`, `schedule ls` and `schedule delete`, a failure with Paseo's
 // error shape, output that is no JSON, output over any sane buffer, or no answer at all. The plugin's
 // real `execFile` call runs it. It keeps Paseo's schedules in `schedules.json`: `create` adds one,
-// `delete` removes one, `ls` prints them all, `inspect` prints one in full. Unlike Paseo's `ls`,
+// `delete` removes one, `ls` prints them all. Unlike Paseo's `ls`,
 // every row also carries the schedule's prompt, so a prompt passed on to an agent would show, and
 // errors are printed on one line, not pretty-printed. Facts in `docs/agents/paseo-facts.md`.
 //
@@ -50,7 +50,7 @@ export type CliAnswer =
 
 /**
  * One schedule as the fake keeps it: the fields of Paseo's `ScheduleRow` that `ls` prints (plus the
- * prompt, which Paseo's `ls` leaves out), and the parts of its `StoredSchedule` that `inspect` adds.
+ * prompt, which Paseo's `ls` leaves out), and the working directory its runs start in.
  */
 export interface ScheduleRow {
   id: string;
@@ -61,10 +61,8 @@ export interface ScheduleRow {
   nextRunAt: string | null;
   lastRunAt: string | null;
   prompt: string;
-  /** For `inspect`: the working directory, mode and creation time. */
+  /** The working directory; neither `ls` nor the plugin reads it, tests tell a schedule's project by it. */
   cwd: string;
-  mode: string | null;
-  createdAt: string;
 }
 
 export interface CliCall {
@@ -85,29 +83,6 @@ const sub = argv[0] === "schedule" ? argv[1] : "other";
 const lateFile = path.join(dir, "late.json");
 const LS_FIELDS = ["id", "name", "cadence", "target", "status", "nextRunAt", "lastRunAt", "prompt"];
 const pick = (s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]]));
-function stored(s) {
-  const cadence = /^cron:(.+?)(?: \(([^()]+)\))?$/.exec(s.cadence);
-  const provider = /^new-agent:([^/]+)(?:\/(.+))?$/.exec(s.target);
-  return {
-    id: s.id,
-    name: s.name,
-    prompt: s.prompt,
-    cadence: { type: "cron", expression: cadence[1], ...(cadence[2] ? { timezone: cadence[2] } : {}) },
-    target: {
-      type: "new-agent",
-      config: { provider: provider[1], ...(provider[2] ? { model: provider[2] } : {}), cwd: s.cwd, ...(s.mode ? { modeId: s.mode } : {}), archiveOnFinish: false },
-    },
-    status: s.status,
-    createdAt: s.createdAt,
-    updatedAt: s.createdAt,
-    nextRunAt: s.nextRunAt,
-    lastRunAt: s.lastRunAt,
-    pausedAt: null,
-    expiresAt: null,
-    maxRuns: null,
-    runs: [],
-  };
-}
 const answer = plan[sub] || { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "UNKNOWN", message: "unknown command" } }) };
 function value(flag) {
   const end = argv.indexOf("--");
@@ -137,7 +112,7 @@ if (answer.kind === "hang") {
     nextRunAt: "2026-12-06T09:00:00.000Z",
     lastRunAt: null,
   };
-  const kept = { ...row, prompt: argv[argv.length - 1].trim(), cwd: value("--cwd"), mode: value("--mode") || null, createdAt: plan.now };
+  const kept = { ...row, prompt: argv[argv.length - 1].trim(), cwd: value("--cwd") };
   if (answer.kind === "late") fs.writeFileSync(lateFile, JSON.stringify(kept));
   else fs.writeFileSync(store, JSON.stringify([...schedules, kept]));
   if (then === "hang" || answer.kind === "late") setInterval(() => {}, 1 << 30);
@@ -155,13 +130,6 @@ if (answer.kind === "hang") {
     fs.rmSync(lateFile);
     fs.writeFileSync(store, JSON.stringify([...JSON.parse(fs.readFileSync(store, "utf8")), late]));
   }), answer.delayMs || 0);
-} else if (sub === "inspect") {
-  const found = schedules.find((s) => s.id === argv[2]);
-  if (!found) {
-    process.stderr.write(JSON.stringify({ error: { code: "SCHEDULE_INSPECT_FAILED", message: "Schedule not found" } }));
-    process.exit(1);
-  }
-  process.stdout.write(JSON.stringify(stored(found), null, 2) + "\n");
 } else if (sub === "delete") {
   fs.writeFileSync(store, JSON.stringify(schedules.filter((s) => s.id !== argv[2])));
   process.stdout.write(JSON.stringify({ id: argv[2], status: "deleted" }) + "\n");
@@ -172,7 +140,7 @@ if (answer.kind === "hang") {
 `;
 
 /** Puts a fake `paseo` into `<dir>/bin` and returns how to steer and read it. */
-export function installFakePaseo(dir: string, now = "2026-12-05T10:00:00.000Z") {
+export function installFakePaseo(dir: string) {
   const bin = join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   const executable = join(bin, "paseo");
@@ -181,12 +149,10 @@ export function installFakePaseo(dir: string, now = "2026-12-05T10:00:00.000Z") 
   const planFile = join(bin, "plan.json");
   const callsFile = join(bin, "calls.jsonl");
   const storeFile = join(bin, "schedules.json");
-  const plan: Record<string, CliAnswer | string> = {
+  const plan: Record<string, CliAnswer> = {
     create: { kind: "paseo" },
     ls: { kind: "paseo" },
-    inspect: { kind: "paseo" },
     delete: { kind: "paseo" },
-    now,
   };
   writeFileSync(planFile, JSON.stringify(plan));
   writeFileSync(storeFile, "[]");
@@ -197,13 +163,8 @@ export function installFakePaseo(dir: string, now = "2026-12-05T10:00:00.000Z") 
     /** The PATH with the fake first. */
     path: `${bin}:${process.env.PATH ?? ""}`,
     /** How the fake answers `schedule <sub>` from now on. */
-    answer(sub: "create" | "ls" | "inspect" | "delete", answer: CliAnswer) {
+    answer(sub: "create" | "ls" | "delete", answer: CliAnswer) {
       plan[sub] = answer;
-      writeFileSync(planFile, JSON.stringify(plan));
-    },
-    /** The creation time Paseo gives the schedules created from now on. */
-    setNow(iso: string) {
-      plan.now = iso;
       writeFileSync(planFile, JSON.stringify(plan));
     },
     /** Paseo's schedules as the fake keeps them, with their prompts. */
@@ -219,8 +180,6 @@ export function installFakePaseo(dir: string, now = "2026-12-05T10:00:00.000Z") 
         lastRunAt: null,
         prompt: "The owner's own prompt, never for agents",
         cwd: "/projects/alpha",
-        mode: null,
-        createdAt: now,
         ...row,
       };
       keep([...schedules(), full]);
@@ -317,45 +276,17 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
         lastRunAt: null,
         prompt: argv[argv.length - 1]!.trim(),
         cwd: value(argv, "--cwd") ?? "",
-        mode: value(argv, "--mode") ?? null,
-        createdAt: hooks.now(),
         expiresAt: seconds === undefined ? null : new Date(Date.parse(call.startedAt) + Number(seconds) * 1000).toISOString(),
       };
       schedules.push(row);
       if (call.answer === "made-then-exit") return failed("SCHEDULE_CREATE_FAILED");
-      const { prompt: _p, cwd: _c, mode: _m, createdAt: _a, expiresAt: _e, ...printed } = row;
+      const { prompt: _p, cwd: _c, expiresAt: _e, ...printed } = row;
       return { code: 0, stdout: `${JSON.stringify(printed, null, 2)}\n`, stderr: "" };
     }
     if (sub === "ls") {
       const shown = argv.includes("--all") ? schedules : schedules.filter((s) => s.target.startsWith("new-agent:"));
       const rows = shown.map((s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]])));
       return { code: 0, stdout: `${JSON.stringify(rows, null, 2)}\n`, stderr: "" };
-    }
-    if (sub === "inspect") {
-      const found = schedules.find((s) => s.id === argv[2]);
-      if (!found) return failed("SCHEDULE_INSPECT_FAILED");
-      const cadence = /^cron:(.+?)(?: \(([^()]+)\))?$/.exec(found.cadence)!;
-      const provider = /^new-agent:([^/]+)(?:\/(.+))?$/.exec(found.target)!;
-      const full = {
-        id: found.id,
-        name: found.name,
-        prompt: found.prompt,
-        cadence: { type: "cron", expression: cadence[1], ...(cadence[2] ? { timezone: cadence[2] } : {}) },
-        target: {
-          type: "new-agent",
-          config: { provider: provider[1], ...(provider[2] ? { model: provider[2] } : {}), cwd: found.cwd, ...(found.mode ? { modeId: found.mode } : {}), archiveOnFinish: false },
-        },
-        status: found.status,
-        createdAt: found.createdAt,
-        updatedAt: found.createdAt,
-        nextRunAt: found.nextRunAt,
-        lastRunAt: found.lastRunAt,
-        pausedAt: null,
-        expiresAt: found.expiresAt,
-        maxRuns: null,
-        runs: [],
-      };
-      return { code: 0, stdout: `${JSON.stringify(full, null, 2)}\n`, stderr: "" };
     }
     if (sub === "delete") {
       const i = schedules.findIndex((s) => s.id === argv[2]);

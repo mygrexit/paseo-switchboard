@@ -261,6 +261,16 @@ export function addAgent(
   return agent;
 }
 
+/** Runs `change` once Paseo created an agent, before the create call answers. */
+export function duringCreate(host: Host, change: () => void): void {
+  const create = host.paseo.agents.create;
+  host.paseo.agents.create = async (options: unknown) => {
+    const made = await create(options);
+    change();
+    return made;
+  };
+}
+
 /** Fails when any log line or the given bodies contain one of the secrets. */
 export function assertNoSecrets(host: Host, secrets: string[], bodies: string[] = []): void {
   const text = [...host.logs, ...bodies].join("\n");

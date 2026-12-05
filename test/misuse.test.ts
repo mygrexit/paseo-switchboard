@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import type { FakeProject } from "./harness";
 import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
+import { clock } from "./stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -15,17 +16,6 @@ const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provid
 const B_TO_A = { fromProject: BETA.projectId, toProject: ALPHA.projectId, provider: "claude", model: "opus", mode: "plan" };
 
 const MINUTE = 60_000;
-
-/** A clock the test moves by hand. */
-function clock(start = NOW) {
-  let ms = Date.parse(start);
-  return {
-    now: () => new Date(ms),
-    advance(by: number) {
-      ms += by;
-    },
-  };
-}
 
 /**
  * Stage 2 on and listening with A → B and B → A allowed, a token set, agent-1 and agent-3 in Alpha,

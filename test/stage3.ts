@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { PluginDeps } from "../server/plugin";
-import { installFakePaseo, type FakePaseo } from "./fake-paseo";
+import { installFakePaseo, type CliCall, type FakePaseo } from "./fake-paseo";
 import { createHost, type FakeProject, type Host } from "./harness";
 import { addRun } from "./runs";
 import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start } from "./stage2";
@@ -83,7 +83,7 @@ export async function ready(t: TestContext, over: Record<string, unknown> = {}, 
 }
 
 /** The `schedule <sub>` calls the fake `paseo` saw. */
-export const callsOf = (cli: FakePaseo, sub: "create" | "ls" | "inspect" | "delete") =>
+export const callsOf = (cli: FakePaseo, sub: "create" | "ls" | "delete") =>
   cli.calls().filter((c) => c.argv[0] === "schedule" && c.argv[1] === sub);
 
 /** The `schedule create` calls the fake `paseo` saw. */
@@ -116,25 +116,26 @@ export function identityRefusal(port: number) {
   return send(port, { path: "/schedules", headers: { authorization: "Bearer wrong-token" }, body: "{}" });
 }
 
-/** Asserts a refusal with `status` and no CLI call; a 404 must have the identity refusal's body. */
-export async function refusedWithoutCli(cli: FakePaseo, answer: { status: number; body: string }, status: number, what: string, port?: number) {
-  assert.equal(answer.status, status, what);
-  if (status === 404 && port !== undefined) assert.equal(answer.body, (await identityRefusal(port)).body, what);
-  assert.deepEqual(cli.calls(), [], `${what}: no CLI call`);
-}
+/** The CLI calls a refusal must not have made: every call, the default. */
+export const ANY_CALL = (_call: CliCall) => true;
+/** Every call but `ls`: for a refusal decided after the decision read Paseo's list (no create, no delete). */
+export const ANY_BUT_LS = (call: CliCall) => call.argv[1] !== "ls";
 
 /**
- * Asserts a refusal with `status` and no CLI create or delete, for a refusal decided after the
- * decision read Paseo's list; a 404 must have the identity refusal's body.
+ * Asserts a refusal with `status` and none of the CLI calls `barred` selects; a 404 must have the
+ * identity refusal's body.
  */
-export async function refusedWithoutWrite(cli: FakePaseo, answer: { status: number; body: string }, status: number, what: string, port?: number) {
+export async function refusedWithoutCli(
+  cli: FakePaseo,
+  answer: { status: number; body: string },
+  status: number,
+  what: string,
+  port?: number,
+  barred: (call: CliCall) => boolean = ANY_CALL,
+) {
   assert.equal(answer.status, status, what);
   if (status === 404 && port !== undefined) assert.equal(answer.body, (await identityRefusal(port)).body, what);
-  assert.deepEqual(
-    cli.calls().filter((c) => c.argv[1] !== "ls"),
-    [],
-    `${what}: no CLI call but ls`,
-  );
+  assert.deepEqual(cli.calls().filter(barred), [], `${what}: no CLI call${barred === ANY_CALL ? "" : " but ls"}`);
 }
 
 /** Alpha's rules with some values changed. */

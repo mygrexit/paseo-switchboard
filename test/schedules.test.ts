@@ -14,20 +14,19 @@ import { NOW, badgeOf, send, start, waitFor } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
+  ANY_BUT_LS,
   BETA,
   DAY,
   MINUTE,
   PROMPT,
   VALID,
   alphaWith,
-  callsOf,
   creates,
   identityRefusal,
   nameIn,
   addAlphaRun,
   ready,
   refusedWithoutCli,
-  refusedWithoutWrite,
   unmarked,
 } from "./stage3";
 
@@ -215,9 +214,9 @@ test("an agent in Beta creates its schedule in Beta's root, under Beta's switch 
 test("a sender whose project Paseo lists without an absolute root path gets 404 and no CLI create", async (t) => {
   const { host, create, cli, port } = await ready(t);
   host.projects.set(ALPHA.projectId, { ...ALPHA, rootPath: "" });
-  await refusedWithoutWrite(cli, await create(), 404, "no root path", port);
+  await refusedWithoutCli(cli, await create(), 404, "no root path", port, ANY_BUT_LS);
   host.projects.set(ALPHA.projectId, { ...ALPHA, rootPath: "relative/alpha" });
-  await refusedWithoutWrite(cli, await create(), 404, "a relative root path", port);
+  await refusedWithoutCli(cli, await create(), 404, "a relative root path", port, ANY_BUT_LS);
 });
 
 // --- Guard rails ----------------------------------------------------------------------------------

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import type { PluginDeps } from "../server/plugin";
 import { answer, prompt, type FakeProject, type Host } from "./harness";
 import { addRun, archivedWorkspaces, duringMarkerWrite, start as startStage1, turnAfter } from "./runs";
-import { TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
+import { TOKEN, addAgent, badgeOf, duringCreate, freePort, send, start, waitFor } from "./stage2";
 import { ALPHA, VALID, alphaWith, callsOf, creates, identityRefusal, ready as readyStage3 } from "./stage3";
 
 // ---- stage 1 ----
@@ -98,16 +98,7 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: P
   });
   const post = (body: unknown, path = "/message", agentId = "agent-1") =>
     send(port, { path, headers: headers(agentId), body: JSON.stringify(body) }).catch(() => null);
-  /** Runs `change` once Paseo created an agent, before the create call answers. */
-  const duringCreate = (change: () => void) => {
-    const create = host.paseo.agents.create;
-    host.paseo.agents.create = async (options: unknown) => {
-      const made = await create(options);
-      change();
-      return made;
-    };
-  };
-  return { host, settings, post, duringCreate };
+  return { host, settings, post, duringCreate: (change: () => void) => duringCreate(host, change) };
 }
 
 const sentTexts = (host: Host) => host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
