@@ -42,6 +42,9 @@ the run's chat.
 
 A push is sent at most once per run and never retried; a rate-limited or failed push is only logged.
 
+Where the notification appears is up to Paseo: while one of your Paseo clients was active in the last
+three minutes, it shows up there as an in-app notification instead of a push to your phone.
+
 ## What is never touched
 
 - Runs of schedules you did not enable, background agents and subagents.
