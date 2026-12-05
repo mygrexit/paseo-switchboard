@@ -1,6 +1,6 @@
 // Notes on enabled schedules (issue #56): the settings page notes each schedule ID of the owner's
 // `schedules` list that `paseo schedule ls --json` was read and does not list. One `ls` per read,
-// within the RPC's CLI time limit, and no other CLI call; when `ls` fails, the list counts as not
+// within the RPC's one time limit, and no other CLI call; when `ls` fails, the list counts as not
 // read and no ID is noted. The answer carries schedule IDs and whether the list was read, nothing else.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -59,12 +59,12 @@ for (const [what, answer] of [
   ["prints JSON that is not a list", { kind: "exit", code: 0, stdout: JSON.stringify({ schedules: [] }) }],
 ] as const) {
   test(`when \`ls\` ${what}, the list counts as not read and no ID is noted`, async (t) => {
-    const { host, cli } = await begin(t, enabling(A, B), { limits: { cliMs: 60_000, rpcCliMs: 300 } });
+    const { host, cli } = await begin(t, enabling(A, B), { limits: { cliMs: 60_000, rpcMs: 300 } });
     cli.add({ id: A });
     cli.answer("ls", answer);
     const started = Date.now();
     assert.deepEqual(await host.rpc(RPC, {}), { listed: false, unlisted: [] });
-    assert.ok(Date.now() - started < 5000, "the RPC's own CLI time limit applies");
+    assert.ok(Date.now() - started < 5000, "the RPC's own time limit applies");
     assert.equal(cli.calls().length, 1);
     assert.ok(
       host.logs.some((l) => l.includes(`${RPC} failed: paseo schedule ls`)),
@@ -116,4 +116,20 @@ test("when the settings cannot be read in time, the RPC says so and makes no CLI
   host.hang.settingsRead = true;
   await assert.rejects(host.rpc(RPC, {}), (error: Error) => error.message === "The settings could not be read; see the plugin log");
   assert.deepEqual(cli.calls(), []);
+});
+
+test("a slow settings read and an `ls` that never answers together stay within the RPC's one time limit", async (t) => {
+  // The settings read answers just inside the limit for one Paseo call, then `ls` never answers: the
+  // RPC still answers within its own limit (below Paseo's 30 s per plugin request), not the sum of both.
+  const RPC_MS = 1_200;
+  const { host, cli } = await begin(t, enabling(A, B), { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } });
+  cli.answer("ls", { kind: "hang" });
+  host.hang.settingsRead = true;
+  const release = setTimeout(() => host.releaseSettingsReads(), 900);
+  t.after(() => clearTimeout(release));
+  const started = Date.now();
+  assert.deepEqual(await host.rpc(RPC, {}), { listed: false, unlisted: [] });
+  const took = Date.now() - started;
+  assert.ok(took < RPC_MS + 300, `answered after ${took} ms`);
+  assert.equal(cli.calls().length, 1, "the `ls` was started and given up on");
 });

@@ -25,11 +25,11 @@ import { listenerStatusText, log, rpcText, stage2Text } from "./texts";
 import { within } from "./within";
 
 export interface RpcLimits {
-  /** Time limit for one CLI call of an RPC; below Paseo's 30 s limit for a plugin request. */
-  rpcCliMs: number;
+  /** Time limit for one RPC, all its calls together; below Paseo's 30 s limit for a plugin request. */
+  rpcMs: number;
 }
 
-const DEFAULT_RPC_LIMITS: RpcLimits = { rpcCliMs: 20_000 };
+const DEFAULT_RPC_LIMITS: RpcLimits = { rpcMs: 20_000 };
 
 export interface PluginDeps {
   /** The clock; replaceable for tests. */
@@ -65,9 +65,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     paseoCallMs: limits.paseoCallMs,
   });
   const env = deps.env ?? process.env;
-  /** The CLI for an RPC: the RPC's own time limit, below Paseo's limit for a plugin request. */
-  const rpcCliLimits = { cliMs: limits.rpcCliMs, cliMaxBufferBytes: limits.cliMaxBufferBytes };
-  const rpcCli = (s: PrivateStore) => ({ store: s, env, limits: rpcCliLimits });
+  /**
+   * The one time limit of an RPC, started when the RPC begins: each call it makes gets what is left
+   * of it (a Paseo call no more than its own limit), so the calls together never exceed it.
+   */
+  const rpcTime = () => {
+    const end = Date.now() + limits.rpcMs;
+    // At least 1 ms: a CLI time limit of 0 would mean none.
+    const left = () => Math.max(1, end - Date.now());
+    return {
+      left,
+      paseoMs: () => Math.min(limits.paseoCallMs, left()),
+      cli: () => ({ env, limits: { cliMs: left(), cliMaxBufferBytes: limits.cliMaxBufferBytes } }),
+    };
+  };
   const stage2 = createStage2({ store, settings, now, limits, notifications: server.notifications, env });
 
   const removers = [
@@ -84,9 +95,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   server.handle(seenSchedulesRpc, async (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
+    const time = rpcTime();
     let agents;
     try {
-      agents = await listOpenAgents(paseo, false, limits.paseoCallMs);
+      // One call per page, each with its own limit; the RPC's limit holds for all pages together.
+      agents = await within(listOpenAgents(paseo, false, time.paseoMs()), time.left());
     } catch (error) {
       log(rpcText.failed(seenSchedulesRpc.name, error));
       throw new Error(rpcText.agentsUnlisted);
@@ -102,7 +115,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   server.handle(listsRpc, async (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
     try {
-      return await readLists(paseo, limits.paseoCallMs);
+      return await readLists(paseo, rpcTime().paseoMs());
     } catch (error) {
       log(rpcText.failed(listsRpc.name, error));
       throw new Error(rpcText.listsUnread);
@@ -111,9 +124,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   server.handle(pairNotesRpc, async (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
+    const time = rpcTime();
     let read;
     try {
-      read = await Promise.all([readLists(paseo, limits.paseoCallMs), within(settings.read(), limits.paseoCallMs)]);
+      read = await Promise.all([readLists(paseo, time.paseoMs()), within(settings.read(), time.paseoMs())]);
     } catch (error) {
       log(rpcText.failed(pairNotesRpc.name, error));
       throw new Error(rpcText.rulesUnchecked);
@@ -130,7 +144,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // Paseo's list, which also drops stale entries; if it cannot be read, the recorded entries alone.
     let rows: ReadonlyMap<string, ListedSchedule> | null = null;
     if (store.agentSchedules().length > 0) {
-      const read = await readCurrent(rpcCli(store));
+      const read = await readCurrent({ store, ...rpcTime().cli() });
       if (!read.ok) log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
       else {
         rows = read.rows;
@@ -159,7 +173,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // Only an ID from the plugin's own list reaches the CLI.
     const entry = store.agentSchedules().find((e) => e.id === id);
     if (entry === undefined) throw new Error(rpcText.notAnAgentSchedule);
-    const deleted = await deleteSchedule(rpcCli(store), entry.id);
+    const deleted = await deleteSchedule({ store, ...rpcTime().cli() }, entry.id);
     if (!deleted.ok) {
       log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "delete", deleted.why));
       throw new Error(rpcText.scheduleNotDeleted);
@@ -170,9 +184,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   server.handle(scheduleNotesRpc, async (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
+    const time = rpcTime();
     let state;
     try {
-      state = await within(settings.read(), limits.paseoCallMs);
+      state = await within(settings.read(), time.paseoMs());
     } catch (error) {
       log(rpcText.failed(scheduleNotesRpc.name, error));
       throw new Error(rpcText.settingsUnread);
@@ -181,7 +196,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const ids = state.values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
     if (ids.length === 0) return { listed: true, unlisted: [] };
     // One `ls`, which needs no private folder; it drops no recorded agent schedule.
-    const read = await readListed({ env, limits: rpcCliLimits });
+    const read = await readListed(time.cli());
     if (!read.ok) {
       log(rpcText.cliFailed(scheduleNotesRpc.name, "ls", read.why));
       return { listed: false, unlisted: [] };

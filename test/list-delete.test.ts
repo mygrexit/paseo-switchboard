@@ -460,7 +460,7 @@ test("when the settings screen's list cannot drop a stale entry, that is logged 
 });
 
 test("when Paseo's list cannot be read, the settings screen still lists the recorded entries, without Paseo's fields, and says so", async (t) => {
-  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcCliMs: 300 } });
+  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 300 } });
   assert.equal((await create()).status, 202);
   cli.answer("ls", { kind: "hang" });
   const started = Date.now();
@@ -531,7 +531,7 @@ test("blocker: the delete RPC refuses any ID that is not a recorded agent schedu
 });
 
 test("when Paseo's delete fails from the settings screen, the RPC says so, within its own CLI time limit, and the entry stays", async (t) => {
-  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcCliMs: 300 } });
+  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 300 } });
   assert.equal((await create()).status, 202);
   for (const answer of [{ kind: "hang" }, { kind: "exit", code: 1 }, { kind: "exit", code: 0, stdout: "{}" }] as const) {
     cli.answer("delete", answer);
