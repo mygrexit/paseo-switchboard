@@ -20,14 +20,12 @@ Everything else is minor and does not hold up a release.
 - **The spec too.** Do the GLOSSARY definitions the diff relies on allow a blocker? Tests follow the spec and
   confirm it, so a definition that allows a blocker is a finding as code would be.
 - **Own mark.** Is everything the plugin reads back from Paseo and acts on as its own (metadata, a thread record,
-  a stored entry, a schedule found in a list) recognised by a value the plugin generated and stored before its
-  write, compared with the stored value, and bound to its holder and sender? Fields an agent or the owner can
+  a stored entry, a schedule found in a list) recognised by a value the plugin generated before its write and
+  either stored or signed with its secret, checked against the stored value or by its signature, and bound to
+  its holder and sender (for a schedule, the signature is over its project)? Fields an agent or the owner can
   reproduce, or the value's form, recognise nothing.
 - **Check before effect.** Does every check (identity, pair, placement, limits) finish before the first effect
   outside the plugin: an agent created, a prompt sent, a schedule written, a push?
-- **Intent first.** Before a write whose lost result would break a rule the plugin enforces (a cap, a clean-up of
-  its own), is the intent in the private folder, and is it cleared only when Paseo confirms the outcome? A
-  decided exception names its `.out-of-scope` file.
 - **Complete or unknown.** Does a read cut short by a limit (pages, candidates, time) count as unknown, so the
   plugin fails closed?
 - **Bounds.** Does every limit the owner can set hold at its schema minimum and maximum, and every fixed limit of
@@ -46,15 +44,15 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   yet; every write in one module, decided right before it, is #104. Enforced by: the question "Check before
   effect" until #104's `check:rules` rule and #105's model invariant replace it.
 - **Recognised by resemblance** (#85, #98): the plugin acts on something because it looks like its own: fields
-  the owner can reproduce, or the form of a value. Impossible by: the mark, a random value generated and stored
-  in the pending clean-up before the create and compared with the stored value (#91). Enforced by: the question
-  "Own mark".
-- **Lost intent** (#83): a write completes after the answer was lost or the process ended, and nothing records
-  it. Impossible by: the pending clean-up, written before the create (#91). Enforced by: the question "Intent
-  first". Decided exception: `.out-of-scope/message-agent-clean-up.md`.
+  the owner can reproduce, or the form of a value. Impossible by: a signed mark in the schedule's name, checked
+  against `paseo schedule ls` (#115). Enforced by: the question "Own mark".
+- **Lost intent** (#83, #112): a write completes after the answer was lost or the process ended, and nothing
+  records it. Impossible by: stage 3 keeps no intent; Paseo's list is the truth, and a create with an unclear
+  outcome counts in memory until the list shows it (#115). Enforced by: none yet. Decided exception:
+  `.out-of-scope/message-agent-clean-up.md`.
 - **Partial read taken as complete** (#84): a read cut short by a limit is used as if it had seen everything.
-  Impossible by: the look counts candidates beyond its limit as unchecked, and the agent list throws when it
-  does not end. Enforced by: the question "Complete or unknown".
+  Impossible by: the agent list throws when it does not end; the clean-up look of #84 goes with #115. Enforced
+  by: the question "Complete or unknown".
 - **Round trip** (#82, the unpaired surrogate in #100): a value is compared after Paseo normalised it. Impossible
   by: none yet (#108); today the name and prompt are kept as the CLI receives them and the prompt's MAC is over
   the prompt trimmed. Enforced by: none yet (#108's question "Round trip").
