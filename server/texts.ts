@@ -158,7 +158,8 @@ export type DecisionReason =
   | "no-root-path"
   | "create-failed"
   | "wrong-placement"
-  | "record-failed";
+  | "record-failed"
+  | "send-failed";
 
 /** What an identified request was about, for its log line. */
 export interface RequestSubject {
