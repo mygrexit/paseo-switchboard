@@ -1,5 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { seenSchedulesRpc } from "../shared/rpc";
+import { seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
+import { sha256 } from "./badge";
 import { settingsDefinition } from "../shared/settings";
 import { listOpenAgents } from "./agents";
 import { SCHEDULE_LABEL, createStage1 } from "./stage1";
@@ -60,6 +61,25 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (id !== undefined && id.trim() !== "" && agent.background !== true) ids.add(id);
     }
     return { scheduleIds: [...ids].sort() };
+  });
+
+  server.handle(tokenStatusRpc, (_input, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    return { set: store?.tokenHash() != null, usable: store !== null };
+  });
+
+  server.handle(setTokenRpc, ({ token }, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    if (store === null) throw new Error(rpcText.storeUnusable);
+    try {
+      store.setTokenHash(sha256(token));
+    } catch (error) {
+      // The error names the folder and the failed operation, never the token.
+      log(rpcText.failed(setTokenRpc.name, error));
+      throw new Error(rpcText.tokenNotStored);
+    }
+    log(stage2Text.tokenSet);
+    return { set: true as const };
   });
 
   return async () => {

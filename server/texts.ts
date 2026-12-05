@@ -111,12 +111,15 @@ const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): stri
 export const stage2Text = {
   storeRefused: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${brief(error)}`,
   applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${brief(error)}`,
+  tokenSet: `${PREFIX} a new service token was set`,
 };
 
 /** RPC failures: the line for the log and the fixed text the settings screen gets. */
 export const rpcText = {
   failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${brief(error)}`,
   agentsUnlisted: "The agents could not be listed",
+  storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
+  tokenNotStored: "The service token could not be stored; see the plugin log",
 };
 
 export function log(line: string): void {
