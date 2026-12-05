@@ -211,6 +211,8 @@ export type DecisionReason =
   | "wrong-placement"
   | "record-failed"
   | "send-failed"
+  | "recipient-gone"
+  | "plugin-stopped"
   | "no-thread"
   | "thread-elsewhere"
   | "thread-expired"

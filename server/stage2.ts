@@ -117,6 +117,7 @@ export function createStage2(deps: Stage2Deps) {
     async close(): Promise<void> {
       stopped = true;
       enabled = false;
+      requests?.stop();
       unsubscribe();
       await listener?.shutdown();
       await requests?.lookAgainAtStop();

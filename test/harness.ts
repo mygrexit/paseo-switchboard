@@ -86,6 +86,13 @@ export interface Failures {
   send: boolean | Error;
 }
 
+/** A Paseo call as the `paced` hook sees it: the operation, the agent and the argument. */
+export interface PacedCall {
+  op: string;
+  id?: string;
+  arg?: unknown;
+}
+
 /** The error a failing fake call throws: the one the test gave, or a fixed one. */
 const failure = (given: boolean | Error, fixed: string): Error => (given instanceof Error ? given : new Error(fixed));
 
@@ -141,6 +148,13 @@ export function createHost() {
    */
   const late = { send: false };
   const heldSends: Array<() => void> = [];
+  /**
+   * When set, the Paseo calls stages 2 and 3 make and every settings read wait on it after their
+   * call-time checks, before they take effect and answer; a rejection fails the call there. A model
+   * test lets fast-check's scheduler decide here when each call answers.
+   */
+  const paced: { by: ((call: PacedCall) => Promise<void>) | null } = { by: null };
+  const pace = (call: PacedCall): Promise<void> | undefined => paced.by?.(call);
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
@@ -248,6 +262,7 @@ export function createHost() {
             calls.push({ op: "agent.refresh", id });
             if (fail.refresh) throw failure(fail.refresh, "refresh failed");
             if (hang.refresh) return new Promise<never>(() => {});
+            await pace({ op: "agent.refresh", id });
             const a = resolveAgent(id);
             return a ? { agent: snapshot(a), project: placement(a) } : null;
           },
@@ -255,6 +270,7 @@ export function createHost() {
             calls.push({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
             if (fail.setMetadata) throw failure(fail.setMetadata, "metadata write failed");
             if (hang.setMetadata) return new Promise<never>(() => {});
+            await pace({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
             for (const [key, value] of Object.entries(patch)) {
@@ -266,6 +282,7 @@ export function createHost() {
             calls.push({ op: "agent.archive", id });
             if (fail.archiveAgent) throw new Error("agent archive failed");
             if (hang.archiveAgent) return new Promise<never>(() => {});
+            await pace({ op: "agent.archive", id });
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
             a.archivedAt ??= "2026-12-04T09:00:00.000Z";
@@ -279,6 +296,7 @@ export function createHost() {
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
             if (a.archivedAt) violations.push({ id, options: structuredClone(options), why: "sent into an archived agent" });
+            await pace({ op: "agent.send", id, arg: { text, options } });
             if (late.send) await new Promise<void>((resolve) => heldSends.push(resolve));
             const busy = a.running === true || a.pendingPermissions.length > 0;
             const queued = options?.activeTurnBehavior === "queue" && options.sourceAgentId === undefined;
@@ -349,6 +367,7 @@ export function createHost() {
         }
         if (fail.createAgent) throw failure(fail.createAgent, "agent create failed");
         if (hang.create) return new Promise<never>(() => {});
+        await pace({ op: "agent.create", arg: structuredClone(options) });
         createdCount++;
         const id = `created-${createdCount}`;
         const project = placement_.created
@@ -430,6 +449,7 @@ export function createHost() {
         calls.push({ op: "projects.list" });
         if (fail.listProjects) throw new Error("project list failed");
         if (hang.listProjects) return new Promise<never>(() => {});
+        await pace({ op: "projects.list" });
         return {
           requestId: "r",
           projects: listedProjects().map((p) => ({
@@ -487,6 +507,7 @@ export function createHost() {
         async read() {
           if (fail.settingsRead) throw new Error("settings read failed");
           if (hang.settingsRead) return new Promise((resolve) => heldSettingsReads.push(() => resolve(settingsState())));
+          await pace({ op: "settings.read" });
           return settingsState();
         },
         // As Paseo: no call on registration, one call per stored document.
@@ -516,6 +537,7 @@ export function createHost() {
         calls.push({ op: "notifications.send" });
         if (notify.result === "throw") throw new Error("notification service unavailable");
         if (hang.notify) return new Promise<never>(() => {});
+        await pace({ op: "notifications.send" });
         if (notify.result === "sent") return { status: "sent", notificationId: `n${notifications.length}` };
         return { status: notify.result };
       },
@@ -545,6 +567,7 @@ export function createHost() {
     fail,
     hang,
     late,
+    paced,
     calls,
     violations,
     notifications,

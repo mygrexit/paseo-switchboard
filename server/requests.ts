@@ -132,16 +132,30 @@ export interface RequestHandler {
    * most `stopMs`; what is not settled by then stays in the private folder. Never rejects.
    */
   lookAgainAtStop(): Promise<void>;
+  /** The plugin begins to stop: no request still under way reaches an effect. */
+  stop(): void;
 }
 
 export function createRequestHandler(deps: RequestDeps): RequestHandler {
   const rate = createRateWindow();
   const queue = createSerialQueue();
-  // The one way to an effect: the settings read again, right before it, under the Paseo time limit.
-  const gate = createEffectGate(async () => {
-    const state = await within(deps.settings.read(), deps.limits.paseoCallMs);
-    return state.status === "ready" ? state.values : null;
-  });
+  let stopped = false;
+  // The one way to an effect: a send's recipient looked up and the settings read again, right
+  // before it, each under the Paseo time limit.
+  const gate = createEffectGate(
+    async () => {
+      const state = await within(deps.settings.read(), deps.limits.paseoCallMs);
+      return state.status === "ready" ? state.values : null;
+    },
+    async (agentId) => {
+      const paseo = deps.paseo();
+      const found = paseo === null ? null : await within(paseo.agents.ref(agentId).refresh(), deps.limits.paseoCallMs);
+      // Paseo also resolves ID prefixes; only the exact agent counts.
+      if (!found || found.agent.id !== agentId) return "unknown";
+      return found.agent.archivedAt != null ? "archived" : "open";
+    },
+    () => stopped,
+  );
 
   /** Checks 3 to 5: service token, badge, and an agent that exists, is not archived and has a project. */
   async function identify(req: IncomingMessage, paseo: PaseoApi): Promise<Identified> {
@@ -355,5 +369,11 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
       .catch(() => res.destroy());
   };
 
-  return { handle, lookAgainAtStop };
+  return {
+    handle,
+    lookAgainAtStop,
+    stop: () => {
+      stopped = true;
+    },
+  };
 }

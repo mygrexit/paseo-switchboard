@@ -62,7 +62,7 @@ export async function waitFor(check: () => boolean | Promise<boolean>, what: str
 }
 
 /** One request `send` made and its reply's status and body; the sweep reads them. */
-interface Exchange {
+export interface Exchange {
   headers: Record<string, string>;
   body: string | undefined;
   status: number | null;
@@ -95,7 +95,7 @@ function recordTokens(host: Host): string[] {
  * request named, every badge and bearer token a request presented, every service token set, and
  * the text of every message sent.
  */
-function secretsOf(host: Host, tokens: string[], exchanges: Exchange[]): Array<{ kind: string; value: string }> {
+export function secretsOf(host: Host, tokens: string[], exchanges: Exchange[]): Array<{ kind: string; value: string }> {
   const found: Array<{ kind: string; value: string }> = [];
   const credential = (kind: string, value: string | undefined) => {
     if (value !== undefined && value.trim().length >= SWEEP_MIN.credential) found.push({ kind, value });
