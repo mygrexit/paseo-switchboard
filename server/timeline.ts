@@ -1,5 +1,4 @@
 import type { PluginHookContext } from "@getpaseo/plugin/server";
-import { isBlank } from "./answer";
 import { within } from "./within";
 
 type AgentHandle = ReturnType<PluginHookContext["paseo"]["agents"]["ref"]>;
@@ -9,7 +8,10 @@ type Page = Awaited<ReturnType<AgentHandle["timeline"]["refetch"]>>;
 export type FirstTurn =
   | { kind: "unreadable" }
   | { kind: "more-than-one-turn" }
-  /** `answer` is the last assistant text of the turn that is not blank, or null when the turn has none. */
+  /**
+   * `answer` is the text of the turn's last assistant message, whatever it holds (a blank one is a
+   * report, not a reason to look further back), or null when the turn has no assistant message.
+   */
   | { kind: "one-turn"; answer: string | null };
 
 /**
@@ -36,7 +38,7 @@ export async function readFirstTurn(agent: AgentHandle, turnId: string | null, p
   }
   let answer: string | null = null;
   for (const entry of page.entries) {
-    if (entry.item.type === "assistant_message" && !isBlank(entry.item.text)) answer = entry.item.text;
+    if (entry.item.type === "assistant_message") answer = entry.item.text;
   }
   return { kind: "one-turn", answer };
 }

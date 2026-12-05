@@ -17,14 +17,9 @@ export function firstLine(text: string): string {
   return "";
 }
 
-/** True when no line of `text` has anything but whitespace on it. */
-export function isBlank(text: string): boolean {
-  return firstLine(text) === "";
-}
-
 /**
  * Silent: the first non-empty line, trimmed and without one trailing full stop, is `silent` in
- * any case. Anything else, including Markdown around the word, is a report.
+ * any case. Anything else, including Markdown around the word and a blank answer, is a report.
  */
 export function isSilent(firstAnswer: string): boolean {
   const line = firstLine(firstAnswer);
@@ -43,7 +38,7 @@ const TAGS: ReadonlySet<string> = new Set<ReportTag>(["deadline", "reply", "info
 /**
  * The report line of a report is its first non-empty line, trimmed. It matches when it is a number
  * from 1 to 99 followed by zero to three distinct tags, separated by single spaces, in any case.
- * Anything else is generic (`null`).
+ * Anything else, including a blank report, is generic (`null`).
  */
 export function reportLine(report: string): ReportLine | null {
   const [number, ...words] = asciiLowerCase(firstLine(report)).split(" ");

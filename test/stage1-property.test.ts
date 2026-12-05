@@ -18,8 +18,7 @@ const u = (...codePoints: number[]) => codePoints.map((c) => String.fromCodePoin
 //   whitespace.
 // - Only ASCII whitespace surrounds a line: space, tab, CR, VT and FF. Any other character, such as
 //   NBSP, U+3000 or U+FEFF, is content. A line is empty when it holds ASCII whitespace only. An
-//   answer with no non-empty line is no answer at all: the run is marked skipped (decision table
-//   row 4).
+//   answer with no non-empty line is blank: a report with the generic push (#79).
 // - The count is 1 to 99 in ASCII digits without a leading zero.
 // - "Any case" is ASCII upper and lower case.
 
@@ -63,14 +62,15 @@ function referenceBody(line: string, language: Language): string {
   return [`${count} ${count === 1 ? words.one : words.many}`, ...tags.map((tag) => words.tags[tag as Tag])].join(" · ");
 }
 
-type Expected = { outcome: "skipped" } | { outcome: "archived" } | { outcome: "reported"; title: string; body: string };
+type Expected = { outcome: "archived" } | { outcome: "reported"; title: string; body: string };
 
 function reference(answer: string, language: Language, projectName: string | null): Expected {
+  const title = projectName ?? "Scheduled run";
   const line = firstNonEmptyLine(answer);
-  if (line === null) return { outcome: "skipped" };
+  if (line === null) return { outcome: "reported", title, body: WORDS[language].generic };
   const word = line.endsWith(".") ? line.slice(0, -1) : line;
   if (asciiLowerCase(word) === "silent") return { outcome: "archived" };
-  return { outcome: "reported", title: projectName ?? "Scheduled run", body: referenceBody(line, language) };
+  return { outcome: "reported", title, body: referenceBody(line, language) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -171,12 +171,13 @@ const firstAnswer = fc.oneof(
 test("property: a run is archived exactly when its first answer is silent, and its push holds only fixed texts, the project name, the count and the tags", async (t) => {
   const options = propertyOptions();
   const inputs = createHash("sha256");
-  const seen = { archived: 0, reported: 0, "with a count": 0, skipped: 0 };
+  const seen = { archived: 0, reported: 0, "with a count": 0, blank: 0 };
   await fc.assert(
     fc.asyncProperty(firstAnswer, fc.constantFrom<Language>("en", "de"), fc.boolean(), async (says, language, placed) => {
       inputs.update(JSON.stringify([says, language, placed]));
       const expected = reference(says, language, placed ? "Alpha" : null);
       seen[expected.outcome]++;
+      if (firstNonEmptyLine(says) === null) seen.blank++;
       if (expected.outcome === "reported" && /^[0-9]/.test(expected.body)) seen["with a count"]++;
       const { host, close } = open({ schedules: [{ scheduleId: "sched-1", push: true }], pushLanguage: language });
       try {

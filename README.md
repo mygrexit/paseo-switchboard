@@ -120,6 +120,8 @@ counts as a report, so nothing with content is archived.
 
 The details, read strictly so that nothing in doubt is archived:
 
+- The first answer is the last message the run writes in its first turn. If that message is blank, the
+  run is a report with the plain "New report" push, also when an earlier message said `silent`.
 - A line ends at a line feed only; Windows line ends work.
 - Whitespace means ASCII space, tab, carriage return, vertical tab and form feed. Any other character,
   even an invisible one such as a no-break space, U+3000 or U+FEFF, makes the answer a report.
