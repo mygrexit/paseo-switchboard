@@ -26,7 +26,7 @@ export interface PluginDeps {
   env?: NodeJS.ProcessEnv;
   /** The user the private folder must belong to; replaceable for tests. */
   uid?: number;
-  /** Listener timeouts and the time limit for Paseo calls in a request; replaceable for tests. */
+  /** Listener timeouts and the time limit for Paseo calls (stage 1 and requests); replaceable for tests. */
   limits?: Partial<Stage2Limits & RpcLimits>;
 }
 
@@ -44,13 +44,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const now = deps.now ?? (() => new Date());
   const store = openStore(deps);
   const settings = server.registerSettings(settingsDefinition);
+  const limits = { ...DEFAULT_LISTENER_LIMITS, ...DEFAULT_REQUEST_LIMITS, ...DEFAULT_RPC_LIMITS, ...deps.limits };
   const stage1 = createStage1({
     settings,
     notifications: server.notifications,
     now,
     agentScheduleIds: () => new Set(store?.agentSchedules().map((s) => s.id)),
+    paseoCallMs: limits.paseoCallMs,
   });
-  const limits = { ...DEFAULT_LISTENER_LIMITS, ...DEFAULT_REQUEST_LIMITS, ...DEFAULT_RPC_LIMITS, ...deps.limits };
   const env = deps.env ?? process.env;
   /** The CLI for an RPC: the RPC's own time limit, below Paseo's limit for a plugin request. */
   const rpcCli = (s: PrivateStore) => ({ store: s, env, limits: { cliMs: limits.rpcCliMs, cliMaxBufferBytes: limits.cliMaxBufferBytes } });
@@ -72,7 +73,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stage2.keepPaseo(paseo);
     let agents;
     try {
-      agents = await listOpenAgents(paseo, false);
+      agents = await listOpenAgents(paseo, false, limits.paseoCallMs);
     } catch (error) {
       log(rpcText.failed(seenSchedulesRpc.name, error));
       throw new Error(rpcText.agentsUnlisted);
@@ -88,7 +89,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   server.handle(listsRpc, async (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
     try {
-      return await readLists(paseo);
+      return await readLists(paseo, limits.paseoCallMs);
     } catch (error) {
       log(rpcText.failed(listsRpc.name, error));
       throw new Error(rpcText.listsUnread);

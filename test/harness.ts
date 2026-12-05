@@ -119,7 +119,20 @@ export function createHost() {
   let settingsRevision = 1;
   const settingsListeners = new Set<(state: unknown) => unknown>();
   /** While set, the named calls never settle. */
-  const hang = { settingsRead: false, refresh: false, create: false, setMetadata: false, send: false };
+  const hang = {
+    settingsRead: false,
+    refresh: false,
+    timeline: false,
+    create: false,
+    setMetadata: false,
+    send: false,
+    archiveAgent: false,
+    listAgents: false,
+    archiveWorkspace: false,
+    listProjects: false,
+    providers: false,
+    notify: false,
+  };
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
@@ -208,6 +221,7 @@ export function createHost() {
   function archiveWorkspaceNow(id: string) {
     calls.push({ op: "workspace.archive", id });
     if (fail.archiveWorkspace) throw new Error("workspace archive failed");
+    if (hang.archiveWorkspace) return new Promise<never>(() => {});
     const ws = workspaces.get(id);
     if (!ws) throw new Error(`Workspace not found: ${id}`);
     const at = "2026-12-04T09:00:00.000Z";
@@ -243,6 +257,7 @@ export function createHost() {
           async archive() {
             calls.push({ op: "agent.archive", id });
             if (fail.archiveAgent) throw new Error("agent archive failed");
+            if (hang.archiveAgent) return new Promise<never>(() => {});
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
             a.archivedAt ??= "2026-12-04T09:00:00.000Z";
@@ -275,6 +290,7 @@ export function createHost() {
               const a = agents.get(id);
               if (!a) throw new Error(`Agent not found: ${id}`);
               if (a.timeline === "unreadable") throw new Error("timeline unavailable");
+              if (hang.timeline) return new Promise<never>(() => {});
               assert.equal(options.direction ?? "tail", "tail", "the fake host serves tail pages only");
               const rows = a.timeline;
               const limit = Math.max(1, options.limit ?? rows.length);
@@ -371,6 +387,7 @@ export function createHost() {
       async list(options: any = {}) {
         calls.push({ op: "agents.list", arg: structuredClone(options) });
         if (fail.listAgents) throw new Error("agent list failed");
+        if (hang.listAgents) return new Promise<never>(() => {});
         const filter = options.filter ?? {};
         const includeBackground = options.includeBackground === true || filter.includeBackground === true;
         const matching = [...agents.values()].filter((a) => {
@@ -403,6 +420,7 @@ export function createHost() {
       async list() {
         calls.push({ op: "projects.list" });
         if (fail.listProjects) throw new Error("project list failed");
+        if (hang.listProjects) return new Promise<never>(() => {});
         return {
           requestId: "r",
           projects: listedProjects().map((p) => ({
@@ -419,6 +437,7 @@ export function createHost() {
       async snapshot() {
         calls.push({ op: "providers.snapshot" });
         if (fail.providers) throw new Error("provider snapshot failed");
+        if (hang.providers) return new Promise<never>(() => {});
         return {
           requestId: "r",
           entries: providers.map((p) => ({ status: "ready", enabled: true, ...structuredClone(p) })),
@@ -487,6 +506,7 @@ export function createHost() {
         notifications.push(structuredClone(input));
         calls.push({ op: "notifications.send" });
         if (notify.result === "throw") throw new Error("notification service unavailable");
+        if (hang.notify) return new Promise<never>(() => {});
         if (notify.result === "sent") return { status: "sent", notificationId: `n${notifications.length}` };
         return { status: notify.result };
       },
