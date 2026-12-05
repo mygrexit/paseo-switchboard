@@ -5,7 +5,9 @@
 // real `execFile` call runs it. It keeps Paseo's schedules in `schedules.json`: `create` adds one,
 // `delete` removes one, `ls` prints them all, `inspect` prints one in full. Unlike Paseo's `ls`,
 // every row also carries the schedule's prompt, so a prompt passed on to an agent would show.
+import childProcess from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 
 /** How the fake answers one subcommand. */
@@ -227,3 +229,183 @@ export function installFakePaseo(dir: string, now = "2026-12-05T10:00:00.000Z") 
 }
 
 export type FakePaseo = ReturnType<typeof installFakePaseo>;
+
+/** How the in-process fake answers one call, chosen when the call begins. */
+export type InProcessAnswer =
+  /** As Paseo, like `{ kind: "paseo" }` above. */
+  | "paseo"
+  /** Fails with Paseo's error shape and exit code 1, without effect. */
+  | "exit"
+  /** `create` only: makes the schedule, then fails with exit code 1, like `created-then` "exit". */
+  | "made-then-exit";
+
+/** One `paseo` call of the in-process fake. */
+export interface InProcessCall {
+  argv: string[];
+  answer: InProcessAnswer;
+  /** The plugin's time limit for the call, from `execFile`'s `timeout`. */
+  timeoutMs: number;
+  /** The CLI gave up on the call at its time limit; Paseo may still carry it out. */
+  killed: boolean;
+  /** Paseo carried the call out (or refused it); it has no further effect. */
+  done: boolean;
+  /** When the CLI started, on the fake's clock: the CLI sets a schedule's expiry from it. */
+  startedAt: string;
+}
+
+type ExecFileCallback = (error: Error | null, stdout: string, stderr: string) => void;
+
+/**
+ * The fake `paseo` inside the test process, for tests that must decide when each CLI call answers:
+ * it stands in for `execFile("paseo", …)` and keeps Paseo's schedules in memory with the answers of
+ * the executable above. `begin` is called as each call starts (after `call.answer` may be set by it)
+ * and resolves when the call is to answer. A call whose `timeout` passes first (on whatever clock
+ * `setTimeout` runs) ends as the CLI's kill does; Paseo carries it out when it is released, or when
+ * `carryOut` is called.
+ */
+export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall): Promise<void> }) {
+  const schedules: Array<ScheduleRow & { expiresAt: string | null }> = [];
+  const calls: InProcessCall[] = [];
+  let counter = 0;
+  const LS_FIELDS = ["id", "name", "cadence", "target", "status", "nextRunAt", "lastRunAt", "prompt"] as const;
+  const failed = (code: string) => ({ code: 1, stdout: "", stderr: JSON.stringify({ error: { code, message: "failed" } }) });
+
+  function value(argv: string[], flag: string): string | undefined {
+    const end = argv.indexOf("--");
+    const i = argv.indexOf(flag);
+    return i >= 0 && (end < 0 || i < end) ? argv[i + 1] : undefined;
+  }
+
+  /** Paseo carries the call out once; its output and exit code. */
+  function carryOut(call: InProcessCall): { code: number; stdout: string; stderr: string } {
+    const argv = call.argv;
+    const sub = argv[0] === "schedule" ? argv[1] : "other";
+    if (call.done || call.answer === "exit") {
+      call.done = true;
+      return failed("SCHEDULE_FAILED");
+    }
+    call.done = true;
+    if (sub === "create") {
+      counter++;
+      const id = (0xa0000000 + counter).toString(16);
+      const tz = value(argv, "--timezone");
+      const seconds = /^(\d+)s$/.exec(value(argv, "--expires-in") ?? "")?.[1];
+      const row = {
+        id,
+        name: value(argv, "--name") ?? null,
+        cadence: `cron:${value(argv, "--cron")}${tz ? ` (${tz})` : ""}`,
+        target: `new-agent:${value(argv, "--provider")}`,
+        status: "active" as const,
+        nextRunAt: "2026-12-06T09:00:00.000Z",
+        lastRunAt: null,
+        prompt: argv[argv.length - 1]!,
+        cwd: value(argv, "--cwd") ?? "",
+        mode: value(argv, "--mode") ?? null,
+        createdAt: hooks.now(),
+        expiresAt: seconds === undefined ? null : new Date(Date.parse(call.startedAt) + Number(seconds) * 1000).toISOString(),
+      };
+      schedules.push(row);
+      if (call.answer === "made-then-exit") return failed("SCHEDULE_CREATE_FAILED");
+      const { prompt: _p, cwd: _c, mode: _m, createdAt: _a, expiresAt: _e, ...printed } = row;
+      return { code: 0, stdout: `${JSON.stringify(printed, null, 2)}\n`, stderr: "" };
+    }
+    if (sub === "ls") {
+      const rows = schedules.map((s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]])));
+      return { code: 0, stdout: `${JSON.stringify(rows, null, 2)}\n`, stderr: "" };
+    }
+    if (sub === "inspect") {
+      const found = schedules.find((s) => s.id === argv[2]);
+      if (!found) return failed("SCHEDULE_INSPECT_FAILED");
+      const cadence = /^cron:(.+?)(?: \(([^()]+)\))?$/.exec(found.cadence)!;
+      const provider = /^new-agent:([^/]+)(?:\/(.+))?$/.exec(found.target)!;
+      const full = {
+        id: found.id,
+        name: found.name,
+        prompt: found.prompt,
+        cadence: { type: "cron", expression: cadence[1], ...(cadence[2] ? { timezone: cadence[2] } : {}) },
+        target: {
+          type: "new-agent",
+          config: { provider: provider[1], ...(provider[2] ? { model: provider[2] } : {}), cwd: found.cwd, ...(found.mode ? { modeId: found.mode } : {}), archiveOnFinish: false },
+        },
+        status: found.status,
+        createdAt: found.createdAt,
+        updatedAt: found.createdAt,
+        nextRunAt: found.nextRunAt,
+        lastRunAt: found.lastRunAt,
+        pausedAt: null,
+        expiresAt: found.expiresAt,
+        maxRuns: null,
+        runs: [],
+      };
+      return { code: 0, stdout: `${JSON.stringify(full, null, 2)}\n`, stderr: "" };
+    }
+    if (sub === "delete") {
+      const i = schedules.findIndex((s) => s.id === argv[2]);
+      if (i >= 0) schedules.splice(i, 1);
+      return { code: 0, stdout: `${JSON.stringify({ id: argv[2], status: "deleted" })}\n`, stderr: "" };
+    }
+    return failed("UNKNOWN");
+  }
+
+  function execFile(args: readonly string[], options: { timeout?: number }, callback: ExecFileCallback) {
+    const call: InProcessCall = {
+      argv: [...args],
+      answer: "paseo",
+      timeoutMs: options.timeout ?? 0,
+      killed: false,
+      done: false,
+      startedAt: hooks.now(),
+    };
+    calls.push(call);
+    let answered = false;
+    // As `execFile` with `timeout` and `killSignal: "SIGKILL"`.
+    const timer =
+      call.timeoutMs > 0
+        ? setTimeout(() => {
+            if (answered) return;
+            answered = true;
+            call.killed = true;
+            callback(Object.assign(new Error("Command failed"), { killed: true, signal: "SIGKILL", code: null }), "", "");
+          }, call.timeoutMs)
+        : undefined;
+    void hooks.begin(call).then(() => {
+      const result = carryOut(call);
+      if (answered) return;
+      answered = true;
+      clearTimeout(timer);
+      if (result.code === 0) callback(null, result.stdout, result.stderr);
+      else callback(Object.assign(new Error("Command failed"), { code: result.code, killed: false, signal: null }), result.stdout, result.stderr);
+    });
+    return { pid: 0 };
+  }
+
+  return {
+    /** Paseo's schedules, with their prompts and expiry. */
+    schedules,
+    /** Every call so far, in order. */
+    calls,
+    /** Paseo carries out a call the CLI gave up on, now. */
+    carryOut,
+    /** As Paseo once time passed: every schedule whose expiry is at or before `now` is completed. */
+    expire(now: string) {
+      for (const s of schedules) if (s.expiresAt !== null && Date.parse(s.expiresAt) <= Date.parse(now)) s.status = "completed";
+    },
+    /**
+     * Puts the fake in place of `execFile` for every `paseo` call of this process, and returns how
+     * to put the real one back. Other programs still run.
+     */
+    install(): () => void {
+      const real = childProcess.execFile;
+      const fake = (file: string, args: readonly string[], options: { timeout?: number }, callback: ExecFileCallback) =>
+        file === "paseo" ? execFile(args, options, callback) : (real as (...a: unknown[]) => unknown)(file, args, options, callback);
+      (childProcess as { execFile: unknown }).execFile = fake;
+      syncBuiltinESMExports();
+      return () => {
+        (childProcess as { execFile: unknown }).execFile = real;
+        syncBuiltinESMExports();
+      };
+    },
+  };
+}
+
+export type InProcessPaseo = ReturnType<typeof inProcessPaseo>;
