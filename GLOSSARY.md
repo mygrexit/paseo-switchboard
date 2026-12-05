@@ -11,10 +11,14 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   touched. An empty or blank ID enables nothing.
 - **First answer**: the last assistant text message of a run's first turn.
 - **Silent**: the first non-empty line of the first answer, after trimming whitespace and one trailing
-  full stop, compared case-insensitively, is exactly `silent`. Anything else is a **report**.
-- **Report line**: the first non-empty line of a report, trimmed. It matches when it is a number from 1
-  to 99 followed by zero to three distinct tags from `deadline`, `reply`, `info`, separated by single
-  spaces, case-insensitive. A report line that does not match is **generic**.
+  full stop, compared case-insensitively, is exactly `silent`. Anything else is a **report**. Only a
+  line feed ends a line. Whitespace is ASCII only (space, tab, CR, VT, FF); any other character, such as
+  NBSP, U+3000 or U+FEFF, is content, also on an otherwise empty line. Case-insensitive means ASCII
+  letters only.
+- **Report line**: the first non-empty line of a report, trimmed, in the same reading as for silent. It
+  matches when it is a number from 1 to 99 in ASCII digits without a leading zero, followed by zero to
+  three distinct tags from `deadline`, `reply`, `info`, separated by single spaces, case-insensitive. A
+  report line that does not match is **generic**.
 - **Marker**: the metadata entry `switchboard/handled` on a run agent, with the value
   `{ "outcome": "skipped" | "archived" | "reported", "at": <ISO time> }`. It is written before any
   action and makes every stage-1 action happen at most once per run, also across restarts.
