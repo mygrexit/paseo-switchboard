@@ -7,6 +7,7 @@ import { createListener, listenTarget, type ListenTarget, type ListenerLimits } 
 import { createRequestHandler, type RequestLimits } from "./requests";
 import type { PrivateStore } from "./store";
 import { listenerText, log, stage2Text } from "./texts";
+import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
 type OpenRequest = PluginHookRequests["agent.open.before"];
@@ -49,7 +50,14 @@ export function createStage2(deps: Stage2Deps) {
 
   /** What the saved settings ask for: badges on or off, and where to listen. */
   async function wanted(): Promise<{ enabled: boolean; target: ListenTarget | null }> {
-    const state = await deps.settings.read();
+    let state;
+    try {
+      // A read that fails or runs over the limit counts as an invalid document; a late result is ignored.
+      state = await within(deps.settings.read(), deps.limits.paseoCallMs);
+    } catch {
+      log(stage2Text.settingsUnread);
+      return { enabled: false, target: null };
+    }
     if (state.status !== "ready") {
       log(stage2Text.settingsInvalid);
       return { enabled: false, target: null };
