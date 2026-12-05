@@ -277,14 +277,16 @@ method or path (agents cannot change a schedule). Both count toward the rate lim
 Runs of agent schedules are tidied up like those of the schedules you enabled, with push on. Each
 project's dialog lists its agent schedules with name, cron, next run, expiry and
 the creating agent, and switches push off per schedule (it then appears under **Enabled schedules**
-with push off). Its **Delete** button deletes a schedule with the same CLI call; the page's CLI calls
-have a 20-second time limit, below Paseo's 30 seconds for a plugin request.
+with push off). Its **Delete** button deletes a schedule with the same CLI call. Each call the page
+makes to the plugin has a 20-second time limit for all the Paseo and CLI calls it needs together, below
+Paseo's 30 seconds for a plugin request.
 
 A project Paseo no longer lists that still has settings (pair rules from or to it, its switch for
 messages within it, its rules for schedules by agents) appears under **Removed projects**. Its
 **Remove** deletes these settings in one save, but no schedule in Paseo: the agent schedules of
 projects Paseo no longer lists stay below, to be deleted one by one. While Paseo's project list cannot
-be read, the page says so and offers no **Remove**.
+be read, the page says so and offers no **Remove**. **Projects** and **Removed projects** stay on the
+page while stage 2 is off, so agent schedules can always be deleted and old settings cleaned up.
 
 The badge secret, an installation ID, the hash of the service token, the list of agent schedules and
 the pending clean-ups are kept in `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no
