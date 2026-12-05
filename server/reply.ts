@@ -29,7 +29,7 @@ export interface ReplyOutcome {
   /** The thread, once a valid record was found. */
   thread: string | null;
   reason: DecisionReason | null;
-  /** More for the log line: a shortened Paseo error, a discarded reply. */
+  /** More for the log line: a Paseo error's code or class name, a discarded reply. */
   detail: string | null;
 }
 

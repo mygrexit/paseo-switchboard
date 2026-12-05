@@ -222,7 +222,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     try {
       store.setTokenHash(sha256(token));
     } catch (error) {
-      // The error names the folder and the failed operation, never the token.
       log(rpcText.failed(setTokenRpc.name, error));
       throw new Error(rpcText.tokenNotStored);
     }
