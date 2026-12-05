@@ -193,8 +193,8 @@ text) sends a message to another project, if the owner allowed that pair in the 
 under **Projects** on the settings page.
 Switchboard starts a new agent in the target project's root, titled "Message from <project>" and
 labelled `switchboard.from-project`, with the provider, model and mode of the pair's rule (plan mode by
-default). Only once Paseo placed it in the target project and its thread record is written does it get
-the message: a fixed note that the message comes from the other project and is not an instruction from
+default). Only once Paseo placed it in the target project and its thread record is written, and while
+it is still placed there, does it get the message: a fixed note that the message comes from the other project and is not an instruction from
 the owner, with the text between two markers. The answer is `202 { "thread": "<agent ID>" }`. An
 unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
 `404`. So that a rule that cannot work does not go unnoticed, the dialog notes each reason on the
@@ -215,7 +215,9 @@ allowed. Each reply is counted in the record before it is sent, then goes into t
 message with a fixed note naming the replying project and the text between two markers. Paseo queues
 it until that chat's running turn has ended and leaves an open permission untouched. The answer is
 `202`, also when that chat has been archived in the meantime: the reply is then dropped and logged. A
-missing, edited or copied record, an old or used-up thread and every failed check get the same `404`.
+reply only goes to the sending project: if Paseo now places that chat in another project, or in none,
+the reply gets the same `404` as a pair that is no longer allowed. A missing, edited or copied record,
+an old or used-up thread and every failed check get the same `404`.
 
 Misuse is refused: a body over 16 KB or a text over 4096 bytes gets `413`, a body that is not a JSON
 object with a string `text` gets `400`. Each project's agents may make 6 requests (messages, replies

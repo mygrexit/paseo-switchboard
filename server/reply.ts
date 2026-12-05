@@ -66,6 +66,11 @@ export async function reply(deps: ReplyDeps, sender: Sender, text: string): Prom
   }
   // Paseo also resolves ID prefixes: only the exact chat that sent the message counts.
   const gone = !original || original.agent.id !== record.fromAgent;
+  // A reply is bound to the pair: an open chat placed outside the sending project, or nowhere, is
+  // refused before the reply counts, as the gate refuses it right before the send.
+  if (!gone && original!.agent.archivedAt == null && original!.project?.projectKey !== record.fromProject) {
+    return refused("recipient-moved", thread);
+  }
 
   const counted = sealThread(deps.secret, thread, { ...record, replies: record.replies + 1 });
   try {

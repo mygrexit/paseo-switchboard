@@ -251,6 +251,74 @@ test("a reply whose original chat is archived while the reply is counted is disc
   assert.ok(host.logs.some((line) => line.includes("reply discarded, the original chat agent-1 is archived")));
 });
 
+// Issue #97: a send's recipient must also still be placed where the pair rule names it: the
+// message's agent in the target project, the chat that sent the message in the sending project.
+
+/** A project no pair rule names. */
+const GAMMA = "prj_cccccccccccccccc";
+
+/** Runs `change(id)` right after each metadata write on agent `id`. */
+function afterRecordWrite(host: Host, change: (id: string) => void) {
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const agent = ref(id);
+    return {
+      ...agent,
+      async setMetadata(patch: Parameters<typeof agent.setMetadata>[0]) {
+        await agent.setMetadata(patch);
+        change(id);
+      },
+    };
+  };
+}
+
+/** Ways Paseo can stop placing `agentId` in its project: in another one, or in none. */
+const displacements: Array<[string, (host: Host, agentId: string) => void]> = [
+  ["placed in a project no pair rule names", (host, id) => Object.assign(host.workspaces.get(host.agents.get(id)!.workspaceId!)!, { projectId: GAMMA, projectName: "Gamma" })],
+  ["left without a placement", (host, id) => void host.workspaces.delete(host.agents.get(id)!.workspaceId!)],
+];
+
+test("a message's agent no longer placed in the target project after its record write gets no text and is discarded", async (t) => {
+  for (const [what, displace] of displacements) {
+    await t.test(what, async (t) => {
+      const { host, post, refusal } = await ready(t);
+      afterRecordWrite(host, (id) => {
+        if (id !== "agent-1") displace(host, id);
+      });
+      const answer = await post({ to: "Beta", text: `hello into an agent ${what}` });
+      assert.equal(answer?.status, 404);
+      assert.equal(answer?.body, await refusal());
+      assert.deepEqual(sentTexts(host), [], "no text sent");
+      const made = host.ops("agent.create").length;
+      assert.equal(made, 1);
+      const agent = [...host.agents.values()].find((a) => a.id !== "agent-1")!;
+      assert.notEqual(agent.archivedAt, null, "the message's agent is archived");
+      assert.equal(agent.metadata["switchboard/thread"] ?? null, null, "its thread record is removed");
+      assert.ok(host.logs.some((line) => line.includes("(recipient-moved)")), "the log line names the reason");
+    });
+  }
+});
+
+test("a reply whose original chat stops being placed in the sending project while the reply is counted: 404, nothing sent, it stays counted", async (t) => {
+  for (const [what, displace] of displacements) {
+    await t.test(what, async (t) => {
+      const { host, post, refusal } = await ready(t);
+      const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
+      const holder = JSON.parse(opened!.body).thread as string;
+      const before = sentTexts(host).length;
+      afterRecordWrite(host, (id) => {
+        if (id === holder) displace(host, "agent-1");
+      });
+      const answer = await post({ text: `a reply into a chat ${what}` }, "/reply", holder);
+      assert.equal(answer?.status, 404);
+      assert.equal(answer?.body, await refusal());
+      assert.equal(sentTexts(host).length, before, "no reply sent");
+      assert.equal((host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies, 1, "the reply stays counted");
+      assert.ok(host.logs.some((line) => line.includes("(recipient-moved)")), "the log line names the reason");
+    });
+  }
+});
+
 // Found by the request model (#46): a request whose settings read before its effect was still under
 // way when the plugin stopped went on to the effect after the stop, next to the plugin started anew
 // (Paseo ends the old process only seconds later). A stopped plugin reaches no effect.
