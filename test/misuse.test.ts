@@ -4,7 +4,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { FakeProject } from "./harness";
-import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start } from "./stage2";
+import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -154,6 +154,25 @@ test("the limit follows the setting", async (t) => {
   assert.equal((await allowed()).status, 202);
   assert.equal((await allowed()).status, 202);
   assert.equal((await allowed()).status, 429);
+});
+
+test("requests from one sending project are handled one at a time; other projects are not held up", async (t) => {
+  const { host, allowed } = await ready(t, {}, { limits: { paseoCreateMs: 300 } });
+  const creates = () => host.ops("agent.create").map((c) => (c.arg as { labels: Record<string, string> }).labels["switchboard.from-project"]);
+  // Alpha's first message hangs in Paseo's create until its time limit.
+  host.hang.create = true;
+  const first = allowed("agent-1");
+  await waitFor(() => creates().length === 1, "Alpha's first create");
+  const second = allowed("agent-3");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(creates(), [ALPHA.projectId], "Alpha's second message waits for the first");
+  host.hang.create = false;
+  // Beta's message goes through while Alpha's first still hangs.
+  assert.equal((await allowed("agent-2")).status, 202);
+  assert.deepEqual(creates(), [ALPHA.projectId, BETA.projectId]);
+  assert.equal((await first).status, 404);
+  assert.equal((await second).status, 202);
+  assert.deepEqual(creates(), [ALPHA.projectId, BETA.projectId, ALPHA.projectId]);
 });
 
 test("a rate limit that is not a whole number from 1 up makes the settings invalid", async (t) => {

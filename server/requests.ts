@@ -9,6 +9,7 @@ import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { newMessage } from "./message";
 import { createRateWindow } from "./rate";
+import { createSerialQueue } from "./serial";
 import type { PrivateStore } from "./store";
 import {
   RESPONSES,
@@ -106,6 +107,7 @@ interface Decision {
 
 export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
   const rate = createRateWindow();
+  const queue = createSerialQueue();
 
   /** Checks 3 to 5: service token, badge, and an agent that exists, is not archived and has a project. */
   async function identify(req: IncomingMessage, paseo: PaseoApi): Promise<Identified> {
@@ -142,6 +144,12 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     const identified = await identify(req, paseo);
     if ("refused" in identified) return refuse(RESPONSES.notFound, identified.refused);
     const sender = identified.sender;
+    // The rest, one request at a time per sending project: the rate limit depends on it.
+    return queue.run(sender.projectId, () => decideFor(time, paseo, sender, route, body.bytes));
+  }
+
+  /** Checks 6 to 9 and the action, for a request of an identified sender. */
+  async function decideFor(time: string, paseo: PaseoApi, sender: Sender, route: Route, bytes: Buffer): Promise<Decision> {
     // Check 8 is decided below, but every request that passed checks 3 to 5 counts, refused or not.
     const counted = rate.count(sender.projectId, deps.now().getTime());
 
@@ -151,7 +159,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       line: requestText.identified(time, sender, subject, response.status, reason, detail),
     });
     // Checks 6 and 7: the body and the text.
-    const parsed = parse(body.bytes);
+    const parsed = parse(bytes);
     if ("refused" in parsed) return decided(RESPONSES.badRequest, parsed.refused);
     subject.textBytes = Buffer.byteLength(parsed.text, "utf8");
     if (subject.textBytes > TEXT_CAP) return decided(RESPONSES.tooLarge, "text-too-large");
