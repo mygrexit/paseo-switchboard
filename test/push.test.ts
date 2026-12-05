@@ -30,6 +30,7 @@ const ENGLISH: Array<[string, string]> = [
   ["2", "2 new suggestions"],
   ["1 info", "1 new suggestion · FYI"],
   ["3 deadline reply", "3 new suggestions · Deadline · Reply possible"],
+  ["7 deadline", "7 new suggestions · Deadline"],
 ];
 for (const [says, body] of ENGLISH) {
   test(`English body: ${JSON.stringify(says)} gives ${JSON.stringify(body)}`, async (t) => {
@@ -47,9 +48,11 @@ for (const [says, body] of GERMAN) {
   });
 }
 
-// Generic report lines: `0`, `123`, an unknown tag, a repeated tag, four tags, free text, Markdown.
+// Generic report lines: `0`, `123`, a leading zero, an unknown tag, a repeated tag, four tags, free
+// text, Markdown.
 const GENERIC = [
   "0",
+  "07 deadline",
   "123",
   "2 urgent",
   "2 info info",
