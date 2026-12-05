@@ -24,8 +24,10 @@ mention of the tools that wrote the text. Write multi-line bodies to a file unde
 - **Make an issue a sub-issue of a parent**: `$GH --method POST $R/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>`
   (database id: `$GH $R/issues/<child> --jq .id`). If that fails, put `Part of #<parent>` at the top of the child body.
 - **Comment on an issue**: `$GH --method POST $R/issues/<n>/comments -F body=@tmp/comment.md`
-- **Apply / remove labels**: `$GH --method POST $R/issues/<n>/labels -f 'labels[]=<label>'` /
-  `$GH --method DELETE $R/issues/<n>/labels/<label>`
+- **Apply a label**: `$GH --method POST $R/issues/<n>/labels -f 'labels[]=<label>'`
+- **Remove a label**: the GitHub service here allows no DELETE, so set the full list that remains:
+  `$GH --method PATCH $R/issues/<n> -f 'labels[]=<label-to-keep>' …` (one `-f` per label). To remove the last
+  label, write `{"labels": []}` to a file under `tmp/` and send it with `--input <file>`.
 - **Close**: comment first, then `$GH --method PATCH $R/issues/<n> -f state=closed -f state_reason=completed`
   (`not_planned` for won't-fix).
 
