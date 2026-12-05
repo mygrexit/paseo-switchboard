@@ -51,7 +51,7 @@ export interface EffectRefusal {
  * chat that sent the message in the sending project. A text goes into no project the pair rule does
  * not name.
  */
-export function recipientProject(check: Extract<EffectCheck, { recipient: string }>): string {
+function recipientProject(check: Extract<EffectCheck, { recipient: string }>): string {
   return check.effect === "send-message" ? check.toProject : check.fromProject;
 }
 

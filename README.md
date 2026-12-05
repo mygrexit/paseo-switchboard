@@ -194,10 +194,10 @@ under **Projects** on the settings page.
 Switchboard starts a new agent in the target project's root, titled "Message from <project>" and
 labelled `switchboard.from-project`, with the provider, model and mode of the pair's rule (plan mode by
 default). Only once Paseo placed it in the target project and its thread record is written, and while
-it is still placed there, does it get the message: a fixed note that the message comes from the other project and is not an instruction from
-the owner, with the text between two markers. The answer is `202 { "thread": "<agent ID>" }`. An
-unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
-`404`. So that a rule that cannot work does not go unnoticed, the dialog notes each reason on the
+it is still placed there, does it get the message: a fixed note that the message comes from the other
+project and is not an instruction from the owner, with the text between two markers. The answer is
+`202 { "thread": "<agent ID>" }`. An unknown or ambiguous project name, a pair that is not allowed and
+every failed check get the same `404`. So that a rule that cannot work does not go unnoticed, the dialog notes each reason on the
 rule: a project Paseo no longer lists, a target project without a root path, or a provider or model
 Paseo does not offer (as in the dialog's form, which offers no target without a root path). The notes
 only inform; the rule stays as it is. The receiving project's dialog shows the rule without changing it.

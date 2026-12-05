@@ -6,7 +6,7 @@
 // running turn to end and never touches an open permission.
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, type Settings } from "../shared/settings";
-import type { EffectGate } from "./gate";
+import type { AgentLookup, AgentNow, EffectGate } from "./gate";
 import type { Sender } from "./requests";
 import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, sealThread, verifyThread } from "./thread";
 import { RESPONSES, detailText, nonceFor, replyText, type DecisionReason, type Response } from "./texts";
@@ -19,6 +19,8 @@ export interface ReplyDeps {
   settings: Settings;
   /** Decides the pair again on the settings as saved right before the send. */
   gate: EffectGate;
+  /** The one agent lookup, as the gate uses it: the exact ID only, under the time limit for one Paseo call. */
+  lookUp: AgentLookup;
   now: Date;
   /** Runs a Paseo call under the time limit. */
   within<T>(promise: Promise<T>): Promise<T>;
@@ -58,19 +60,15 @@ export async function reply(deps: ReplyDeps, sender: Sender, text: string): Prom
   // A pair the owner no longer allows takes no more replies either.
   if (pairRule(deps.settings, record.fromProject, record.toProject) === null) return refused("pair-not-allowed", thread);
 
-  let original;
+  let original: AgentNow;
   try {
-    original = await deps.within(deps.paseo.agents.ref(record.fromAgent).refresh());
+    original = await deps.lookUp(record.fromAgent);
   } catch (error) {
     return refused("lookup-failed", thread, detailText.error(error));
   }
-  // Paseo also resolves ID prefixes: only the exact chat that sent the message counts.
-  const gone = !original || original.agent.id !== record.fromAgent;
   // A reply is bound to the pair: an open chat placed outside the sending project, or nowhere, is
   // refused before the reply counts, as the gate refuses it right before the send.
-  if (!gone && original!.agent.archivedAt == null && original!.project?.projectKey !== record.fromProject) {
-    return refused("recipient-moved", thread);
-  }
+  if (original.state === "open" && original.project?.id !== record.fromProject) return refused("recipient-moved", thread);
 
   const counted = sealThread(deps.secret, thread, { ...record, replies: record.replies + 1 });
   try {
@@ -79,8 +77,8 @@ export async function reply(deps: ReplyDeps, sender: Sender, text: string): Prom
     return refused("record-failed", thread, detailText.error(error));
   }
 
-  if (gone || original!.agent.archivedAt != null) {
-    return { response: RESPONSES.replied, thread, reason: null, detail: detailText.discarded(record.fromAgent, gone ? "unknown" : "archived") };
+  if (original.state !== "open") {
+    return { response: RESPONSES.replied, thread, reason: null, detail: detailText.discarded(record.fromAgent, original.state) };
   }
   // Refused here, the reply stays counted, as after a failed send.
   const gated = await deps.gate({
