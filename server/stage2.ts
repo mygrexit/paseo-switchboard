@@ -32,21 +32,19 @@ export function createStage2(deps: Stage2Deps) {
   let chain: Promise<void> = Promise.resolve();
 
   const store = deps.store;
-  const listener =
+  const requests =
     store === null
       ? null
-      : createListener(
-          deps.limits,
-          createRequestHandler({
-            store,
-            settings: deps.settings,
-            paseo: () => paseo,
-            now: deps.now,
-            limits: deps.limits,
-            notifications: deps.notifications,
-            env: deps.env,
-          }),
-        );
+      : createRequestHandler({
+          store,
+          settings: deps.settings,
+          paseo: () => paseo,
+          now: deps.now,
+          limits: deps.limits,
+          notifications: deps.notifications,
+          env: deps.env,
+        });
+  const listener = requests === null ? null : createListener(deps.limits, requests.handle);
 
   /** What the saved settings ask for: badges on or off, and where to listen. */
   async function wanted(): Promise<{ enabled: boolean; target: ListenTarget | null }> {
@@ -112,12 +110,16 @@ export function createStage2(deps: Stage2Deps) {
   return {
     openBefore,
     keepPaseo,
-    /** Stops applying settings and closes the listener for good, without waiting on a change under way. */
+    /**
+     * Stops applying settings and closes the listener for good, without waiting on a change under way;
+     * then looks once more, within the stop's time, for schedules failed creates may have left.
+     */
     async close(): Promise<void> {
       stopped = true;
       enabled = false;
       unsubscribe();
       await listener?.shutdown();
+      await requests?.lookAgainAtStop();
     },
   };
 }

@@ -133,6 +133,8 @@ export const stage2Text = {
   tokenSet: `${PREFIX} a new service token was set`,
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
   settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+  /** The look for a project's pending clean-ups when the plugin stops. */
+  pendingAtStop: (projectId: string, detail: string) => `${PREFIX} at stop, project ${projectId}: ${detail}`,
 };
 
 /** Why the private folder or one of its files is refused: paths and a uid, never a file's content. */
@@ -297,6 +299,22 @@ export type LeftBehind =
       failure: { command: "inspect" | "delete"; why: CliFailure } | null;
     };
 
+/** What a look for the pending clean-ups of earlier failed creates found and did. */
+export interface PendingLooked {
+  /** The left-behind schedules it deleted. */
+  deleted: string[];
+  /** Entries done with: their schedule deleted, or not shown by a list read begun after their due time. */
+  cleared: number;
+  /** Entries whose schedule would have expired, dropped without a look. */
+  dropped: number;
+  /** Entries still pending, and still counted toward the cap. */
+  kept: number;
+  /** The first failed call, if any. */
+  failure: { command: "ls" | "inspect" | "delete"; why: CliFailure } | null;
+  /** Why the cleared and dropped entries could not be removed; null when they were. */
+  removeFailed: unknown;
+}
+
 const EFFECT_WORDS: Record<Effect, string> = {
   "create-agent": "the agent create",
   "send-message": "the message send",
@@ -341,6 +359,19 @@ export const detailText = {
     const failure = result.failure === null ? "" : `; ${detailText.cli(result.failure.command, result.failure.why)}; ${byHand}`;
     return `left behind: ${parts.length === 0 ? "none found" : parts.join(", ")}${failure}`;
   },
+  /** Whether a failed create's pending clean-up stays for a later look; null once it is settled. */
+  later: (later: { kept: true } | { kept: false; error: unknown } | null) =>
+    later === null
+      ? null
+      : later.kept
+        ? "looked for again at the project's next schedule request"
+        : `not kept for a later look, ${failureOf(later.error)}; check \`paseo schedule ls\` by hand`,
+  /** What the look for earlier failed creates' schedules found and did: IDs and counts only. */
+  pendingLooked: (looked: PendingLooked) =>
+    `pending clean-up: ${looked.deleted.length > 0 ? `${looked.deleted.join(", ")} deleted, ` : ""}` +
+    `${looked.cleared} cleared, ${looked.dropped} dropped, ${looked.kept} kept` +
+    `${looked.failure === null ? "" : `; ${detailText.cli(looked.failure.command, looked.failure.why)}`}` +
+    `${looked.removeFailed === null ? "" : `; not removed: ${failureOf(looked.removeFailed)}`}`,
   /** A created schedule that could not be recorded, and what became of it. */
   unrecorded: (scheduleId: string, error: unknown, deleted: CliFailure | null) =>
     `not recorded, ${failureOf(error)}; schedule ${scheduleId} ` +

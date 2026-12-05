@@ -1,6 +1,6 @@
 // The plugin's private folder, `$PASEO_HOME/plugin-data/switchboard` (Paseo has no data-folder
 // API). It holds the badge secret, the installation ID, the SHA-256 hash of the service token and
-// the list of agent schedules (stage 3), nothing else. The folder is 0700 and every file 0600,
+// the list of agent schedules and the pending clean-ups (stage 3), nothing else. The folder is 0700 and every file 0600,
 // written through a temporary file and a rename. A symlinked folder or file, or one of another
 // user, is refused rather than used.
 //
@@ -30,8 +30,9 @@ const SECRET_FILE = "secret";
 const INSTALLATION_FILE = "installation-id";
 const TOKEN_HASH_FILE = "token-sha256";
 const AGENT_SCHEDULES_FILE = "agent-schedules.json";
-/** The most agent schedules recorded at once; far above what the per-project caps allow. */
-const AGENT_SCHEDULES_LIMIT = 10_000;
+const PENDING_CLEAN_UPS_FILE = "pending-cleanups.json";
+/** The most entries of one list kept at once; far above what the per-project caps allow. */
+const LIST_LIMIT = 10_000;
 
 /** A Paseo schedule ID as the plugin records and passes it: no path or option characters. */
 export const SCHEDULE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -46,6 +47,34 @@ export interface AgentScheduleEntry {
   /** ISO time of creation, on the plugin's clock. */
   created: string;
   /** ISO time of expiry, on the plugin's clock; Paseo's own is a few seconds later. */
+  expiresAt: string;
+}
+
+/**
+ * A create call that failed in a way Paseo may still have made the schedule: what is needed to
+ * recognise that schedule, and until when to look for it. Never the prompt, only its MAC.
+ */
+export interface PendingCleanUp {
+  /** Random, to remove exactly this entry. */
+  id: string;
+  /** The sending project; the entry counts toward its cap. */
+  projectId: string;
+  /** The schedule's name as passed, with the "Switchboard: " prefix. */
+  name: string;
+  cron: string;
+  timeZone: string | null;
+  /** `provider/model` as passed. */
+  provider: string;
+  mode: string;
+  /** The working directory passed: the project's root. */
+  root: string;
+  /** HMAC-SHA256 of the prompt with the badge secret, hex. */
+  promptMac: string;
+  /** ISO time the request began, on the plugin's clock; the schedule was created no earlier. */
+  from: string;
+  /** ISO time after which a list read that does not show the schedule clears the entry. */
+  dueAt: string;
+  /** ISO time the schedule would expire; with the cap's minute of grace after it, the entry is dropped. */
   expiresAt: string;
 }
 const HEX_32 = /^[0-9a-f]{64}$/;
@@ -80,6 +109,12 @@ export interface PrivateStore {
    * caller read the list. Throws when the list cannot be written, and then removes nothing.
    */
   removeAgentSchedules(ids: ReadonlySet<string>): void;
+  /** The pending clean-ups, oldest first. */
+  pendingCleanUps(): readonly PendingCleanUp[];
+  /** Keeps one more pending clean-up; throws when the list cannot be written, and then keeps nothing. */
+  addPendingCleanUp(entry: PendingCleanUp): void;
+  /** Removes the pending clean-ups with these IDs, as `removeAgentSchedules`. */
+  removePendingCleanUps(ids: ReadonlySet<string>): void;
 }
 
 /** Thrown for any folder or file the plugin refuses; the message names no secret. */
@@ -161,8 +196,8 @@ export function openPrivateStore(dir: string, uid: number | undefined): PrivateS
   const storedHash = readPrivate(tokenPath, uid);
   if (storedHash !== null && !HEX_32.test(storedHash)) throw new StoreRefused(storeText.malformed(tokenPath));
   let tokenHash = storedHash === null ? null : Buffer.from(storedHash, "hex");
-  const schedulesPath = join(dir, AGENT_SCHEDULES_FILE);
-  let schedules = parseAgentSchedules(schedulesPath, readPrivate(schedulesPath, uid));
+  const schedules = openList(dir, uid, AGENT_SCHEDULES_FILE, validEntry);
+  const cleanUps = openList(dir, uid, PENDING_CLEAN_UPS_FILE, validCleanUp);
   return {
     secret,
     installationId,
@@ -172,21 +207,36 @@ export function openPrivateStore(dir: string, uid: number | undefined): PrivateS
       writePrivate(tokenPath, hash.toString("hex"));
       tokenHash = Buffer.from(hash);
     },
-    agentSchedules: () => schedules,
-    addAgentSchedule(entry) {
-      if (!validEntry(entry) || schedules.length >= AGENT_SCHEDULES_LIMIT) throw new StoreRefused(storeText.notRecordable);
-      const next = Object.freeze([...schedules, Object.freeze({ ...entry })]);
-      ensurePrivateDir(dir, uid);
-      writePrivate(schedulesPath, `${JSON.stringify(next, null, 2)}\n`);
-      // Only what is on disk counts as recorded.
-      schedules = next;
+    agentSchedules: schedules.all,
+    addAgentSchedule: schedules.add,
+    removeAgentSchedules: schedules.remove,
+    pendingCleanUps: cleanUps.all,
+    addPendingCleanUp: cleanUps.add,
+    removePendingCleanUps: cleanUps.remove,
+  };
+}
+
+/**
+ * One list file of entries with an `id`. A malformed file is refused, not overwritten. Adding and
+ * removing write the whole list first; only what is on disk counts, so memory changes after the write.
+ */
+function openList<T extends { id: string }>(dir: string, uid: number | undefined, file: string, valid: (value: unknown) => value is T) {
+  const path = join(dir, file);
+  let entries = parseList(path, readPrivate(path, uid), valid);
+  const write = (next: readonly T[]) => {
+    ensurePrivateDir(dir, uid);
+    writePrivate(path, `${JSON.stringify(next, null, 2)}\n`);
+    entries = next;
+  };
+  return {
+    all: (): readonly T[] => entries,
+    add(entry: T): void {
+      if (!valid(entry) || entries.length >= LIST_LIMIT) throw new StoreRefused(storeText.notRecordable);
+      write(Object.freeze([...entries, Object.freeze({ ...entry })]));
     },
-    removeAgentSchedules(ids) {
-      const next = Object.freeze(schedules.filter((entry) => !ids.has(entry.id)));
-      if (next.length === schedules.length) return;
-      ensurePrivateDir(dir, uid);
-      writePrivate(schedulesPath, `${JSON.stringify(next, null, 2)}\n`);
-      schedules = next;
+    remove(ids: ReadonlySet<string>): void {
+      const next = Object.freeze(entries.filter((entry) => !ids.has(entry.id)));
+      if (next.length !== entries.length) write(next);
     },
   };
 }
@@ -205,8 +255,24 @@ function validEntry(value: unknown): value is AgentScheduleEntry {
   );
 }
 
-/** The recorded agent schedules; none before the first was recorded. A malformed list is refused, not overwritten. */
-function parseAgentSchedules(path: string, content: string | null): readonly AgentScheduleEntry[] {
+const CLEAN_UP_KEYS = ["cron", "dueAt", "expiresAt", "from", "id", "mode", "name", "projectId", "promptMac", "provider", "root", "timeZone"];
+const CLEAN_UP_ID = /^[0-9a-f]{16}$/;
+
+function validCleanUp(value: unknown): value is PendingCleanUp {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const entry = value as Record<string, unknown>;
+  if (Object.keys(entry).sort().join() !== CLEAN_UP_KEYS.join()) return false;
+  const text = (key: string) => typeof entry[key] === "string" && entry[key] !== "" && (entry[key] as string).length <= 4096;
+  return (
+    CLEAN_UP_KEYS.every((key) => text(key) || (key === "timeZone" && entry[key] === null)) &&
+    CLEAN_UP_ID.test(entry.id as string) &&
+    HEX_32.test(entry.promptMac as string) &&
+    ["from", "dueAt", "expiresAt"].every((key) => !Number.isNaN(Date.parse(entry[key] as string)))
+  );
+}
+
+/** The entries of a list file; none before the first was written. A malformed list is refused, not overwritten. */
+function parseList<T>(path: string, content: string | null, valid: (value: unknown) => value is T): readonly T[] {
   if (content === null) return Object.freeze([]);
   let value: unknown;
   try {
@@ -214,8 +280,8 @@ function parseAgentSchedules(path: string, content: string | null): readonly Age
   } catch {
     throw new StoreRefused(storeText.malformed(path));
   }
-  if (!Array.isArray(value) || value.length > AGENT_SCHEDULES_LIMIT || !value.every(validEntry)) {
+  if (!Array.isArray(value) || value.length > LIST_LIMIT || !value.every(valid)) {
     throw new StoreRefused(storeText.malformed(path));
   }
-  return Object.freeze(value.map((entry: AgentScheduleEntry) => Object.freeze({ ...entry })));
+  return Object.freeze(value.map((entry: T) => Object.freeze({ ...entry })));
 }

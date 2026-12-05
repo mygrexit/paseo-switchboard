@@ -229,11 +229,19 @@ call fails in a way Paseo may still have made the schedule (no answer in time, n
 exit), Switchboard looks for it with `paseo schedule ls --json` and `paseo schedule inspect <id> --json`
 and deletes it: only a schedule it has not recorded, with the name, cadence and target it sent, and,
 per `inspect`, the same prompt, project root, mode and a creation time no earlier than the request.
+Paseo may still make the schedule after that first look, so the failed create leaves a pending
+clean-up in the private folder (what recognises the schedule, the prompt only as a keyed hash). It is
+looked for again at the project's next schedule request, before that request's own work, and when the
+plugin stops. It is cleared once its schedule was deleted, or once a list read that began more than one
+CLI time limit after the failed create did not show it; it is dropped once the schedule would have
+expired.
 You get one push, titled with the project name, "New schedule by an agent", which opens this settings
 page.
 
 At the cap, Switchboard reads `paseo schedule ls --json` first: agent schedules Paseo no longer lists
 or lists as completed no longer count. If the list cannot be read, the recorded count stands (`429`).
+Each pending clean-up of the project counts as one schedule until it is cleared or dropped, so a retry
+after a failed create cannot go over the cap.
 
 `GET /schedules` answers `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt",
 "expiresAt" }] }` with the agent schedules of the sender's own project: name, cron, time zone and next
@@ -250,8 +258,8 @@ the creating agent, and switches push off per schedule (it then appears under **
 with push off). Its **Delete** button deletes a schedule with the same CLI call; the page's CLI calls
 have a 20-second time limit, below Paseo's 30 seconds for a plugin request.
 
-The badge secret, an installation ID, the hash of the service token and the list of agent schedules are
-kept in `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no
+The badge secret, an installation ID, the hash of the service token, the list of agent schedules and
+the pending clean-ups are kept in `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no
 prompt is kept.
 
 ## Development

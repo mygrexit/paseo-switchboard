@@ -23,7 +23,12 @@ export type CliAnswer =
   /** Prints `bytes` bytes of output and exits 0. */
   | { kind: "flood"; bytes: number }
   /** `create` only: adds the schedule as Paseo would, then fails as `then` says (exit 0 for "not-json" and "no-id"). */
-  | { kind: "created-then"; then: "hang" | "not-json" | "no-id" | "exit" };
+  | { kind: "created-then"; then: "hang" | "not-json" | "no-id" | "exit" }
+  /**
+   * `create` only: never answers, and Paseo makes the schedule only later: it appears in the list
+   * right after the next `ls` has printed, as when the daemon finishes a create the CLI gave up on.
+   */
+  | { kind: "late" };
 
 /**
  * One schedule as the fake keeps it: the fields of Paseo's `ScheduleRow` that `ls` prints (plus the
@@ -59,6 +64,7 @@ const plan = JSON.parse(fs.readFileSync(path.join(dir, "plan.json"), "utf8"));
 const store = path.join(dir, "schedules.json");
 const schedules = JSON.parse(fs.readFileSync(store, "utf8"));
 const sub = argv[0] === "schedule" ? argv[1] : "other";
+const lateFile = path.join(dir, "late.json");
 const LS_FIELDS = ["id", "name", "cadence", "target", "status", "nextRunAt", "lastRunAt", "prompt"];
 const pick = (s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]]));
 function stored(s) {
@@ -114,15 +120,22 @@ if (answer.kind === "hang") {
     lastRunAt: null,
   };
   const kept = { ...row, prompt: argv[argv.length - 1], cwd: value("--cwd"), mode: value("--mode") || null, createdAt: plan.now };
-  fs.writeFileSync(store, JSON.stringify([...schedules, kept]));
-  if (then === "hang") setInterval(() => {}, 1 << 30);
+  if (answer.kind === "late") fs.writeFileSync(lateFile, JSON.stringify(kept));
+  else fs.writeFileSync(store, JSON.stringify([...schedules, kept]));
+  if (then === "hang" || answer.kind === "late") setInterval(() => {}, 1 << 30);
   else if (then === "not-json") process.stdout.write("Created schedule " + id + "\n");
   else if (then === "no-id") process.stdout.write(JSON.stringify({ ...row, id: undefined }) + "\n");
   else if (then === "exit") process.stderr.write(JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "x" } }), () => process.exit(1));
   else process.stdout.write(JSON.stringify(row, null, 2) + "\n");
 } else if (sub === "ls") {
   const out = JSON.stringify(schedules.map(pick), null, 2) + "\n";
-  setTimeout(() => process.stdout.write(out), answer.delayMs || 0);
+  setTimeout(() => process.stdout.write(out, () => {
+    // A create the CLI gave up on lands now, after this list was printed.
+    if (!fs.existsSync(lateFile)) return;
+    const late = JSON.parse(fs.readFileSync(lateFile, "utf8"));
+    fs.rmSync(lateFile);
+    fs.writeFileSync(store, JSON.stringify([...JSON.parse(fs.readFileSync(store, "utf8")), late]));
+  }), answer.delayMs || 0);
 } else if (sub === "inspect") {
   const found = schedules.find((s) => s.id === argv[2]);
   if (!found) {
