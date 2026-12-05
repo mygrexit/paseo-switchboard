@@ -87,7 +87,7 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   const rule = pairRule(deps.settings, sender.projectId, target.projectId);
   if (rule === null) return refused("pair-not-allowed", target.projectId);
   if (!target.projectRootPath) return refused("no-root-path", target.projectId);
-  const pair = { fromProject: sender.projectId, toProject: target.projectId, rule };
+  const pair = { sender, fromProject: sender.projectId, toProject: target.projectId, rule };
   const beforeCreate = await deps.gate({ effect: "create-agent", ...pair });
   if (beforeCreate !== null) return refused(beforeCreate.reason, target.projectId, beforeCreate.detail);
 

@@ -8,7 +8,7 @@ import { deleteSchedule, readCurrent, scheduleRow, type CliDeps } from "./agent-
 import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
-import { createEffectGate } from "./gate";
+import { createEffectGate, type AgentNow } from "./gate";
 import { lookAgain } from "./left-behind";
 import { newMessage } from "./message";
 import { createRateWindow, type Counted } from "./rate";
@@ -141,8 +141,22 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
   const rate = createRateWindow();
   const queue = createSerialQueue();
   let stopped = false;
-  // The one way to an effect: a send's recipient looked up and the settings read again, right
-  // before it, each under the Paseo time limit.
+  /**
+   * The one lookup of an agent, under the time limit for one Paseo call: of the sender when a request
+   * is identified, and of the sender and a send's recipient again at the effect gate.
+   */
+  async function agentNow(paseo: PaseoApi, agentId: string): Promise<AgentNow> {
+    const found = await within(paseo.agents.ref(agentId).refresh(), deps.limits.paseoCallMs);
+    // Paseo also resolves ID prefixes; only the exact agent counts.
+    if (!found || found.agent.id !== agentId) return { state: "unknown" };
+    if (found.agent.archivedAt != null) return { state: "archived" };
+    const projectId = found.project?.projectKey;
+    if (!found.project || typeof projectId !== "string" || projectId === "") return { state: "open", project: null };
+    return { state: "open", project: { id: projectId, name: found.project.projectName } };
+  }
+
+  // The one way to an effect: the sender and a send's recipient looked up and the settings read
+  // again, right before it, each under the Paseo time limit.
   const gate = createEffectGate(
     async () => {
       const state = await within(deps.settings.read(), deps.limits.paseoCallMs);
@@ -150,12 +164,9 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     },
     async (agentId) => {
       const paseo = deps.paseo();
-      // Without the Paseo API the plugin cannot tell: a failed lookup, never a recipient that is gone.
+      // Without the Paseo API the plugin cannot tell: a failed lookup, never an agent that is gone.
       if (paseo === null) throw requestError.noPaseoApi();
-      const found = await within(paseo.agents.ref(agentId).refresh(), deps.limits.paseoCallMs);
-      // Paseo also resolves ID prefixes; only the exact agent counts.
-      if (!found || found.agent.id !== agentId) return "unknown";
-      return found.agent.archivedAt != null ? "archived" : "open";
+      return agentNow(paseo, agentId);
     },
     () => stopped,
   );
@@ -167,13 +178,12 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     const agentId = header(req, "x-switchboard-agent");
     const badge = header(req, "x-switchboard-badge");
     if (agentId === null || badge === null || !badgeMatches(deps.store, agentId, badge)) return { refused: "badge" };
-    const found = await within(paseo.agents.ref(agentId).refresh(), deps.limits.paseoCallMs);
-    // Paseo also resolves ID prefixes; only the exact agent the badge was made for counts.
-    if (!found || found.agent.id !== agentId) return { refused: "unknown-agent" };
-    if (found.agent.archivedAt != null) return { refused: "archived-agent" };
-    const projectId = found.project?.projectKey;
-    if (!found.project || typeof projectId !== "string" || projectId === "") return { refused: "no-project" };
-    return { sender: { agentId, projectId, projectName: found.project.projectName } };
+    // Only the exact agent the badge was made for counts.
+    const now = await agentNow(paseo, agentId);
+    if (now.state === "unknown") return { refused: "unknown-agent" };
+    if (now.state === "archived") return { refused: "archived-agent" };
+    if (now.project === null) return { refused: "no-project" };
+    return { sender: { agentId, projectId: now.project.id, projectName: now.project.name } };
   }
 
   /** Decides one request: the response and its log line. */

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import type { PluginDeps } from "../server/plugin";
 import type { FakeProject, Host } from "./harness";
 import { TOKEN, addAgent, badgeOf, freePort, listening, send, start, waitFor } from "./stage2";
-import { creates, ready as readyStage3, refusedWithoutCli } from "./stage3";
+import { creates, pending, ready as readyStage3, refusedWithoutCli } from "./stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -291,4 +291,110 @@ test("a request under way when the plugin stops reaches no effect", async (t) =>
     await new Promise((r) => setTimeout(r, 200));
     assert.deepEqual(host.ops("agent.create"), [], "no agent created after the stop");
   });
+});
+
+// Issue #86: the sender is looked up again before every effect (GLOSSARY "Sender": it must exist, not
+// be archived and have a placement, here still the project it was identified in).
+
+/** Runs `change` after the project list answered: the last Paseo call before the first effect's gate. */
+function afterProjectList(host: Host, change: () => void) {
+  const list = host.paseo.projects.list;
+  host.paseo.projects.list = async () => {
+    const listed = await list();
+    change();
+    return listed;
+  };
+}
+
+test("a sender that is no longer the identified one before the agent create: no agent is created, the answer is the common 404", async (t) => {
+  const cases: Array<{ what: string; reason: string; change(host: Host): void }> = [
+    {
+      what: "moved to another project",
+      reason: "sender-moved",
+      change: (host) => Object.assign(host.workspaces.get("ws-agent-1")!, { projectId: BETA.projectId, projectName: BETA.name }),
+    },
+    { what: "without a placement", reason: "sender-moved", change: (host) => void host.workspaces.delete("ws-agent-1") },
+    { what: "unknown to Paseo", reason: "sender-unknown", change: (host) => void host.agents.delete("agent-1") },
+    { what: "archived", reason: "sender-archived", change: (host) => void (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z") },
+  ];
+  for (const { what, reason, change } of cases) {
+    await t.test(what, async (t) => {
+      const { host, post, refusal } = await ready(t);
+      afterProjectList(host, () => change(host));
+      const answer = await post({ to: "Beta", text: `hello from a sender ${what}` });
+      assert.equal(answer?.status, 404);
+      assert.equal(answer?.body, await refusal());
+      assert.deepEqual(host.ops("agent.create"), [], "no agent created");
+      assert.deepEqual(sentTexts(host), [], "no text sent");
+      assert.ok(host.logs.some((line) => line.includes(`(${reason}); refused before the agent create`)), "the log line names the reason and the effect");
+    });
+  }
+});
+
+test("a sender lookup that fails or runs over its time limit before the agent create: no agent is created", async (t) => {
+  await t.test("the lookup fails", async (t) => {
+    const { host, post, refusal } = await ready(t);
+    afterProjectList(host, () => (host.fail.refresh = true));
+    const answer = await post({ to: "Beta", text: "hello into a failed lookup" });
+    host.fail.refresh = false;
+    assert.equal(answer?.status, 404);
+    assert.equal(answer?.body, await refusal());
+    assert.deepEqual(host.ops("agent.create"), [], "no agent created");
+  });
+  await t.test("the lookup runs over its time limit", async (t) => {
+    const { host, post, refusal } = await ready(t, {}, { limits: { paseoCallMs: 300 } });
+    afterProjectList(host, () => (host.hang.refresh = true));
+    const answer = await post({ to: "Beta", text: "hello into a hung lookup" });
+    host.hang.refresh = false;
+    assert.equal(answer?.status, 404);
+    assert.equal(answer?.body, await refusal());
+    assert.deepEqual(host.ops("agent.create"), [], "no agent created");
+  });
+});
+
+test("a sender archived while its message's agent is created: no text is sent and the agent is discarded", async (t) => {
+  const { host, post, refusal, duringCreate } = await ready(t);
+  duringCreate(() => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
+  const answer = await post({ to: "Beta", text: "hello from a sender archived meanwhile" });
+  assert.equal(answer?.status, 404);
+  assert.equal(answer?.body, await refusal());
+  assert.deepEqual(sentTexts(host), [], "no text sent");
+  assert.deepEqual(archivedIds(host), ["created-1"]);
+  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the message send")), "the log line names the reason and the effect");
+});
+
+test("a replying agent archived while its reply is counted: the reply is not sent and the answer is the common 404", async (t) => {
+  const { host, post, refusal } = await ready(t);
+  const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
+  const holder = JSON.parse(opened!.body).thread as string;
+  const before = sentTexts(host).length;
+  // The count is the last Paseo call before the reply's send; the holder is the reply's sender.
+  archiveAfterRecordWrite(host, (id) => id);
+  const answer = await post({ text: "reply from an archived holder" }, "/reply", holder);
+  assert.equal(answer?.status, 404);
+  assert.equal(answer?.body, await refusal());
+  assert.equal(sentTexts(host).length, before, "no reply sent");
+  assert.equal((host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies, 1, "the reply stays counted");
+  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the reply send")), "the log line names the reason and the effect");
+});
+
+test("a replying agent and its original chat both archived while the reply is counted: refused, not answered as a dropped reply", async (t) => {
+  const { host, post, refusal } = await ready(t);
+  const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
+  const holder = JSON.parse(opened!.body).thread as string;
+  const before = sentTexts(host).length;
+  archiveAfterRecordWrite(host, (id) => id);
+  archiveAfterRecordWrite(host, () => "agent-1");
+  const answer = await post({ text: "reply between two archived agents" }, "/reply", holder);
+  assert.equal(answer?.status, 404);
+  assert.equal(answer?.body, await refusal());
+  assert.equal(sentTexts(host).length, before, "no reply sent");
+});
+
+test("a sender archived before paseo schedule create: no pending clean-up is written and the CLI is not called", async (t) => {
+  const { host, port, cli, create } = await readyStage3(t);
+  afterProjectList(host, () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
+  await refusedWithoutCli(cli, await create(), 404, "the sender was archived during the turn", port);
+  assert.deepEqual(pending(host), [], "no pending clean-up");
+  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before paseo schedule create")), "the log line names the reason and the effect");
 });

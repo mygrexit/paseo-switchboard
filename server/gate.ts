@@ -1,20 +1,27 @@
 // The effect gate. Every effect (GLOSSARY "Effect": creating an agent, sending a text into an agent,
 // creating a schedule) passes through here immediately before its Paseo call: what must still hold
-// when the effect happens is decided again. A send's recipient is looked up again (it must still be
-// open), then the settings are read again and the route's rule is decided again on that read. A
-// request may have waited in its project's queue or on a slow Paseo call since it was first decided;
-// what the owner saved or archived meanwhile counts. A refusal here is a refusal by rule. Paseo
-// offers no compare-and-set, so a change made between the answer to the settings read and the Paseo
-// call itself still slips through: a few milliseconds. Once the plugin stops, the gate refuses.
+// when the effect happens is decided again. The sender is looked up again (GLOSSARY "Sender": it must
+// still exist, not be archived and be placed in the project it was identified in), then a send's
+// recipient (it must still be open), then the settings are read again and the route's rule is decided
+// again on that read. A request may have waited in its project's queue or on a slow Paseo call since
+// it was first decided; what the owner saved, archived or moved meanwhile counts. A refusal here is a
+// refusal by rule. Paseo offers no compare-and-set, so a change made between the answer to a lookup
+// or to the settings read and the Paseo call itself still slips through: a few milliseconds. Once the
+// plugin stops, the gate refuses.
 import { isDeepStrictEqual } from "node:util";
 import { agentScheduleRules, pairRule, type AgentScheduleRules, type PairRule, type Settings } from "../shared/settings";
+import type { Sender } from "./requests";
 import { detailText, type DecisionReason } from "./texts";
 
 /** The three effects: GLOSSARY "Effect". */
 export type Effect = EffectCheck["effect"];
 
-/** What an effect asks the gate: the rule the request was decided on, to be decided again. */
-export type EffectCheck =
+/**
+ * What an effect asks the gate: the sender as the request was identified, to be looked up again, and
+ * the rule the request was decided on, to be decided again. No effect can be asked for without its
+ * sender.
+ */
+export type EffectCheck = { sender: Sender } & (
   /** Creating the agent for a message: the pair rule must be unchanged. */
   | { effect: "create-agent"; fromProject: string; toProject: string; rule: PairRule }
   /** Sending the framed text into the message's agent: it must still be open, the pair rule unchanged. */
@@ -22,7 +29,8 @@ export type EffectCheck =
   /** Sending a reply into the chat that sent the message: it must still be open, the pair still allowed. */
   | { effect: "send-reply"; fromProject: string; toProject: string; recipient: string }
   /** Running `paseo schedule create`: the project's stage-3 rules must be unchanged. */
-  | { effect: "create-schedule"; project: string; rules: AgentScheduleRules };
+  | { effect: "create-schedule"; project: string; rules: AgentScheduleRules }
+);
 
 /** Why the gate refused: a reason word and the effect it was refused at, for the log line. */
 export interface EffectRefusal {
@@ -38,26 +46,42 @@ export type EffectGate = (check: EffectCheck) => Promise<EffectRefusal | null>;
 /** The settings as saved, or null when they cannot be read in time or are not valid. */
 export type CurrentSettings = () => Promise<Settings | null>;
 
-/** Whether Paseo has the agent open, archived or not at all; rejects when it cannot tell in time. */
-export type RecipientState = (agentId: string) => Promise<"open" | "archived" | "unknown">;
+/**
+ * How Paseo has an agent now: not at all, archived, or open with the project of its placement (null
+ * without one).
+ */
+export type AgentNow = { state: "unknown" } | { state: "archived" } | { state: "open"; project: { id: string; name: string } | null };
+
+/** Looks an agent up in Paseo; rejects when it cannot tell in time. */
+export type AgentLookup = (agentId: string) => Promise<AgentNow>;
 
 /**
  * `stopped` tells whether the plugin has begun to stop: from then on nothing it still has under way
  * reaches an effect, also when its settings read answers after the stop.
  */
-export function createEffectGate(current: CurrentSettings, recipientState: RecipientState, stopped: () => boolean): EffectGate {
+export function createEffectGate(current: CurrentSettings, lookUp: AgentLookup, stopped: () => boolean): EffectGate {
   return async (check) => {
     const refuse = (reason: DecisionReason): EffectRefusal => ({ reason, detail: detailText.refusedAt(check.effect) });
     if (stopped()) return refuse("plugin-stopped");
-    // The recipient first, so that the settings read stays the last call before the effect.
+    // The sender and a send's recipient first, so that the settings read stays the last call before
+    // the effect.
+    let sender: AgentNow;
+    try {
+      sender = await lookUp(check.sender.agentId);
+    } catch {
+      return refuse("lookup-failed");
+    }
+    if (sender.state === "unknown") return refuse("sender-unknown");
+    if (sender.state === "archived") return refuse("sender-archived");
+    if (sender.project?.id !== check.sender.projectId) return refuse("sender-moved");
     if (check.effect === "send-message" || check.effect === "send-reply") {
-      let state;
+      let recipient: AgentNow;
       try {
-        state = await recipientState(check.recipient);
+        recipient = await lookUp(check.recipient);
       } catch {
         return refuse("lookup-failed");
       }
-      if (state !== "open") return { ...refuse("recipient-gone"), recipient: state };
+      if (recipient.state !== "open") return { ...refuse("recipient-gone"), recipient: recipient.state };
     }
     let settings: Settings | null;
     try {

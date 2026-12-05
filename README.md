@@ -215,8 +215,10 @@ missing, edited or copied record, an old or used-up thread and every failed chec
 Misuse is refused: a body over 16 KB or a text over 4096 bytes gets `413`, a body that is not a JSON
 object with a string `text` gets `400`. Each project's agents may make 6 requests (messages, replies
 and the schedule requests of stage 3) within any hour (**Requests per hour** on the same page), refused
-ones included; further ones get `429`. Requests from one project are handled one at a time. The count
-is kept in memory only, so a restart of the plugin starts it anew.
+ones included; further ones get `429`. The count is kept in memory only, so a restart of the plugin
+starts it anew. Requests from one project are handled one at a time. A request whose sending agent was
+archived, removed or moved to another project while it waited gets the same `404`: it starts no agent,
+sends no text and creates no schedule.
 
 In rare cases an agent titled "Message from <project>" stays open in the target project without a
 thread record: when the plugin stops while it handles a message, or when Paseo refuses to archive an

@@ -152,7 +152,7 @@ export async function newSchedule(
   const root = project?.projectRootPath;
   if (typeof root !== "string" || !root.startsWith("/")) return refused("no-root-path");
 
-  const gated = await deps.gate({ effect: "create-schedule", project: sender.projectId, rules });
+  const gated = await deps.gate({ effect: "create-schedule", sender, project: sender.projectId, rules });
   if (gated !== null) return refused(gated.reason, gated.detail);
 
   // The pending clean-up first, with nothing awaited between the gate and the create: whatever
