@@ -4,11 +4,13 @@
 // 1. Tests reach the plugin through server/plugin only: in a file under test/, a relative import resolves to a
 //    file under test/, to server/plugin or to client/draft (the settings page's pure draft module); a bare import is a node: built-in or a package (for @scope/name/sub,
 //    @scope/name) listed in package.json dependencies or devDependencies. Anything else is refused.
-// 2. Every log line and error text is built in server/texts.ts: elsewhere in server/ and shared/, no call of
-//    log(), of …Error/…Refused (with or without new) or of super() starts with a string or template literal, on
-//    the same line or after a line break, and no code reads an error's .message or .stack or writes to the
-//    console. super() is refused in every class, so an error class with another name is covered too. A text that
-//    reaches the call through a variable is not seen.
+// 2. Every log line and error text is built in server/texts.ts, and none carries an error's own text: elsewhere in
+//    server/ and shared/, no call of log(), of …Error/…Refused (with or without new) or of super() starts with a
+//    string or template literal, on the same line or after a line break, and no code writes to the console.
+//    super() is refused in every class, so an error class with another name is covered too. Everywhere in
+//    server/ and shared/, server/texts.ts included, no code reads an error's .message or .stack, and no throw is
+//    followed by a string or template literal. A text that reaches the call or the throw through a variable is
+//    not seen.
 // 3. Every write is made in server/writes.ts: elsewhere in server/ and shared/, no call of .archive(, .send(,
 //    .setMetadata( or agents.create(, and no CLI argument list that names "schedule" then "create" or "delete".
 //    Arguments that reach the CLI through a variable are not seen.
@@ -50,12 +52,17 @@ function allowedImport(file, spec) {
   return spec.startsWith("node:") || PACKAGES.has(packageOf(spec));
 }
 
-/** Matched against the whole file, so a literal on the line after the opening parenthesis counts too. */
+/** Rule 2, server/texts.ts exempt. Matched against the whole file, so a literal on the line after the opening parenthesis counts too. */
 const TEXT_RULES = [
   [/\blog\s*\(\s*["'`]/g, "log() with a literal; build the line in server/texts.ts"],
   [/\b(?:\w*(?:Error|Refused)|super)\s*\(\s*["'`]/g, "error text as a literal; build it in server/texts.ts"],
-  [/\.(?:message|stack)\b/g, "reads an error's message or stack; only server/texts.ts shortens errors"],
   [/\bconsole\./g, "writes to the console; use log() from server/texts.ts"],
+];
+
+/** Rule 2, server/texts.ts included. */
+const ERROR_RULES = [
+  [/\.(?:message|stack)\b/g, "reads an error's message or stack; a text names the failure, not the error's own text"],
+  [/\bthrow\s*["'`]/g, "throws a literal; throw an error built in server/texts.ts"],
 ];
 
 /** Rule 3: the calls that change Paseo or reach the owner. */
@@ -79,7 +86,7 @@ for (const file of filesIn("test")) {
 
 for (const file of [...filesIn("server"), ...filesIn("shared")]) {
   const text = codeLines(file).join("\n");
-  const rules = [...(file === TEXTS ? [] : TEXT_RULES), ...(file === WRITES ? [] : WRITE_RULES)];
+  const rules = [...(file === TEXTS ? [] : TEXT_RULES), ...ERROR_RULES, ...(file === WRITES ? [] : WRITE_RULES)];
   for (const [pattern, why] of rules) {
     for (const line of linesOf(text, pattern)) failures.push(`${file}:${line}: ${why}`);
   }
