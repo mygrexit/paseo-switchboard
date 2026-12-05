@@ -62,7 +62,7 @@ test("an identified request is logged with time, sender agent and project, and r
 
 test("a `from` field in the body is ignored: the sender is the agent whose ID and badge passed", async (t) => {
   const { host, post } = await ready(t);
-  await post({}, JSON.stringify({ from: "agent-2", fromProject: BETA.id, to: "Beta", text: "hello" }));
+  await post({}, JSON.stringify({ from: "agent-2", fromProject: BETA.id, to: "Nowhere", text: "hello" }));
   const line = identifiedLines(host)[0] ?? "";
   assert.ok(line.includes("agent-1") && line.includes(ALPHA.id));
   assert.ok(!line.includes("agent-2") && !line.includes(BETA.id));

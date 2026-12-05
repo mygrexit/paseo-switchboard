@@ -38,6 +38,8 @@ export interface FakeAgent {
   /** Paseo's internal helper agents (branch-name and git-metadata generators). */
   internal?: boolean;
   timeline: TimelineEntry[] | "unreadable";
+  /** For agents the plugin created: the `env` the `agent.open.before` hooks produced. */
+  env?: Record<string, string>;
 }
 
 export interface FakeWorkspace {
@@ -48,6 +50,24 @@ export interface FakeWorkspace {
   archivedAt: string | null;
 }
 
+/** A project in Paseo's project list: `projectId`, display name and root path. */
+export interface FakeProject {
+  projectId: string;
+  name: string;
+  rootPath: string;
+}
+
+/** A provider in Paseo's provider snapshot. */
+export interface FakeProvider {
+  provider: string;
+  label?: string;
+  enabled?: boolean;
+  status?: string;
+  models?: Array<{ id: string; label: string; isDefault?: boolean }>;
+  modes?: Array<{ id: string; label: string }>;
+  defaultModeId?: string | null;
+}
+
 /** Things the fake host can be told to fail at. */
 export interface Failures {
   refresh: boolean;
@@ -55,6 +75,9 @@ export interface Failures {
   archiveAgent: boolean;
   archiveWorkspace: boolean;
   listAgents: boolean;
+  createAgent: boolean;
+  listProjects: boolean;
+  providers: boolean;
 }
 
 export const prompt = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "user_message", text }, turnId });
@@ -87,11 +110,29 @@ export function createHost() {
   let settingsRevision = 1;
   const settingsListeners = new Set<(state: unknown) => unknown>();
   /** While set, `settings.read()` or `refresh()` never settle. */
-  const hang = { settingsRead: false, refresh: false };
+  const hang = { settingsRead: false, refresh: false, create: false };
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
-  const fail: Failures = { refresh: false, setMetadata: false, archiveAgent: false, archiveWorkspace: false, listAgents: false };
+  const fail: Failures = {
+    refresh: false,
+    setMetadata: false,
+    archiveAgent: false,
+    archiveWorkspace: false,
+    listAgents: false,
+    createAgent: false,
+    listProjects: false,
+    providers: false,
+  };
+  /** Projects in Paseo's list, besides those derived from workspaces. Order is creation order. */
+  const projects = new Map<string, FakeProject>();
+  const providers: FakeProvider[] = [];
+  /**
+   * Where a created agent lands. By default as Paseo: a new workspace in the oldest listed project
+   * whose root path is the `cwd`, else no project. A test can place it elsewhere.
+   */
+  const placement_: { created: ((options: any) => FakeProject | null) | null } = { created: null };
+  let createdCount = 0;
 
   /** Everything the plugin did to Paseo, in order. */
   const calls: Array<{ op: string; id?: string; arg?: unknown }> = [];
@@ -233,6 +274,61 @@ export function createHost() {
           },
         };
       },
+      async create(options: any) {
+        calls.push({ op: "agent.create", arg: structuredClone(options) });
+        // As Paseo's client: `config.provider` must be "provider/model", the title 1–200 characters.
+        const selection = String(options?.config?.provider ?? "");
+        const slash = selection.indexOf("/");
+        if (slash <= 0 || slash === selection.length - 1) throw new Error('Expected config.provider in "provider/model" format');
+        if (options.title !== undefined && (options.title.trim().length < 1 || options.title.trim().length > 200)) {
+          throw new Error("Agent title must be 1-200 characters");
+        }
+        if (fail.createAgent) throw new Error("agent create failed");
+        if (hang.create) return new Promise<never>(() => {});
+        createdCount++;
+        const id = `created-${createdCount}`;
+        const project = placement_.created
+          ? placement_.created(structuredClone(options))
+          : (listedProjects().find((p) => p.rootPath === options.cwd) ?? null);
+        let workspaceId: string | undefined;
+        if (project) {
+          workspaceId = `ws-${id}`;
+          workspaces.set(workspaceId, { id: workspaceId, projectId: project.projectId, projectName: project.name, cwd: options.cwd, archivedAt: null });
+        }
+        const agent: FakeAgent = {
+          id,
+          workspaceId,
+          cwd: options.cwd,
+          provider: selection.slice(0, slash),
+          title: options.title ?? null,
+          labels: { ...(options.labels ?? {}) },
+          metadata: structuredClone(options.metadata ?? {}),
+          archivedAt: null,
+          pendingPermissions: [],
+          background: options.background === true,
+          timeline: options.prompt !== undefined ? [prompt(options.prompt)] : [],
+        };
+        agents.set(id, agent);
+        // As Paseo: creating an agent opens its session, which runs `agent.open.before` while the
+        // create call is still waiting.
+        const opened = await openSession({
+          agentId: id,
+          workspaceId: workspaceId ?? "",
+          provider: agent.provider,
+          cwd: agent.cwd,
+          reason: "create",
+          purpose: "interactive",
+          title: agent.title,
+          background: agent.background,
+          labels: { ...agent.labels },
+          metadata: structuredClone(agent.metadata),
+          tools: [],
+          env: {},
+          mcpServers: [],
+        });
+        agent.env = opened.env;
+        return paseo.agents.ref(id);
+      },
       async list(options: any = {}) {
         calls.push({ op: "agents.list", arg: structuredClone(options) });
         if (fail.listAgents) throw new Error("agent list failed");
@@ -266,12 +362,49 @@ export function createHost() {
     },
     projects: {
       async list() {
-        const seen = new Map<string, FakeWorkspace>();
-        for (const ws of workspaces.values()) if (!seen.has(ws.projectId)) seen.set(ws.projectId, ws);
-        return { requestId: "r", projects: [...seen.values()].map((ws) => ({ projectId: ws.projectId, projectDisplayName: ws.projectName })) };
+        calls.push({ op: "projects.list" });
+        if (fail.listProjects) throw new Error("project list failed");
+        return {
+          requestId: "r",
+          projects: listedProjects().map((p) => ({
+            projectId: p.projectId,
+            projectDisplayName: p.name,
+            projectCustomName: null,
+            projectRootPath: p.rootPath,
+            projectKind: "git",
+          })),
+        };
+      },
+    },
+    providers: {
+      async snapshot() {
+        calls.push({ op: "providers.snapshot" });
+        if (fail.providers) throw new Error("provider snapshot failed");
+        return {
+          requestId: "r",
+          entries: providers.map((p) => ({ status: "ready", enabled: true, ...structuredClone(p) })),
+        };
       },
     },
   };
+
+  /** The project list: explicit projects, then those only known from a workspace. */
+  function listedProjects(): FakeProject[] {
+    const seen = new Map<string, FakeProject>(projects);
+    for (const ws of workspaces.values()) {
+      if (!seen.has(ws.projectId)) seen.set(ws.projectId, { projectId: ws.projectId, name: ws.projectName, rootPath: ws.cwd });
+    }
+    return [...seen.values()];
+  }
+
+  async function openSession(request: Record<string, any>): Promise<Record<string, any>> {
+    let current = structuredClone(request);
+    for (const handler of hooks.get("agent.open.before") ?? []) {
+      const result = await handler({ request: structuredClone(current) }, { paseo, signal: new AbortController().signal });
+      if (result !== undefined) current = result;
+    }
+    return current;
+  }
 
   function settingsState() {
     const parsed = settingsDefinition.schema.safeParse(storedSettings);
@@ -337,6 +470,9 @@ export function createHost() {
     paseo,
     agents,
     workspaces,
+    projects,
+    providers,
+    placement: placement_,
     fail,
     hang,
     calls,
@@ -367,14 +503,7 @@ export function createHost() {
      * Opens an agent session as Paseo does: every `agent.open.before` handler gets the previous
      * handler's request and returns a changed one or nothing. Resolves to the final request.
      */
-    async open(request: Record<string, any>): Promise<Record<string, any>> {
-      let current = structuredClone(request);
-      for (const handler of hooks.get("agent.open.before") ?? []) {
-        const result = await handler({ request: structuredClone(current) }, { paseo, signal: new AbortController().signal });
-        if (result !== undefined) current = result;
-      }
-      return current;
-    },
+    open: openSession,
     /** The `agent.open.before` handlers' raw results, without waiting; for timing checks. */
     openRaw(request: Record<string, any>): Promise<unknown>[] {
       return (hooks.get("agent.open.before") ?? []).map((handler) =>

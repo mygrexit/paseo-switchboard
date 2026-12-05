@@ -1,0 +1,121 @@
+// A new message (spec #1 "Stage 2: new message"): look the target up by its exact Paseo project
+// name, apply the owner's pair rule, start a fresh agent in the target project's root with the rule's
+// provider, model and mode, the framed prompt and the sealed thread record, then check where Paseo
+// placed it. Nothing in the request affects the agent's configuration.
+import { randomBytes } from "node:crypto";
+import type { PluginHookContext } from "@getpaseo/plugin/server";
+import { pairRule, type Settings } from "../shared/settings";
+import type { Sender } from "./requests";
+import { THREAD_KEY, sealThread } from "./thread";
+import { RESPONSES, detailText, log, messageText, requestText, type DecisionReason, type Response } from "./texts";
+
+type PaseoApi = PluginHookContext["paseo"];
+
+/** The label on every agent a message started; its value is the sending project's ID. */
+export const FROM_PROJECT_LABEL = "switchboard.from-project";
+
+export interface MessageDeps {
+  paseo: PaseoApi;
+  secret: Buffer;
+  settings: Settings;
+  now: Date;
+  /** Runs a Paseo call under the time limit for lookups. */
+  within<T>(promise: Promise<T>): Promise<T>;
+  /** Runs the agent creation under its own, longer time limit. */
+  withinCreate<T>(promise: Promise<T>): Promise<T>;
+}
+
+export interface MessageOutcome {
+  response: Response;
+  targetProject: string | null;
+  reason: DecisionReason | null;
+  /** More for the log line: a shortened Paseo error, what became of a discarded agent. */
+  detail: string | null;
+}
+
+const refused = (reason: DecisionReason, targetProject: string | null = null, detail: string | null = null): MessageOutcome => ({
+  response: RESPONSES.notFound,
+  targetProject,
+  reason,
+  detail,
+});
+
+/** A nonce the text does not contain, so the text cannot close the block it sits in. */
+function nonceFor(text: string): string {
+  for (;;) {
+    const nonce = randomBytes(16).toString("hex");
+    if (!text.includes(nonce)) return nonce;
+  }
+}
+
+/** Archives an agent this message created but must not keep; the outcome for the log. Never throws. */
+async function discard(deps: MessageDeps, agentId: string): Promise<string> {
+  try {
+    await deps.within(deps.paseo.agents.ref(agentId).archive());
+    return detailText.archived(agentId);
+  } catch (error) {
+    return detailText.notArchived(agentId, error);
+  }
+}
+
+export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown, text: string): Promise<MessageOutcome> {
+  if (typeof to !== "string") return refused("unknown-target");
+  const { projects } = await deps.within(deps.paseo.projects.list());
+  const matches = projects.filter((project) => project.projectDisplayName === to);
+  if (matches.length === 0) return refused("unknown-target");
+  if (matches.length > 1) return refused("ambiguous-target");
+  const target = matches[0]!;
+  if (target.projectId === sender.projectId) return refused("same-project", target.projectId);
+  const rule = pairRule(deps.settings, sender.projectId, target.projectId);
+  if (rule === null) return refused("pair-not-allowed", target.projectId);
+  if (!target.projectRootPath) return refused("no-root-path", target.projectId);
+
+  const record = sealThread(deps.secret, {
+    v: 1,
+    fromAgent: sender.agentId,
+    fromProject: sender.projectId,
+    toProject: target.projectId,
+    created: deps.now.toISOString(),
+    replies: 0,
+  });
+  const creating = deps.paseo.agents.create({
+    cwd: target.projectRootPath,
+    config: { provider: `${rule.provider}/${rule.model}`, modeId: rule.mode },
+    title: messageText.title(sender.projectName),
+    labels: { [FROM_PROJECT_LABEL]: sender.projectId },
+    metadata: { [THREAD_KEY]: { ...record } },
+    prompt: messageText.prompt(sender.projectName, nonceFor(text), text),
+  });
+  let agentId: string;
+  try {
+    agentId = (await deps.withinCreate(creating)).id;
+  } catch (error) {
+    // An agent that appears after the time limit is not kept either.
+    void creating.then(
+      async (late) => {
+        try {
+          await deps.within(deps.paseo.agents.ref(late.id).archive());
+          log(requestText.lateAgent(late.id, null));
+        } catch (archiveError) {
+          log(requestText.lateAgent(late.id, archiveError));
+        }
+      },
+      () => undefined,
+    );
+    return refused("create-failed", target.projectId, detailText.error(error));
+  }
+
+  let placement: string | null = null;
+  let placed = false;
+  try {
+    const found = await deps.within(deps.paseo.agents.ref(agentId).refresh());
+    placed = found !== null && found.agent.id === agentId && found.project?.projectKey === target.projectId;
+  } catch (error) {
+    placement = detailText.error(error);
+  }
+  if (!placed) {
+    const discarded = await discard(deps, agentId);
+    return refused("wrong-placement", target.projectId, placement === null ? discarded : `${placement}; ${discarded}`);
+  }
+  return { response: RESPONSES.accepted(agentId), targetProject: target.projectId, reason: null, detail: null };
+}

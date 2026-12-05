@@ -31,7 +31,7 @@ export function createStage2(deps: Stage2Deps) {
   const listener =
     store === null
       ? null
-      : createListener(deps.limits, createRequestHandler({ store, paseo: () => paseo, now: deps.now, limits: deps.limits }));
+      : createListener(deps.limits, createRequestHandler({ store, settings: deps.settings, paseo: () => paseo, now: deps.now, limits: deps.limits }));
 
   /** What the saved settings ask for: badges on or off, and where to listen. */
   async function wanted(): Promise<{ enabled: boolean; target: ListenTarget | null }> {
