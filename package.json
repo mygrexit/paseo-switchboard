@@ -27,6 +27,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "check:rules": "node scripts/check-rules.mjs",
     "test": "node --import tsx --test test/*.test.ts",
     "build:check": "node scripts/compile-check.mjs"
   },
