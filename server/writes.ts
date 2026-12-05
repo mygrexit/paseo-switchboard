@@ -42,7 +42,7 @@
 // - the owner's push about a new agent schedule (`tellOwnerOfSchedule`): it reports a schedule that
 //   exists; no rule the owner can change makes it wrong to tell;
 // - the clean-up's delete of a left-behind schedule (`deleteLeftBehind`): decided by the look's own
-//   `inspect` right before it, in `server/left-behind.ts`, which the ticket after #104 replaces.
+//   `inspect` right before it, in `server/left-behind.ts`, which #115 replaces.
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import type { PairRule, PushLanguage } from "../shared/settings";

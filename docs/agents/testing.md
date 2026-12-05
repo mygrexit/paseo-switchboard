@@ -21,8 +21,10 @@ read their doc comments for the knobs. This file holds what the code does not sa
   they presented; texts under 5 characters and credentials under 8 are skipped, so use longer ones.
 - **Stage 1: one `start()` per test.** Each fake host captures the console, and stopping two out of order leaves it
   captured. For a case per generated input, use `open`/`close` from `test/runs.ts` and close before the next open.
-- **Stage 1: a change before the last check.** `duringMarkerWrite` from `test/runs.ts` runs it while the marker
-  is written. A silent run that is archived reads agent, settings and timeline twice, so count calls accordingly.
+- **Stage 1: a change before a write.** `duringMarkerWrite` from `test/runs.ts` runs it while the marker is
+  written. Every write decides the run again (agent, settings, timeline): a report run reads them twice, a silent
+  run that is archived three times (the third after the archive, before its workspace), so count calls
+  accordingly.
 - **Rate limit.** A test that sends more than 6 identified requests from one project raises `rateLimitPerHour`.
 - **Routes.** `test/listener.test.ts` lists paths that must answer the identity refusal; a new route updates it.
 - **GET and DELETE bodies.** Node's client sends them unframed; set `content-length` explicitly.
@@ -31,10 +33,12 @@ read their doc comments for the knobs. This file holds what the code does not sa
   listener to close, which waits for the turn.
 - **Holding a request in the queue.** `host.hang.create` or `host.hang.send` with small `limits.paseoCreateMs` /
   `limits.paseoCallMs`; `host.late.send` with `host.releaseSends()` for a send that completes after its limit.
-- **Calls before an effect.** Every effect is preceded by an `agent.refresh` of the sender, for a send one of
-  the recipient too, then the settings read. A test that counts refreshes, or sets `host.fail.refresh` or
-  `host.hang.refresh` during a turn, meets the sender's lookup first. The project list is the last Paseo call
-  before the gate of an agent create and of a schedule create.
+- **Calls before a write.** Each write of stages 2 and 3 decides its request again (`server/request-decision.ts`).
+  A message's create, record write and send: `projects.list`, an `agent.refresh` of the sender, for the record
+  and the send one of the new agent, then the settings read. A reply's count and send: an `agent.refresh` of the
+  replying agent, one of the original chat, then the settings read. A schedule create: the settings read, `ls`
+  only at the cap, `projects.list`, the sender, the settings read again. A change made right after
+  `projects.list` answered is seen by the sender lookup and the settings read that follow.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
 - **Schedule names carry a mark.** Every create's `--name` ends in " #" and 16 random hex digits. Compare a

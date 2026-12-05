@@ -154,22 +154,24 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 Each run is handled at most once, also across restarts: the plugin marks it with the metadata entry
 `switchboard/handled` before it acts.
 
-Right before it archives a run, Switchboard checks once more, in three reads one after the other: the
-run itself (not archived, waiting on no permission), the settings (its schedule still enabled) and the
-run's timeline (its only turn still answers `silent`). If a read shows something else than the first
-look did, or Paseo does not answer one within 10 seconds, the run stays open and marked, no push is
-sent, and the log says why it was not archived.
+Right before each step after the mark (the push for a report, the archive of a silent run, the archive
+of that run's workspace), Switchboard checks the run once more, in three reads one after the other: the
+run itself (waiting on no permission, and not archived unless Switchboard just archived it), the
+settings (its schedule still enabled, for a push with push on) and the run's timeline (its only turn
+still answers as before). If a read shows something else than the first look did, or Paseo does not
+answer one within 10 seconds, that step is not taken: no push is sent, or the run or its workspace
+stays open; the run stays marked, and the log says why.
 
-Paseo offers no lock on an agent or a workspace, so two windows remain, only for a run that answered
-`silent` on an enabled schedule. Both are short as long as Paseo answers promptly:
+Paseo offers no lock on an agent or a workspace, so two windows remain, both short as long as Paseo
+answers promptly:
 
-- The last check sees each of the three as it was when it read it. Its window lasts from the moment it
-  begins to read until the archive call, and each read may take up to 10 seconds. A change in that
-  window that comes after the read which would have shown it is not seen, and the run is archived: a
-  schedule you disable while the timeline is read, or a reply you send into the run after the timeline
-  was read (the reply is archived with it).
-- Before it archives the run's workspace, Switchboard lists the agents open in it. An agent that starts
-  in that workspace between the list and the archive is not seen.
+- Each check sees each of the three as it was when it read it. Its window lasts from the moment it
+  begins to read until the push or archive call, and each read may take up to 10 seconds. A change in
+  that window that comes after the read which would have shown it is not seen: a schedule you disable
+  while the timeline is read (the push is sent, or the run archived), or a reply you send into the run
+  after the timeline was read (the reply is archived with it).
+- Before it archives the run's workspace, Switchboard also lists the agents open in it. An agent that
+  starts in that workspace between the list and the archive is not seen.
 
 ## Stage 2: messages between projects (off by default)
 
@@ -225,7 +227,10 @@ and the schedule requests of stage 3) within any hour (**Requests per hour** on 
 ones included; further ones get `429`. The count is kept in memory only, so a restart of the plugin
 starts it anew. Requests from one project are handled one at a time. A request whose sending agent was
 archived, removed or moved to another project while it waited gets the same `404`: it starts no agent,
-sends no text and creates no schedule.
+writes no thread record, counts no reply, sends no text, and creates or deletes no schedule. Each of
+these steps checks the request again right before it, the settings last: what you change in the
+settings while a request is handled counts for every step that follows, also a message whose target
+project you rename (its agent gets no text and is archived).
 
 In rare cases an agent titled "Message from <project>" stays open in the target project without a
 thread record: when the plugin stops while it handles a message, or when Paseo refuses to archive an

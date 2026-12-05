@@ -24,8 +24,10 @@ Everything else is minor and does not hold up a release.
   either stored or signed with its secret, checked against the stored value or by its signature, and bound to
   its holder and sender (for a schedule, the signature is over its project)? Fields an agent or the owner can
   reproduce, or the value's form, recognise nothing.
-- **Check before effect.** Does every check (identity, pair, placement, limits) finish before the first effect
-  outside the plugin: an agent created, a prompt sent, a schedule written, a push?
+- **Fresh decision.** Is every write (GLOSSARY "Write") decided by reads that begin after the plugin's last other
+  call before it, by the same decision function as the flow's first decision, called in full and not a selection
+  of its checks? Between those reads and the write lies nothing else. Another call there is a finding, also when
+  the README names the window.
 - **Complete or unknown.** Does a read cut short by a limit (pages, candidates, time) count as unknown, so the
   plugin fails closed?
 - **Bounds.** Does every limit the owner can set hold at its schema minimum and maximum, and every fixed limit of
@@ -40,9 +42,11 @@ A class a pull request names gets its line here in that pull request. A new line
 with one pass over the whole code (all three stages) in the same pull request. Each line gives the class's
 instances, what goes wrong, what makes it impossible ("none yet" if nothing) and what enforces it.
 
-- **Stale decision** (#77, #78, #86, #97): a write acts on reads from before another call. Impossible by: none
-  yet; every write in one module, decided right before it, is #104. Enforced by: the question "Check before
-  effect" until #104's `check:rules` rule and #105's model invariant replace it.
+- **Stale decision** (#77, #78, #86, #97, and in #104 a report's push, the workspace archive, a message's thread
+  record, a reply's count and `DELETE /schedules/<id>`): a write acts on reads from before another call.
+  Impossible by: every write is made in `server/writes.ts` and calls its flow's decision in full immediately
+  before its Paseo or CLI call (#104). Enforced by: `check:rules` rule 3, the question "Fresh decision", and
+  #105's model invariant.
 - **Recognised by resemblance** (#85, #98): the plugin acts on something because it looks like its own: fields
   the owner can reproduce, or the form of a value. Impossible by: a signed mark in the schedule's name, checked
   against `paseo schedule ls` (#115). Enforced by: the question "Own mark".
@@ -78,3 +82,6 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
 - Log lines and error texts are built in `server/texts.ts`. Elsewhere in `server/` and `shared/`, no call of
   `log()`, of `…Error(...)` or `…Refused(...)` (with or without `new`) or of `super(...)` starts with a string
   or template literal, and no code reads an error's `.message` or `.stack` or writes to the console.
+- Every write is made in `server/writes.ts`. Elsewhere in `server/` and `shared/`, no call of `.archive(`,
+  `.send(`, `.setMetadata(` or `agents.create(`, and no CLI argument list that names `schedule` then `create` or
+  `delete`.
