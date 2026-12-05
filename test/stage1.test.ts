@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answer, prompt, type FakeAgent, type Host } from "./harness";
+import { answer, prompt, reasoning, toolCall, type FakeAgent, type Host } from "./harness";
 import { addRun, archivedAgents, archivedWorkspaces, marker, MARKER, NOW, start, turnAfter } from "./runs";
 
 test("a silent run of an enabled schedule is archived with its workspace", async (t) => {
@@ -244,11 +244,43 @@ test("the first turn is read as one whole turn from the tail", async (t) => {
   assert.deepEqual(host.ops("agent.timeline").map((c) => c.arg), [{ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }]);
 });
 
-test("row 4: a turn without assistant text is only marked", async (t) => {
+test("row 4: a turn without any assistant message is only marked", async (t) => {
   const host = start(t);
-  const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), answer("  \n ", "t1")] });
+  const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), reasoning("Nothing came in.", "t1"), toolCall("read_mailbox", "t1")] });
   await host.fire("agent.turn.after", turnAfter(run));
   assertSkipped(host);
+  assert.deepEqual(host.notifications, []);
+});
+
+// The first answer is the last assistant message of the first turn, whatever it holds (#79).
+for (const blank of ["", "   ", "  \n ", "\t\v\f\r\n"]) {
+  test(`row 6 (blocker): a blank first answer ${JSON.stringify(blank)} is a report with the generic push`, async (t) => {
+    const host = start(t);
+    const run = addRun(host, { says: blank });
+    await host.fire("agent.turn.after", turnAfter(run));
+    assert.deepEqual(archivedAgents(host), []);
+    assert.deepEqual(archivedWorkspaces(host), []);
+    assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+    assert.deepEqual(host.notifications, [
+      { title: "Alpha", body: "New report", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
+    ]);
+  });
+}
+
+test("`silent` as the last assistant message after a blank one is archived", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), answer("   ", "t1"), answer("silent", "t1")] });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), ["run-1"]);
+  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+});
+
+test("row 6 (blocker): a report as the last assistant message after `silent` is not archived", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), answer("silent", "t1"), answer("2 deadline", "t1")] });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), []);
+  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
 });
 
 /** An agent that is not a run, in `workspaceId`. */
