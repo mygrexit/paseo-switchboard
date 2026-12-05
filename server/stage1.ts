@@ -1,7 +1,6 @@
 // Stage 1: the `agent.turn.after` hook. The run is decided (`server/run-decision.ts`) and marked, then
 // acted on; every write decides the run again itself (`server/writes.ts`).
-import type { PluginHookContext, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
-import type { settingsDefinition } from "../shared/settings";
+import type { PluginHookContext } from "@getpaseo/plugin/server";
 import type { TurnAfter } from "./run-decision";
 import { createSerialQueue } from "./serial";
 import { log, stage1Text } from "./texts";
@@ -9,18 +8,7 @@ import { archiveRun, archiveRunWorkspace, markRun, pushReport, type RunWriteDeps
 
 type PaseoApi = PluginHookContext["paseo"];
 
-interface Stage1Deps {
-  settings: PluginSettings<typeof settingsDefinition.schema>;
-  notifications: PluginNotifications;
-  now: () => Date;
-  /** Whether Paseo's list shows a schedule with a mark for a project; see `RunDecisionDeps`. */
-  isAgentSchedule(scheduleId: string, projectId: string): Promise<boolean>;
-  /** Time limit for one Paseo call; a call over it counts as failed. */
-  paseoCallMs: number;
-}
-
-export function createStage1(deps: Stage1Deps) {
-  const writes: RunWriteDeps = deps;
+export function createStage1(writes: RunWriteDeps) {
 
   /** Marks the run, then acts. Returns the decision's log line, or null for a run left alone. */
   async function handle(event: TurnAfter, paseo: PaseoApi): Promise<string | null> {

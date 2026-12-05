@@ -253,6 +253,10 @@ test("an agent Paseo places outside project B gets no thread record and no text;
   assert.deepEqual(host.ops("agent.send"), [], "no text sent");
   assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
   assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
+  assert.ok(
+    host.logs.some((line) => line.includes("(recipient-moved); refused before the thread record write")),
+    "the log line names the decision's reason and the write",
+  );
 });
 
 for (const how of ["fails", "does not finish in time"] as const) {

@@ -7,6 +7,9 @@ import { requestError } from "./texts";
 /** The body cap: 16 KB. */
 export const BODY_CAP = 16 * 1024;
 
+/** The longest text in a body: a message's or a reply's text and a schedule's prompt, 4096 UTF-8 bytes each. */
+export const TEXT_CAP = 4096;
+
 export type Body = { kind: "read"; bytes: Buffer } | { kind: "too-large" };
 
 /** Reads the whole body up to `cap` bytes. Rejects when the client goes away before the end. */

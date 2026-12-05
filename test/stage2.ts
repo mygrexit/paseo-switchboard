@@ -73,8 +73,8 @@ export interface Exchange {
 const traffic: Exchange[] = [];
 
 /**
- * Shorter values are not swept: they could match fixed words of the log ("wrong" as a presented
- * token and the reason word "wrong-placement"). Message texts are swept from 5 characters ("hello").
+ * Shorter values are not swept: they could match fixed words of the log (a presented token such as
+ * "wrong"). Message texts are swept from 5 characters ("hello").
  */
 const SWEEP_MIN = { text: 5, credential: 8 };
 

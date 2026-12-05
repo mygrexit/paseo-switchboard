@@ -42,8 +42,6 @@ export interface Refusal {
   ok: false;
   reason: DecisionReason;
   response: Response;
-  /** For a refusal about a send's recipient: how Paseo has it, or that it could not be read. */
-  recipient?: "archived" | "unknown" | "moved" | "unread";
   /** More for the log line: a failed read's error code, entries dropped on the way. */
   detail?: string | null;
   /** The request's own body is refused, whatever Paseo and the settings say: no write is named for it. */
@@ -77,10 +75,10 @@ async function recipientNow(ctx: DecisionContext, agentId: string, project: stri
   try {
     now = await agentNow(ctx.paseo, agentId, ctx.paseoCallMs);
   } catch (error) {
-    return refuse("lookup-failed", { recipient: "unread", detail: detailText.error(error) });
+    return refuse("lookup-failed", { detail: detailText.error(error) });
   }
-  if (now.state !== "open") return refuse("recipient-gone", { recipient: now.state });
-  if (now.project?.id !== project) return refuse("recipient-moved", { recipient: "moved" });
+  if (now.state !== "open") return refuse("recipient-gone");
+  if (now.project?.id !== project) return refuse("recipient-moved");
   return null;
 }
 
@@ -220,11 +218,11 @@ export async function decideReply(
   try {
     original = await agentNow(ctx.paseo, record.fromAgent, ctx.paseoCallMs);
   } catch (error) {
-    return no(refuse("lookup-failed", { recipient: "unread", detail: detailText.error(error) }));
+    return no(refuse("lookup-failed", { detail: detailText.error(error) }));
   }
   // A reply is bound to the pair: an open chat placed outside the sending project, or nowhere, is
   // refused. An archived or unknown one is not: the reply is counted and dropped.
-  if (original.state === "open" && original.project?.id !== record.fromProject) return no(refuse("recipient-moved", { recipient: "moved" }));
+  if (original.state === "open" && original.project?.id !== record.fromProject) return no(refuse("recipient-moved"));
 
   const settings = await settingsNow(ctx);
   if (refused(settings)) return no(settings);

@@ -7,7 +7,7 @@ import type { settingsDefinition } from "../shared/settings";
 import { SCHEDULE_ID, agentSchedulesOf, createUnclearCreates, readListed, scheduleRow, type Stage3Deps } from "./agent-schedules";
 import { agentNow } from "./agents";
 import { badgeMatches, tokenMatches } from "./badge";
-import { readBody } from "./body";
+import { TEXT_CAP, readBody } from "./body";
 import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
 import { newMessage } from "./message";
 import { createRateWindow, type Counted } from "./rate";
@@ -22,7 +22,6 @@ import {
   RESPONSES,
   detailText,
   log,
-  requestError,
   requestText,
   type DecisionReason,
   type RefusalReason,
@@ -51,9 +50,6 @@ export interface RequestLimits extends CliLimits {
 }
 
 export const DEFAULT_REQUEST_LIMITS: RequestLimits = { paseoCallMs: 10_000, paseoCreateMs: 30_000, ...DEFAULT_CLI_LIMITS };
-
-/** The longest message text: 4096 UTF-8 bytes. */
-export const TEXT_CAP = 4096;
 
 interface RequestDeps {
   store: PrivateStore;

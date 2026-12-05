@@ -15,13 +15,12 @@ export const SCHEDULE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export interface ListedSchedule {
   id: string;
   name: string | null;
-  /** The cadence string, e.g. `cron:0 9 * * *` or `cron:0 9 * * * (Europe/Berlin)`. */
-  cadence: string | null;
-  /** The cron expression without the `cron:` prefix and the time zone; null for any other cadence. */
+  /**
+   * The cron expression of the cadence (`cron:0 9 * * *` or `cron:0 9 * * * (Europe/Berlin)`) without
+   * the `cron:` prefix and the time zone; null for any other cadence.
+   */
   cron: string | null;
   timezone: string | null;
-  /** `new-agent:<provider>[/<model>]`. */
-  target: string | null;
   status: string | null;
   nextRunAt: string | null;
 }
@@ -109,15 +108,12 @@ function listedRow(value: unknown): ListedSchedule | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
   if (typeof row.id !== "string" || !SCHEDULE_ID.test(row.id)) return null;
-  const cadence = text(row.cadence);
-  const cron = CRON_CADENCE.exec(cadence ?? "");
+  const cron = CRON_CADENCE.exec(text(row.cadence) ?? "");
   return {
     id: row.id,
     name: text(row.name),
-    cadence,
     cron: cron?.[1] ?? null,
     timezone: cron?.[2] ?? null,
-    target: text(row.target),
     status: text(row.status),
     nextRunAt: text(row.nextRunAt),
   };

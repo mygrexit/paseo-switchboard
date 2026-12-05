@@ -2,10 +2,11 @@
 // is what the last applied settings say, the listener status they left, the Paseo API handed to a
 // hook or RPC, and the listener.
 import type { PluginHookContext, PluginHookRequests, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
-import type { NotListeningReason } from "../shared/rpc";
+import type { z } from "zod";
+import type { NotListeningReason, listenerStatusRpc } from "../shared/rpc";
 import type { settingsDefinition } from "../shared/settings";
 import { BADGE_VARIABLE, badgeFor } from "./badge";
-import { createListener, listenTarget, type ListenTarget, type ListenerLimits, type MoveOutcome } from "./listener";
+import { createListener, listenTarget, type ListenTarget, type ListenerLimits } from "./listener";
 import { createRequestHandler, type RequestLimits } from "./requests";
 import type { PrivateStore } from "./store";
 import { listenerText, log, stage2Text } from "./texts";
@@ -19,26 +20,15 @@ export type Stage2Limits = ListenerLimits & RequestLimits;
 /** Why the listener is not listening: the list in `shared/rpc.ts`; a `TargetProblem` it lacks fails the typecheck. */
 export type { NotListeningReason };
 
-/** The listener as the plugin last applied the settings. A reason carries at most an error code, never a message. */
-export type ListenerStatus =
-  | { state: "off" }
-  | { state: "listening"; address: string; port: number }
-  | { state: "not-listening"; reason: NotListeningReason; code: string | null };
+type WithoutText<T> = T extends unknown ? Omit<T, "text"> : never;
+
+/**
+ * The listener as the plugin last applied the settings: the settings screen's status without its
+ * line. A reason carries at most an error code, never a message.
+ */
+export type ListenerStatus = WithoutText<z.output<typeof listenerStatusRpc.output>>;
 
 const notListening = (reason: NotListeningReason, code: string | null = null): ListenerStatus => ({ state: "not-listening", reason, code });
-
-/** The status after the listener was moved to `target`. */
-function statusAfter(target: ListenTarget, moved: MoveOutcome): ListenerStatus {
-  switch (moved.kind) {
-    case "listening":
-      return { state: "listening", address: target.address, port: target.port };
-    case "bind-failed":
-      return notListening("bind-failed", moved.code);
-    // Only once the plugin stopped.
-    case "closed":
-      return { state: "off" };
-  }
-}
 
 interface Stage2Deps {
   store: PrivateStore | null;
@@ -109,8 +99,8 @@ export function createStage2(deps: Stage2Deps) {
         const next = await wanted();
         if (stopped) return;
         enabled = next.enabled;
-        const moved = (await listener?.moveTo(next.target)) ?? { kind: "closed" };
-        status = next.target === null ? next.status : statusAfter(next.target, moved);
+        const moved: ListenerStatus = (await listener?.moveTo(next.target)) ?? { state: "off" };
+        status = next.target === null ? next.status : moved;
       })
       .catch(async (error: unknown) => {
         enabled = false;
