@@ -247,34 +247,48 @@ creates one, with the same headers and checks as the other requests, the rate li
 Over the cap the answer is `429`; every other refused check, and a failed CLI call, get the same `404`.
 Switchboard calls `paseo schedule create` without a shell: `--cwd`, `--cron`, `--timezone` if given,
 `--provider`, `--mode`, `--expires-in <seconds>s`, `--no-archive-on-finish`,
-`--name "Switchboard: <name, or the cron expression>"`, `--json`, then `--` and the prompt as the last
-argument. `PASEO_AGENT_ID` is removed from its environment; the call has a 30-second time limit and a
-bounded output buffer. The schedule is recorded in the private folder before the answer
-`202 { "schedule": "<id>" }`; if that fails, it is deleted again and the answer is `404`. If the create
-call fails in a way Paseo may still have made the schedule (no answer in time, no usable ID, an error
-exit), Switchboard looks for it with `paseo schedule ls --json` and `paseo schedule inspect <id> --json`
-and deletes it: only a schedule it has not recorded, with the name, cadence and target it sent, and,
-per `inspect`, the same prompt, project root, mode and a creation time no earlier than the request.
-Paseo may still make the schedule after that first look, so the failed create leaves a pending
-clean-up in the private folder (what recognises the schedule, the prompt only as a keyed hash). It is
-looked for again at the project's next schedule request, before that request's own work, and when the
-plugin stops. It is cleared once its schedule was deleted, or once a list read that began more than one
-CLI time limit after the failed create did not show it; it is dropped once the schedule would have
-expired.
+`--name "Switchboard: <name, or the cron expression> #<mark>"`, `--json`, then `--` and the prompt as
+the last argument. `PASEO_AGENT_ID` is removed from its environment; the call has a 30-second time
+limit and a bounded output buffer. The mark is 16 random hex digits, new for every create: in Paseo's
+own schedule list the name ends in it, and it is the one thing by which Switchboard later tells a
+schedule of its own from any other.
+
+Before the create, Switchboard writes a pending clean-up for it into the private folder: the mark and
+what else recognises the schedule (the prompt only as a keyed hash). If that cannot be written, the
+answer is `404` and no create is called. The schedule is recorded in the private folder before the
+answer `202 { "schedule": "<id>" }`, and the pending clean-up is removed; if recording fails, the
+schedule is deleted again and the answer is `404`.
+
+A pending clean-up stays when Paseo may have made a schedule Switchboard did not record: the create
+call failed (no answer in time, no usable ID, an error exit), or the plugin's process ended during it.
+Switchboard then looks for the schedule with `paseo schedule ls --json` and
+`paseo schedule inspect <id> --json`: right after a failed create, at the project's next schedule
+request before that request's own work, and when the plugin stops. Only a schedule it has not recorded
+whose name ends in the mark is looked at, and it is deleted when `inspect` also shows the name, prompt
+(as Paseo stores it, trimmed at both ends), cadence, project root, provider, mode and a creation time
+no earlier than the request. A schedule without the mark is never deleted, whatever its other fields:
+one you set up by hand with the same name, prompt and cadence stays. A schedule with the mark that
+shows something else is not deleted either; the log line names it, to be checked by hand. The pending
+clean-up is cleared once its schedule was deleted, or once a list read that began more than two CLI
+time limits after it was written showed no schedule with its mark. While one is still there (a look
+inspects at most five, a call failed, or it shows something else) the pending clean-up stays. It is
+dropped once the schedule would have expired.
 You get one push, titled with the project name, "New schedule by an agent", which opens this settings
 page.
 
 At the cap, Switchboard reads `paseo schedule ls --json` first: agent schedules Paseo no longer lists
 or lists as completed no longer count. If the list cannot be read, the recorded count stands (`429`).
-Each pending clean-up of the project counts as one schedule until it is cleared or dropped, so a retry
-after a failed create cannot go over the cap. When the private folder cannot be written, a pending
-clean-up or a created schedule that could not be deleted again is kept in memory and counts the same
-way until the plugin stops; the request's log line then says what to check by hand.
+Each pending clean-up of the project counts as one schedule until it is cleared or dropped, so neither
+a retry after a failed create nor a restart during a create can go over the cap. A pending clean-up
+written by a version before the mark is not looked for and deletes nothing; it counts until it is
+dropped. A created schedule that could be neither recorded nor deleted again keeps its pending
+clean-up: it counts the same way and is looked for again, also after a restart; the request's log line
+names it.
 
 `GET /schedules` answers `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt",
-"expiresAt" }] }` with the agent schedules of the sender's own project: name, cron, time zone and next
-run from `paseo schedule ls --json`, the expiry from Switchboard's record. Never a prompt. Entries
-Paseo no longer lists or lists as completed are dropped from the record on the way. If Paseo's list
+"expiresAt" }] }` with the agent schedules of the sender's own project: name (without the mark), cron,
+time zone and next run from `paseo schedule ls --json`, the expiry from Switchboard's record. Never a
+prompt. Entries Paseo no longer lists or lists as completed are dropped from the record on the way. If Paseo's list
 cannot be read, the answer is `404`. `DELETE /schedules/<id>` deletes one of them with
 `paseo schedule delete <id> --json`, removes the entry and answers `202 {}`. The owner's schedules,
 another project's agent schedules and unknown IDs get `404` without any CLI call; so does every other

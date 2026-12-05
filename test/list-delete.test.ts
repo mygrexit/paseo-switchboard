@@ -9,7 +9,22 @@ import { join } from "node:path";
 import { installFakePaseo, type CliAnswer } from "./fake-paseo";
 import { createHost } from "./harness";
 import { NOW, badgeOf, dataDir, send, start, waitFor } from "./stage2";
-import { ALPHA, ALPHA_ON, BETA, BETA_ON, PROMPT, VALID, alphaWith, callsOf, identityRefusal, ready, recordFile, recordedIds } from "./stage3";
+import {
+  ALPHA,
+  ALPHA_ON,
+  BETA,
+  BETA_ON,
+  PROMPT,
+  VALID,
+  alphaWith,
+  callsOf,
+  creates,
+  identityRefusal,
+  markIn,
+  ready,
+  recordFile,
+  recordedIds,
+} from "./stage3";
 
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
   const { create, list, cli } = await ready(t);
@@ -44,6 +59,25 @@ test("GET /schedules answers 200 with the sender project's agent schedules: ID, 
     [["schedule", "ls", "--json"]],
   );
   assert.equal(callsOf(cli, "ls")[0]!.env.PASEO_AGENT_ID, undefined);
+});
+
+test("GET /schedules and the settings screen show a schedule's name without the mark it carries in Paseo", async (t) => {
+  const { host, create, list, cli } = await ready(t);
+  const { name: _name, ...withoutName } = VALID;
+  assert.equal((await create()).status, 202);
+  assert.equal((await create({ ...withoutName, cron: "0 18 * * *" })).status, 202);
+  const marks = creates(cli).map((c) => markIn(c.argv));
+  assert.deepEqual(
+    cli.schedules().map((s) => s.name),
+    [`Switchboard: Daily build check #${marks[0]}`, `Switchboard: 0 18 * * * #${marks[1]}`],
+  );
+  const answer = await list();
+  assert.deepEqual(
+    JSON.parse(answer.body).schedules.map((s: { name: string }) => s.name),
+    ["Switchboard: Daily build check", "Switchboard: 0 18 * * *"],
+  );
+  const page = JSON.stringify(await host.rpc(LIST_RPC, {}));
+  for (const mark of marks) assert.ok(!answer.body.includes(mark) && !page.includes(mark), "no mark in either list");
 });
 
 test("blocker: GET /schedules lists only the sender project's agent schedules, never the owner's or another project's", async (t) => {

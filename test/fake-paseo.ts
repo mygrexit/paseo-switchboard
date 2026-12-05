@@ -3,8 +3,10 @@
 // `--json` output for `schedule create`, `schedule ls` and `schedule delete`, a failure with Paseo's
 // error shape, output that is no JSON, output over any sane buffer, or no answer at all. The plugin's
 // real `execFile` call runs it. It keeps Paseo's schedules in `schedules.json`: `create` adds one,
-// `delete` removes one, `ls` prints them all, `inspect` prints one in full. Unlike Paseo's `ls`,
-// every row also carries the schedule's prompt, so a prompt passed on to an agent would show.
+// `delete` removes one, `ls` prints them all, `inspect` prints one in full. As Paseo's CLI
+// (`parseScheduleCreateInput`), `create` keeps the name and the prompt trimmed at both ends and
+// otherwise as given. Unlike Paseo's `ls`, every row also carries the schedule's prompt, so a prompt
+// passed on to an agent would show.
 import childProcess from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -114,14 +116,14 @@ if (answer.kind === "hang") {
   const tz = value("--timezone");
   const row = {
     id,
-    name: value("--name") || null,
+    name: (value("--name") || "").trim() || null,
     cadence: "cron:" + value("--cron") + (tz ? " (" + tz + ")" : ""),
     target: "new-agent:" + value("--provider"),
     status: "active",
     nextRunAt: "2026-12-06T09:00:00.000Z",
     lastRunAt: null,
   };
-  const kept = { ...row, prompt: argv[argv.length - 1], cwd: value("--cwd"), mode: value("--mode") || null, createdAt: plan.now };
+  const kept = { ...row, prompt: argv[argv.length - 1].trim(), cwd: value("--cwd"), mode: value("--mode") || null, createdAt: plan.now };
   if (answer.kind === "late") fs.writeFileSync(lateFile, JSON.stringify(kept));
   else fs.writeFileSync(store, JSON.stringify([...schedules, kept]));
   if (then === "hang" || answer.kind === "late") setInterval(() => {}, 1 << 30);
@@ -292,13 +294,13 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
       const seconds = /^(\d+)s$/.exec(value(argv, "--expires-in") ?? "")?.[1];
       const row = {
         id,
-        name: value(argv, "--name") ?? null,
+        name: value(argv, "--name")?.trim() || null,
         cadence: `cron:${value(argv, "--cron")}${tz ? ` (${tz})` : ""}`,
         target: `new-agent:${value(argv, "--provider")}`,
         status: "active" as const,
         nextRunAt: "2026-12-06T09:00:00.000Z",
         lastRunAt: null,
-        prompt: argv[argv.length - 1]!,
+        prompt: argv[argv.length - 1]!.trim(),
         cwd: value(argv, "--cwd") ?? "",
         mode: value(argv, "--mode") ?? null,
         createdAt: hooks.now(),

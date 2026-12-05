@@ -23,11 +23,13 @@ import {
   callsOf,
   creates,
   identityRefusal,
+  nameIn,
   ready,
   recordFile,
   recorded,
   recordedIds,
   refusedWithoutCli,
+  unmarked,
 } from "./stage3";
 
 /** The argument list the spec fixes for `body` in Alpha. */
@@ -62,7 +64,7 @@ test("an accepted schedule is created through `paseo schedule create` with the s
   assert.deepEqual(JSON.parse(answer.body), { schedule: "a0000001" });
   const calls = creates(cli);
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0]!.argv, argsFor(VALID, "604800s", "Switchboard: Daily build check"));
+  assert.deepEqual(unmarked(calls[0]!.argv), argsFor(VALID, "604800s", "Switchboard: Daily build check"));
 });
 
 // --- Settings -------------------------------------------------------------------------------------
@@ -324,7 +326,7 @@ test("the runs are those of the schedule's time zone, including a wall-clock tim
     await t.test(what, async (t) => {
       const { create, cli } = await ready(t, rules, { now: () => new Date("2026-10-20T10:00:00.000Z") });
       assert.equal((await create(body)).status, status, what);
-      if (status === 202) assert.deepEqual(creates(cli)[0]!.argv, argsFor(body, "864000s", "Switchboard: Daily build check"));
+      if (status === 202) assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "864000s", "Switchboard: Daily build check"));
     });
   }
 });
@@ -455,7 +457,7 @@ test("a name over 80 characters, or not a string, gets 404 and no CLI call; 80 c
   await refusedWithoutCli(cli, await create({ ...VALID, name: 42 }), 404, "a number", port);
   assert.equal((await create({ ...VALID, name: "n".repeat(80) })).status, 202);
   const argv = creates(cli)[0]!.argv;
-  assert.equal(argv[argv.indexOf("--name") + 1], `Switchboard: ${"n".repeat(80)}`);
+  assert.equal(nameIn(unmarked(argv)), `Switchboard: ${"n".repeat(80)}`);
 });
 
 test("a name's 80 characters are counted as characters, not UTF-16 units: 80 emoji are accepted, 81 refused", async (t) => {
@@ -463,7 +465,7 @@ test("a name's 80 characters are counted as characters, not UTF-16 units: 80 emo
   await refusedWithoutCli(cli, await create({ ...VALID, name: "😀".repeat(81) }), 404, "81 emoji", port);
   assert.equal((await create({ ...VALID, name: "😀".repeat(80) })).status, 202);
   const argv = creates(cli)[0]!.argv;
-  assert.equal(argv[argv.indexOf("--name") + 1], `Switchboard: ${"😀".repeat(80)}`);
+  assert.equal(nameIn(unmarked(argv)), `Switchboard: ${"😀".repeat(80)}`);
 });
 
 test("without a name the schedule is named after its cron expression, never after the prompt", async (t) => {
@@ -471,14 +473,14 @@ test("without a name the schedule is named after its cron expression, never afte
   const { name: _name, ...withoutName } = VALID;
   assert.equal((await create(withoutName)).status, 202);
   const argv = creates(cli)[0]!.argv;
-  assert.equal(argv[argv.indexOf("--name") + 1], "Switchboard: 0 9 * * *");
+  assert.equal(nameIn(unmarked(argv)), "Switchboard: 0 9 * * *");
 });
 
 test("a name with line breaks or control characters stays on one line", async (t) => {
   const { create, cli } = await ready(t);
   assert.equal((await create({ ...VALID, name: "Build\ncheck‮\u0007daily\r\n" })).status, 202);
   const argv = creates(cli)[0]!.argv;
-  assert.equal(argv[argv.indexOf("--name") + 1], "Switchboard: Build check daily");
+  assert.equal(nameIn(unmarked(argv)), "Switchboard: Build check daily");
 });
 
 // --- The CLI call ---------------------------------------------------------------------------------
@@ -487,7 +489,7 @@ test("the CLI call: a time zone, when given, follows the cron expression", async
   const { create, cli } = await ready(t);
   const body = { ...VALID, timezone: "Europe/Berlin" };
   assert.equal((await create(body)).status, 202);
-  assert.deepEqual(creates(cli)[0]!.argv, argsFor(body, "604800s", "Switchboard: Daily build check"));
+  assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "604800s", "Switchboard: Daily build check"));
 });
 
 test("the CLI's environment is the plugin's own without PASEO_AGENT_ID", async (t) => {
@@ -518,7 +520,7 @@ test("blocker: a prompt starting with - or holding shell syntax arrives as exact
   for (const prompt of prompts) {
     assert.equal((await create({ ...VALID, prompt })).status, 202, JSON.stringify(prompt));
     const argv = creates(cli).at(-1)!.argv;
-    assert.deepEqual(argv, argsFor({ ...VALID, prompt }, "604800s", "Switchboard: Daily build check"), JSON.stringify(prompt));
+    assert.deepEqual(unmarked(argv), argsFor({ ...VALID, prompt }, "604800s", "Switchboard: Daily build check"), JSON.stringify(prompt));
     assert.equal(argv.indexOf("--"), argv.length - 2, "the first -- is the one before the prompt");
   }
   assert.ok(!existsSync(marker), "no shell ran the prompt");
@@ -610,9 +612,9 @@ test("a create that fails after Paseo made the schedule leaves nothing behind: t
   }
 });
 
-test("blocker: the clean-up deletes only what the failed request made: nothing recorded, the owner's, another project's, older or otherwise different", async (t) => {
+test("blocker: the clean-up deletes only what the failed request made: nothing recorded, and nothing without the request's mark, whatever its other fields", async (t) => {
   const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 5 }) });
-  // Recorded: matches in every field, created by an earlier request at the same time.
+  // Recorded: matches in every field but the mark, created by an earlier request at the same time.
   assert.equal((await create()).status, 202);
   const same = {
     name: "Switchboard: Daily build check",
@@ -631,6 +633,11 @@ test("blocker: the clean-up deletes only what the failed request made: nothing r
   cli.add({ ...same, id: "0b000006", target: "new-agent:claude/opus" });
   cli.add({ ...same, id: "0b000007", name: "Daily build check" });
   cli.add({ ...same, id: "0b000008", status: "completed" });
+  // Every field of the request, without a mark: as the owner would set it up by hand.
+  cli.add({ ...same, id: "0b000009" });
+  // With the mark of another create, or with a value of the same form that no create carried.
+  cli.add({ ...same, id: "0b00000a", name: nameIn(creates(cli)[0]!.argv) });
+  cli.add({ ...same, id: "0b00000b", name: `${same.name} #0123456789abcdef` });
   cli.answer("create", { kind: "created-then", then: "no-id" });
   assert.equal((await create()).status, 404);
   assert.deepEqual(
@@ -639,16 +646,13 @@ test("blocker: the clean-up deletes only what the failed request made: nothing r
   );
   assert.deepEqual(
     cli.schedules().map((s) => s.id),
-    ["a0000001", "0b000001", "0b000002", "0b000003", "0b000004", "0b000005", "0b000006", "0b000007", "0b000008"],
+    ["a0000001", "0b000001", "0b000002", "0b000003", "0b000004", "0b000005", "0b000006", "0b000007", "0b000008", "0b000009", "0b00000a", "0b00000b"],
   );
   assert.deepEqual(recordedIds(host), ["a0000001"]);
-  // Only candidates that matched name, cadence and target in Paseo's list and were not completed were
-  // inspected, never a recorded one.
+  // Only the schedule that carries the failed create's mark was inspected.
   assert.deepEqual(
-    callsOf(cli, "inspect")
-      .map((c) => c.argv[2])
-      .sort(),
-    ["0b000001", "0b000002", "0b000003", "0b000004", "a0000002"],
+    callsOf(cli, "inspect").map((c) => c.argv[2]),
+    ["a0000002"],
   );
 });
 

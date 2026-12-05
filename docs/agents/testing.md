@@ -33,6 +33,11 @@ read their doc comments for the knobs. This file holds what the code does not sa
   `limits.paseoCallMs`; `host.late.send` with `host.releaseSends()` for a send that completes after its limit.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
+- **Schedule names carry a mark.** Every create's `--name` ends in " #" and 16 random hex digits. Compare a
+  create's arguments through `unmarked(argv)` from `test/stage3.ts`. A left-behind schedule a test adds by hand
+  is recognised only with the name of its create, `nameIn(creates(cli)[n].argv)`. A pending clean-up whose
+  schedule never appears is cleared only after `time.advance` beyond two CLI time limits. The fake trims a name
+  and a prompt at both ends, as Paseo's CLI does.
 - **Ports.** Stage-2 tests take ephemeral ports; the request model binds below 32768 so they do not collide.
 - **Invisible characters.** Write them as code points (`String.fromCodePoint`), not as `\uXXXX` escapes in an
   edit: the file-writing tool can turn escapes into the literal characters.

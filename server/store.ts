@@ -24,7 +24,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { storeText } from "./texts";
+import { SCHEDULE_MARK, storeText } from "./texts";
 
 const SECRET_FILE = "secret";
 const INSTALLATION_FILE = "installation-id";
@@ -51,15 +51,21 @@ export interface AgentScheduleEntry {
 }
 
 /**
- * A create call that failed in a way Paseo may still have made the schedule: what is needed to
- * recognise that schedule, and until when to look for it. Never the prompt, only its MAC.
+ * A create call Paseo may have made a schedule for that the plugin has not recorded: written before
+ * the call, removed once the schedule is recorded. What is needed to recognise that schedule, and
+ * until when to look for it. Never the prompt, only its MAC.
  */
 export interface PendingCleanUp {
   /** Random, to remove exactly this entry. */
   id: string;
   /** The sending project; the entry counts toward its cap. */
   projectId: string;
-  /** The schedule's name as passed, with the "Switchboard: " prefix. */
+  /**
+   * The random value only this create carried, at the end of the schedule's name. An entry of a
+   * version before the mark has none: it is never matched for deletion and counts until it is dropped.
+   */
+  mark?: string;
+  /** The schedule's name as passed, with the "Switchboard: " prefix and the mark. */
   name: string;
   cron: string;
   timeZone: string | null;
@@ -68,11 +74,11 @@ export interface PendingCleanUp {
   mode: string;
   /** The working directory passed: the project's root. */
   root: string;
-  /** HMAC-SHA256 of the prompt with the badge secret, hex. */
+  /** HMAC-SHA256, with the badge secret, of the prompt as Paseo stores it (trimmed at both ends), hex. */
   promptMac: string;
   /** ISO time the request began, on the plugin's clock; the schedule was created no earlier. */
   from: string;
-  /** ISO time after which a list read that does not show the schedule clears the entry. */
+  /** ISO time after which a list read that shows no schedule with the mark clears the entry. */
   dueAt: string;
   /** ISO time the schedule would expire; with the cap's minute of grace after it, the entry is dropped. */
   expiresAt: string;
@@ -266,7 +272,9 @@ const CLEAN_UP_ID = /^[0-9a-f]{16}$/;
 
 function validCleanUp(value: unknown): value is PendingCleanUp {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const entry = value as Record<string, unknown>;
+  // The mark is the one optional key: an entry written before there was one has none.
+  const { mark, ...entry } = value as Record<string, unknown>;
+  if ("mark" in value && (typeof mark !== "string" || !SCHEDULE_MARK.test(mark))) return false;
   if (Object.keys(entry).sort().join() !== CLEAN_UP_KEYS.join()) return false;
   const text = (key: string) => typeof entry[key] === "string" && entry[key] !== "" && (entry[key] as string).length <= 4096;
   return (

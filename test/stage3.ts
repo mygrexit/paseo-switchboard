@@ -90,6 +90,30 @@ export const callsOf = (cli: FakePaseo, sub: "create" | "ls" | "inspect" | "dele
 /** The `schedule create` calls the fake `paseo` saw. */
 export const creates = (cli: FakePaseo) => callsOf(cli, "create");
 
+/** The `--name` a `schedule create` call passed. */
+export const nameIn = (argv: readonly string[]): string => argv[argv.indexOf("--name") + 1]!;
+
+/**
+ * The mark of a `schedule create` call: the random value at the end of its `--name`, after " #", 16
+ * hex digits. Fails when the name carries none.
+ */
+export function markIn(argv: readonly string[]): string {
+  const mark = / #([0-9a-f]{16})$/.exec(nameIn(argv))?.[1];
+  assert.ok(mark !== undefined, `the name ${JSON.stringify(nameIn(argv))} ends in a mark`);
+  return mark;
+}
+
+/** A `schedule create` call's arguments with the mark taken off its name, to compare with the spec's. */
+export function unmarked(argv: readonly string[]): string[] {
+  const mark = markIn(argv);
+  return argv.map((arg, i) => (i === argv.indexOf("--name") + 1 ? arg.slice(0, -` #${mark}`.length) : arg));
+}
+
+export const pendingFile = (host: Host) => join(dataDir(host), "pending-cleanups.json");
+/** The pending clean-ups in the private folder; none while the file does not exist. */
+export const pending = (host: Host): Array<Record<string, unknown>> =>
+  existsSync(pendingFile(host)) ? JSON.parse(readFileSync(pendingFile(host), "utf8")) : [];
+
 /** The 404 body every identity refusal gets, to compare refusals with. */
 export function identityRefusal(port: number) {
   return send(port, { path: "/schedules", headers: { authorization: "Bearer wrong-token" }, body: "{}" });

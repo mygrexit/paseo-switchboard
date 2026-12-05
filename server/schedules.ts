@@ -8,14 +8,13 @@ import { readCurrent, stillCounts } from "./agent-schedules";
 import { runPaseo, type CliLimits } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
 import type { EffectGate } from "./gate";
-import { firstLook, pendingCount, pendingFor, type Made } from "./left-behind";
+import { firstLook, forgetPending, keepPending, pendingCount, type Marked } from "./left-behind";
 import type { Sender } from "./requests";
 import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
 import {
   RESPONSES,
   SCHEDULE_NAME_LIMIT,
   detailText,
-  scheduleName,
   schedulePushText,
   type DecisionReason,
   type PushResult,
@@ -38,7 +37,7 @@ export interface ScheduleDeps {
   gate: EffectGate;
   notifications: PluginNotifications;
   now: Date;
-  /** The clock, for when a failed create's pending clean-up becomes due. */
+  /** The clock, for when a create's pending clean-up becomes due. */
   clock(): Date;
   /** The plugin's environment; the CLI gets it without `PASEO_AGENT_ID`. */
   env: NodeJS.ProcessEnv;
@@ -153,8 +152,22 @@ export async function newSchedule(
   const root = project?.projectRootPath;
   if (typeof root !== "string" || !root.startsWith("/")) return refused("no-root-path");
 
+  const gated = await deps.gate({ effect: "create-schedule", project: sender.projectId, rules });
+  if (gated !== null) return refused(gated.reason, gated.detail);
+
+  // The pending clean-up first, with nothing awaited between the gate and the create: whatever
+  // becomes of the create, also when this process ends during it, the schedule Paseo may make is
+  // looked for and counts toward the cap. Without the entry there is no create.
+  const expiresAt = new Date(from + expiryMs);
+  let pending: Marked;
+  try {
+    const making = { projectId: sender.projectId, name, cron: cron.expression, timeZone, provider, mode, root, prompt, from, expiresAt };
+    pending = keepPending(cli, making, deps.clock);
+  } catch (error) {
+    return refused("record-failed", detailText.pendingNotWritten(error));
+  }
+
   const expiresIn = `${Math.round(expiryMs / SECOND)}s`;
-  const fullName = scheduleName(name, cron.expression);
   const args = [
     "schedule",
     "create",
@@ -171,26 +184,25 @@ export async function newSchedule(
     expiresIn,
     "--no-archive-on-finish",
     "--name",
-    fullName,
+    pending.name,
     "--json",
     "--",
     prompt,
   ];
-  const gated = await deps.gate({ effect: "create-schedule", project: sender.projectId, rules });
-  if (gated !== null) return refused(gated.reason, gated.detail);
   const created = await runPaseo(args, deps.env, deps.cliLimits);
   // Paseo may have made the schedule even though the call failed, also later: it is looked for until
-  // it is found and deleted or can no longer appear, and counts toward the cap until then.
+  // it is found and deleted or can no longer appear, and its entry counts toward the cap until then.
   const leftBehind = async () => {
-    const made: Made = { name: fullName, cron: cron.expression, timeZone, provider, mode, root, prompt, from };
-    const due = new Date(deps.clock().getTime() + deps.cliLimits.cliMs);
-    const entry = pendingFor(deps.store.secret, sender.projectId, made, due, new Date(from + expiryMs));
-    const looked = await firstLook(cli, entry, deps.clock);
-    return [detailText.leftBehind(looked.result), detailText.later(looked.later)].filter((part) => part !== null).join("; ");
+    const looked = await firstLook(cli, pending, deps.clock);
+    return [detailText.leftBehind(looked.result), detailText.later(looked.settled)].filter((part) => part !== null).join("; ");
   };
   if (!created.ok) {
     const failed = detailText.cli("create", created.why);
-    if (created.why.kind === "not-started") return refused("cli-failed", failed);
+    if (created.why.kind === "not-started") {
+      // No CLI ran, so there is no schedule the entry could stand for.
+      forgetPending(cli, pending);
+      return refused("cli-failed", failed);
+    }
     return refused("cli-failed", `${failed}; ${await leftBehind()}`);
   }
   const id = (created.output as { id?: unknown } | null)?.id;
@@ -204,24 +216,29 @@ export async function newSchedule(
       projectId: sender.projectId,
       createdBy: sender.agentId,
       created: deps.now.toISOString(),
-      expiresAt: new Date(from + expiryMs).toISOString(),
+      expiresAt: expiresAt.toISOString(),
     });
   } catch (error) {
-    // A schedule the plugin cannot record is one it could never list, delete or tidy up.
-    const deleted = await runPaseo(["schedule", "delete", id, "--json"], deps.env, deps.cliLimits);
-    // Kept in memory until it is deleted, so it counts toward the cap while it may exist.
-    if (deleted.ok) {
-      try {
-        deps.store.removeAgentSchedules(new Set([id]));
-      } catch {
-        // Removed in memory; the file never held it.
-      }
+    // A schedule the plugin cannot record is one it could never list, delete or tidy up. The store
+    // keeps in memory what it could not write; it is taken out again, so the schedule is not recorded.
+    try {
+      deps.store.removeAgentSchedules(new Set([id]));
+    } catch {
+      // Removed in memory; the file never held it.
     }
+    const deleted = await runPaseo(["schedule", "delete", id, "--json"], deps.env, deps.cliLimits);
+    // While it could not be deleted, its pending clean-up stays: the schedule counts toward the cap
+    // and is looked for again like any left-behind one, also after a restart.
+    if (deleted.ok) forgetPending(cli, pending);
     return refused("record-failed", detailText.unrecorded(id, error, deleted.ok ? null : deleted.why));
   }
+  // Recorded: the entry stands for nothing any more.
+  const forgotten = forgetPending(cli, pending);
 
   const push = await tellOwner(deps, sender, id);
-  const detail = [dropped, detailText.push(push)].filter((part) => part !== null).join("; ");
+  const detail = [dropped, forgotten === null ? null : detailText.pendingNotRemoved(forgotten.error), detailText.push(push)]
+    .filter((part) => part !== null)
+    .join("; ");
   return { response: RESPONSES.scheduled(id), schedule: id, promptBytes, reason: null, detail };
 }
 
