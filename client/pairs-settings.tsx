@@ -3,6 +3,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { pairNotesRpc, type Lists, type PairNotes } from "../shared/rpc";
 import { sameProjectAllowed, type PairRule } from "../shared/settings";
+import { pairTargets } from "./draft";
 import { usePage } from "./save";
 
 const PAIRS_INFO =
@@ -85,7 +86,8 @@ export function ProjectPairs({
   const [mode, setMode] = useState(DEFAULT_MODE);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const targets = lists.projects;
+  const targets = useMemo(() => pairTargets(lists.projects), [lists]);
+  const unoffered = lists.projects.length - targets.length;
   const targetOptions = useMemo(
     () => [
       { label: "Choose a project", value: NONE },
@@ -174,6 +176,7 @@ export function ProjectPairs({
       <SettingsCard>
         <SettingsSelect
           label="To project"
+          hint={unoffered > 0 ? "Projects without a root path are not offered: no agent can be started there." : undefined}
           value={to}
           options={targetOptions}
           onValueChange={setTo}

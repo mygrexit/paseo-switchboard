@@ -180,7 +180,7 @@ the owner, with the text between two markers. The answer is `202 { "thread": "<a
 unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
 `404`. So that a rule that cannot work does not go unnoticed, the dialog notes each reason on the
 rule: a project Paseo no longer lists, a target project without a root path, or a provider or model
-Paseo does not offer (as in the dialog's form). The notes
+Paseo does not offer (as in the dialog's form, which offers no target without a root path). The notes
 only inform; the rule stays as it is. The receiving project's dialog shows the rule without changing it.
 
 A chat may also wake another chat in its own project, but only in a project whose switch for messages

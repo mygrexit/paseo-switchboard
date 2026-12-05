@@ -1,10 +1,11 @@
 // #61: the settings page edits stages 2 and 3 per project, and lists removed projects with Remove.
+// #75: the pair form does not offer a target project without a root path.
 // Expected values come from the tickets: a removed project is an ID with settings left (a pair rule from or to it,
 // an own-project entry, a stage-3 entry) that Paseo's project list, read successfully, does not contain; Remove
 // leaves none of them and changes nothing else; with the list unreadable nothing is removed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedFields, projectSummary, removedProjects, withoutProject } from "../client/draft";
+import { changedFields, pairTargets, projectSummary, removedProjects, withoutProject } from "../client/draft";
 
 type Settings = Parameters<typeof changedFields>[1];
 
@@ -74,5 +75,17 @@ test("the summary names the targets, the projects it receives from, the own-proj
   assert.equal(
     projectSummary({ ...SAVED, pairs: [], allowSameProject: {}, agentSchedules: {} }, GAMMA, name, 0),
     "may message no project · receives from no project · own project off · schedules off, 0 of 3",
+  );
+});
+
+test("the pair form offers as a target only projects with a root path", () => {
+  const projects = [
+    { projectId: ALPHA, name: "Alpha", rootPath: "/projects/alpha" },
+    { projectId: BETA, name: "Beta", rootPath: "" },
+    { projectId: GAMMA, name: "Gamma", rootPath: "/projects/gamma" },
+  ];
+  assert.deepEqual(
+    pairTargets(projects).map((p) => p.projectId),
+    [ALPHA, GAMMA],
   );
 });

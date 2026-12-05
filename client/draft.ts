@@ -10,7 +10,7 @@ import {
 
 /**
  * The settings page's pure logic, tested without a UI: the typed values as one draft, and what the page shows
- * and saves per project (summary, removed projects, Remove). The page locks its inputs
+ * and saves per project (summary, removed projects, Remove, the pair form's targets). The page locks its inputs
  * while a save runs, so a draft never changes between the start and the end of a save.
  *
  * A draft holds only the text of fields typed since they were last saved or discarded. Nothing else is
@@ -182,6 +182,14 @@ export function withoutProject(values: Settings, projectId: string): Settings {
   const { [projectId]: _rules, ...agentSchedules } = values.agentSchedules;
   const pairs = values.pairs.filter((rule) => rule.fromProject !== projectId && rule.toProject !== projectId);
   return { ...values, allowSameProject, pairs, agentSchedules };
+}
+
+/**
+ * The projects the pair form offers as a target: those with a root path, since a message agent cannot be
+ * started in one without. The server's root-path note on pair rules uses the same test.
+ */
+export function pairTargets<P extends { rootPath: string }>(projects: readonly P[]): P[] {
+  return projects.filter((p) => p.rootPath !== "");
 }
 
 /** The names of `ids` other than `self`, each once, sorted; or "no project". */
