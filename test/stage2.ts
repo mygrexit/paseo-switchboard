@@ -128,7 +128,7 @@ export function secretsOf(host: Host, tokens: string[], exchanges: Exchange[]): 
     }
   }
   // Without a private folder there is no secret and no badge.
-  if (existsSync(join(dataDir(host), "secret")) && existsSync(join(dataDir(host), "installation-id"))) {
+  if (existsSync(join(dataDir(host), "secret"))) {
     credential("secret", stored(host).secret);
     for (const id of agentIds) credential(`badge of ${id}`, badgeOf(host, id));
   }
@@ -211,18 +211,15 @@ export async function listening(port: number): Promise<boolean> {
   }
 }
 
-/** The secret and installation ID as stored in the private folder. */
-export function stored(host: Host): { secret: string; installationId: string } {
-  return {
-    secret: readFileSync(join(dataDir(host), "secret"), "utf8"),
-    installationId: readFileSync(join(dataDir(host), "installation-id"), "utf8"),
-  };
+/** The secret as stored in the private folder. */
+export function stored(host: Host): { secret: string } {
+  return { secret: readFileSync(join(dataDir(host), "secret"), "utf8") };
 }
 
-/** The spec's badge: HMAC-SHA256(secret, installationId + ":" + agentId), hex. */
+/** The GLOSSARY's badge: HMAC-SHA256 with the secret over `["badge", <agent ID>]` (JSON), hex. */
 export function badgeOf(host: Host, agentId: string): string {
-  const { secret, installationId } = stored(host);
-  return createHmac("sha256", Buffer.from(secret, "hex")).update(`${installationId}:${agentId}`).digest("hex");
+  const { secret } = stored(host);
+  return createHmac("sha256", Buffer.from(secret, "hex")).update(JSON.stringify(["badge", agentId])).digest("hex");
 }
 
 export const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");

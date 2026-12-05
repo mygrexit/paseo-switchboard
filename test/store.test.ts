@@ -15,29 +15,26 @@ test("on first start the plugin creates $PASEO_HOME/plugin-data/switchboard, mod
   assert.equal(mode(dir), 0o700);
 });
 
-test("the folder holds a 32-byte secret and an installation ID, each 0600", (t) => {
+test("the folder holds a 32-byte secret, 0600", (t) => {
   const { host } = start(t);
-  const { secret, installationId } = stored(host);
+  const { secret } = stored(host);
   assert.equal(Buffer.from(secret, "hex").length, 32);
   assert.match(secret, /^[0-9a-f]{64}$/);
-  assert.ok(installationId.trim().length > 0);
   assert.equal(mode(join(dataDir(host), "secret")), 0o600);
-  assert.equal(mode(join(dataDir(host), "installation-id")), 0o600);
 });
 
-test("files are written atomically: no temporary file is left in the folder", (t) => {
+test("files are written atomically: no temporary file is left in the folder, and no installation ID is created", (t) => {
   const { host } = start(t);
-  assert.deepEqual(readdirSync(dataDir(host)).sort(), ["installation-id", "secret"]);
+  assert.deepEqual(readdirSync(dataDir(host)).sort(), ["secret"]);
 });
 
-test("two installations get different secrets and installation IDs", (t) => {
+test("two installations get different secrets", (t) => {
   const a = start(t).host;
   const b = start(t).host;
   assert.notEqual(stored(a).secret, stored(b).secret);
-  assert.notEqual(stored(a).installationId, stored(b).installationId);
 });
 
-test("a restart keeps the secret and the installation ID", async (t) => {
+test("a restart keeps the secret", async (t) => {
   const first = start(t);
   const before = stored(first.host);
   await first.stop();

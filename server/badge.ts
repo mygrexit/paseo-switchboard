@@ -8,12 +8,14 @@ export const BADGE_VARIABLE = "SWITCHBOARD_BADGE";
 
 export interface BadgeKey {
   readonly secret: Buffer;
-  readonly installationId: string;
 }
 
-/** `HMAC-SHA256(secret, installationId + ":" + agentId)`, hex. Synchronous. */
+/**
+ * `HMAC-SHA256(secret, JSON.stringify(["badge", agentId]))`, hex. Synchronous. The tag `"badge"` keeps
+ * badges apart from the other signatures made with the secret.
+ */
 export function badgeFor(key: BadgeKey, agentId: string): string {
-  return createHmac("sha256", key.secret).update(`${key.installationId}:${agentId}`, "utf8").digest("hex");
+  return createHmac("sha256", key.secret).update(JSON.stringify(["badge", agentId]), "utf8").digest("hex");
 }
 
 export function sha256(text: string): Buffer {

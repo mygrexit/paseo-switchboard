@@ -51,7 +51,7 @@ such a behaviour, read the source first and update the facts in the same pull re
   time but the rate limit is decided on it, so a schedule's runs and the cap are refused only after the `ls`
   (`ANY_BUT_LS`). To move it, advance `time` during a read: the in-process fake's `begin` for an `ls`,
   `duringCreate`, or a wrapped `setMetadata`.
-- **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
+- **Restart in a stage-3 test.** Copy `secret` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
 - **Schedule names carry a signed mark.** Every create's `--name` ends in
   " #<project ID>.<random>.<expiry>.<signature>" (`MARK_FORM` in `test/stage3.ts`, its groups in that order),
