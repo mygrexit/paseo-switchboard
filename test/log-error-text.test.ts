@@ -7,9 +7,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { Server } from "node:net";
 import { join } from "node:path";
+import { inProcessPaseo } from "./fake-paseo";
 import { createHost, type Host } from "./harness";
-import { TOKEN, dataDir, freePort, start, type Started } from "./stage2";
-import { ready, recordFile } from "./stage3";
+import { NOW, TOKEN, dataDir, freePort, start, type Started } from "./stage2";
+import { pendingFile, ready, recordFile } from "./stage3";
 
 /** The log lines that carry `marker`; a test expects none. */
 const carrying = (host: Host, marker: string) => host.logs.filter((line) => line.includes(marker));
@@ -135,6 +136,49 @@ test("a schedule deleted from the settings screen whose entry cannot be removed:
   assert.match(
     lineWith(host, "deleted from the settings screen"),
     /^switchboard: agent schedule a0000001 deleted from the settings screen; its entry not removed: error \(E[A-Z]+\)$/,
+  );
+  assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
+});
+
+/** Puts a folder where the list of pending clean-ups belongs: the atomic write cannot replace it, and the file system's message names both paths. */
+function blockPendingFile(host: Host): void {
+  rmSync(pendingFile(host));
+  mkdirSync(pendingFile(host));
+}
+
+test("a recorded schedule whose pending clean-up cannot be removed: the log line gives the error's code, not its message", async (t) => {
+  const host = createHost();
+  // The create's entry is written before the CLI call and removed after the record. The in-process
+  // fake blocks the file while the create is under way, so the write succeeds and the removal fails.
+  const paseo = inProcessPaseo({
+    now: () => NOW,
+    begin: async (call) => {
+      if (call.argv[1] === "create") blockPendingFile(host);
+    },
+  });
+  t.after(paseo.install());
+  const { create } = await ready(t, {}, {}, host);
+  assert.equal((await create()).status, 202);
+  assert.match(
+    lineWith(host, "request from agent agent-1"),
+    /: schedule a0000001, text \d+ bytes: 202; pending clean-up not removed: error \(E[A-Z]+\); push sent$/,
+  );
+  assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
+});
+
+test("a look whose cleared pending clean-up cannot be removed: the log line gives the error's code, not its message", async (t) => {
+  const { host, create, list, cli } = await ready(t);
+  // A create that leaves its schedule behind, and a first look that cannot delete it: the entry stays.
+  cli.answer("create", { kind: "created-then", then: "exit" });
+  cli.answer("delete", { kind: "exit", code: 1 });
+  assert.equal((await create()).status, 404);
+  // The next request's look deletes the schedule, and then cannot remove the entry it cleared.
+  cli.answer("delete", { kind: "paseo" });
+  blockPendingFile(host);
+  assert.equal((await list()).status, 200);
+  assert.match(
+    lineWith(host, "list of schedules"),
+    /: 200; pending clean-up: a0000001 deleted, 1 cleared, 0 dropped, 0 kept; not removed: error \(E[A-Z]+\)$/,
   );
   assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
 });
