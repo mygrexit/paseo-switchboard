@@ -8,7 +8,7 @@ import { createHost, type FakeAgent, type Host } from "./harness";
 function start(t: TestContext): Host {
   const host = createHost();
   t.after(() => host.restoreConsole());
-  const stop = createPlugin(host.server, { now: () => new Date("2026-12-04T08:30:00.000Z") });
+  const stop = createPlugin(host.server, { now: () => new Date("2026-12-04T08:30:00.000Z"), env: { PASEO_HOME: host.dir } });
   t.after(() => stop());
   return host;
 }

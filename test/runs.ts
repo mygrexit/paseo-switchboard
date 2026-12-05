@@ -11,7 +11,7 @@ export function start(t: TestContext, settings: unknown = { schedules: [{ schedu
   const host = createHost();
   t.after(() => host.restoreConsole());
   host.setSettings(settings);
-  const stop = createPlugin(host.server, { now: () => new Date(NOW) });
+  const stop = createPlugin(host.server, { now: () => new Date(NOW), env: { PASEO_HOME: host.dir } });
   t.after(() => stop());
   return host;
 }
