@@ -52,7 +52,9 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
   const message = (body: unknown, agentId = "agent-1") => send(port, { headers: headers(agentId), body: JSON.stringify(body) });
   /** An accepted message from agent-1 (Alpha) to Beta, or from agent-2 (Beta) to Alpha. */
   const allowed = (agentId = "agent-1") => message({ to: agentId === "agent-2" ? "Alpha" : "Beta", text: "hello" }, agentId);
-  return { ...started, port, time, headers, message, allowed };
+  /** A request with a wrong service token: the body every identity refusal gets. */
+  const refusal = () => send(port, { headers: { ...headers(), authorization: "Bearer wrong" }, body: JSON.stringify({ to: "Beta", text: "x" }) });
+  return { ...started, port, time, headers, message, allowed, refusal };
 }
 
 test("settings: rateLimitPerHour is 6 by default", async (t) => {
@@ -183,3 +185,79 @@ test("a rate limit that is not a whole number from 1 up makes the settings inval
   }
   assert.equal(schema.safeParse({ rateLimitPerHour: 1 }).success, true);
 });
+
+type Ready = Awaited<ReturnType<typeof ready>>;
+
+/** Ways Paseo can fail or answer nonsense while a message is decided; each returns its undo. */
+const BREAKAGES: Record<string, (host: Ready["host"]) => () => void> = {
+  "the sender lookup rejects": (host) => {
+    host.fail.refresh = true;
+    return () => (host.fail.refresh = false);
+  },
+  "agents.ref throws synchronously": (host) => {
+    const ref = host.paseo.agents.ref;
+    host.paseo.agents.ref = () => {
+      throw new Error("ref exploded");
+    };
+    return () => (host.paseo.agents.ref = ref);
+  },
+  "the sender lookup answers without an agent": (host) => {
+    const ref = host.paseo.agents.ref;
+    host.paseo.agents.ref = (id: string) => ({ ...ref(id), refresh: async () => ({ agent: null, project: null }) }) as never;
+    return () => (host.paseo.agents.ref = ref);
+  },
+  "the settings read rejects": (host) => {
+    host.fail.settingsRead = true;
+    return () => (host.fail.settingsRead = false);
+  },
+  "the project list throws synchronously": (host) => {
+    const list = host.paseo.projects.list;
+    host.paseo.projects.list = () => {
+      throw new Error("list exploded");
+    };
+    return () => (host.paseo.projects.list = list);
+  },
+  "the project list answers nonsense": (host) => {
+    const list = host.paseo.projects.list;
+    host.paseo.projects.list = async () => ({ projects: null }) as never;
+    return () => (host.paseo.projects.list = list);
+  },
+  "create throws synchronously": (host) => {
+    const create = host.paseo.agents.create;
+    host.paseo.agents.create = () => {
+      throw new Error("create exploded");
+    };
+    return () => (host.paseo.agents.create = create);
+  },
+  "create answers without an agent": (host) => {
+    const create = host.paseo.agents.create;
+    host.paseo.agents.create = async () => null as never;
+    return () => (host.paseo.agents.create = create);
+  },
+  "the record write and the archive both fail": (host) => {
+    host.fail.setMetadata = true;
+    host.fail.archiveAgent = true;
+    return () => {
+      host.fail.setMetadata = false;
+      host.fail.archiveAgent = false;
+    };
+  },
+};
+
+for (const [what, breakage] of Object.entries(BREAKAGES)) {
+  test(`when ${what}, the answer is the same 404, it is logged, and the sender's next request is served`, async (t) => {
+    const ready_ = await ready(t);
+    const { host, allowed, refusal } = ready_;
+    const expected = await refusal();
+    const undo = breakage(host);
+    const before = host.logs.length;
+    const reply = await allowed();
+    undo();
+    assert.equal(reply.status, 404);
+    assert.equal(reply.body, expected.body);
+    const lines = host.logs.slice(before);
+    assert.equal(lines.length >= 1, true, "logged");
+    assert.ok(lines.some((line) => line.includes("404")), lines.join("\n"));
+    assert.equal((await allowed()).status, 202);
+  });
+}

@@ -78,6 +78,7 @@ export interface Failures {
   createAgent: boolean;
   listProjects: boolean;
   providers: boolean;
+  settingsRead: boolean;
 }
 
 export const prompt = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "user_message", text }, turnId });
@@ -123,6 +124,7 @@ export function createHost() {
     createAgent: false,
     listProjects: false,
     providers: false,
+    settingsRead: false,
   };
   /** Projects in Paseo's list, besides those derived from workspaces. Order is creation order. */
   const projects = new Map<string, FakeProject>();
@@ -419,6 +421,7 @@ export function createHost() {
       settingsDefinition = definition;
       return {
         async read() {
+          if (fail.settingsRead) throw new Error("settings read failed");
           if (hang.settingsRead) return new Promise<never>(() => {});
           return settingsState();
         },
