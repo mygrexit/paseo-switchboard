@@ -1,7 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
-import { deleteSchedule, readCurrent, type ListedSchedule } from "./agent-schedules";
+import { deleteSchedule, readCurrent, scheduleRow, type ListedSchedule } from "./agent-schedules";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
 import { readLists } from "./lists";
@@ -17,7 +17,7 @@ export interface RpcLimits {
   rpcCliMs: number;
 }
 
-export const DEFAULT_RPC_LIMITS: RpcLimits = { rpcCliMs: 20_000 };
+const DEFAULT_RPC_LIMITS: RpcLimits = { rpcCliMs: 20_000 };
 
 export interface PluginDeps {
   /** The clock; replaceable for tests. */
@@ -102,22 +102,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     let rows: ReadonlyMap<string, ListedSchedule> | null = null;
     if (store.agentSchedules().length > 0) {
       const read = await readCurrent(rpcCli(store));
-      if (read.ok) rows = read.rows;
-      else log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
+      if (!read.ok) log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
+      else {
+        rows = read.rows;
+        if (read.dropped !== null) log(rpcText.detail(agentSchedulesRpc.name, read.dropped));
+      }
     }
     return {
-      schedules: store.agentSchedules().map(({ id, projectId, createdBy, created, expiresAt }) => {
-        const listed = rows?.get(id);
+      schedules: store.agentSchedules().map((entry) => {
+        const listed = rows?.get(entry.id);
         return {
-          id,
-          projectId,
-          createdBy,
-          created,
-          expiresAt,
-          name: listed?.name ?? null,
-          cron: listed?.cron ?? null,
-          timezone: listed?.timezone ?? null,
-          nextRunAt: listed?.nextRunAt ?? null,
+          ...scheduleRow(entry, listed),
+          projectId: entry.projectId,
+          createdBy: entry.createdBy,
+          created: entry.created,
           status: listed?.status ?? null,
         };
       }),

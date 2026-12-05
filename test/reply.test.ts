@@ -273,6 +273,19 @@ test("the body names no thread: a thread or agent field in the body is ignored",
   assert.equal(sendsInto(host, "agent-1").length, 1);
 });
 
+test("a Paseo error on the reply's send that repeats the reply text never puts the text in the log", async (t) => {
+  const { host, thread, reply } = await ready(t);
+  const holder = await thread();
+  const text = "The invoice number is 2026-0815 and it is paid";
+  host.fail.send = new Error(`could not queue: ${text}`);
+  const before = host.logs.length;
+  assert.equal((await reply(holder, { text })).status, 404);
+  const lines = host.logs.slice(before).join("\n");
+  assert.ok(!lines.includes(text), "the text reached the log");
+  assert.ok(!lines.includes("could not queue"), "the error's message reached the log");
+  assert.ok(lines.includes("send-failed"), "the failure is logged");
+});
+
 test("the count comes before the send: a failed record write sends nothing, a failed send still uses up the reply", async (t) => {
   const { host, thread, reply, refusal } = await ready(t, {}, { limits: { paseoCallMs: 100 } });
   const expected = await refusal();
@@ -309,7 +322,7 @@ test("when the original chat cannot be looked up, the answer is the same 404, no
   host.paseo.agents.ref = ref;
   assert.equal(answer.status, 404);
   assert.equal(answer.body, expected.body);
-  assert.ok(host.logs.slice(before).some((line) => line.includes("lookup failed") && line.includes("404")), "logged");
+  assert.ok(host.logs.slice(before).some((line) => line.includes("(lookup-failed)") && line.includes("404")), "logged");
   assert.equal(recordOf(host, holder).replies, 0);
   assert.equal((await reply(holder)).status, 202);
 });

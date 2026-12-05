@@ -458,6 +458,14 @@ test("a name over 80 characters, or not a string, gets 404 and no CLI call; 80 c
   assert.equal(argv[argv.indexOf("--name") + 1], `Switchboard: ${"n".repeat(80)}`);
 });
 
+test("a name's 80 characters are counted as characters, not UTF-16 units: 80 emoji are accepted, 81 refused", async (t) => {
+  const { create, cli, port } = await ready(t);
+  await refusedWithoutCli(cli, await create({ ...VALID, name: "😀".repeat(81) }), 404, "81 emoji", port);
+  assert.equal((await create({ ...VALID, name: "😀".repeat(80) })).status, 202);
+  const argv = creates(cli)[0]!.argv;
+  assert.equal(argv[argv.indexOf("--name") + 1], `Switchboard: ${"😀".repeat(80)}`);
+});
+
 test("without a name the schedule is named after its cron expression, never after the prompt", async (t) => {
   const { create, cli } = await ready(t);
   const { name: _name, ...withoutName } = VALID;

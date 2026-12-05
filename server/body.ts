@@ -2,6 +2,7 @@
 // declared length over the cap is refused before a byte is read; an undeclared or understated one
 // stops being read as soon as the running count passes the cap.
 import type { IncomingMessage } from "node:http";
+import { requestError } from "./texts";
 
 /** The body cap: 16 KB. */
 export const BODY_CAP = 16 * 1024;
@@ -41,7 +42,7 @@ export function readBody(req: IncomingMessage, cap: number = BODY_CAP): Promise<
     }
     function onClose() {
       stop();
-      reject(new Error("the client closed the request before its end"));
+      reject(requestError.clientClosed());
     }
     req.on("data", onData);
     req.on("end", onEnd);

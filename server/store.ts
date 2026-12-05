@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { storeText } from "./texts";
 
 const SECRET_FILE = "secret";
 const INSTALLATION_FILE = "installation-id";
@@ -88,8 +89,8 @@ export class StoreRefused extends Error {}
 function ensurePrivateDir(dir: string, uid: number | undefined): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const st = lstatSync(dir);
-  if (st.isSymbolicLink() || !st.isDirectory()) throw new StoreRefused(`${dir} is a symlink or not a folder`);
-  if (uid !== undefined && st.uid !== uid) throw new StoreRefused(`${dir} belongs to another user (uid ${st.uid})`);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new StoreRefused(storeText.notAFolder(dir));
+  if (uid !== undefined && st.uid !== uid) throw new StoreRefused(storeText.otherUser(dir, st.uid));
   if ((st.mode & 0o777) !== 0o700) chmodSync(dir, 0o700);
 }
 
@@ -100,13 +101,13 @@ function readPrivate(path: string, uid: number | undefined): string | null {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    if ((error as NodeJS.ErrnoException).code === "ELOOP") throw new StoreRefused(`${path} is a symlink`);
+    if ((error as NodeJS.ErrnoException).code === "ELOOP") throw new StoreRefused(storeText.symlink(path));
     throw error;
   }
   try {
     const st = fstatSync(fd);
-    if (!st.isFile()) throw new StoreRefused(`${path} is not a file`);
-    if (uid !== undefined && st.uid !== uid) throw new StoreRefused(`${path} belongs to another user (uid ${st.uid})`);
+    if (!st.isFile()) throw new StoreRefused(storeText.notAFile(path));
+    if (uid !== undefined && st.uid !== uid) throw new StoreRefused(storeText.otherUser(path, st.uid));
     if ((st.mode & 0o777) !== 0o600) fchmodSync(fd, 0o600);
     return readFileSync(fd, "utf8");
   } finally {
@@ -144,7 +145,7 @@ function readOrCreate(path: string, uid: number | undefined, valid: RegExp, crea
     writePrivate(path, value);
     return value;
   }
-  if (!valid.test(existing)) throw new StoreRefused(`${path} is malformed`);
+  if (!valid.test(existing)) throw new StoreRefused(storeText.malformed(path));
   return existing;
 }
 
@@ -158,7 +159,7 @@ export function openPrivateStore(dir: string, uid: number | undefined): PrivateS
   const installationId = readOrCreate(join(dir, INSTALLATION_FILE), uid, INSTALLATION_ID, () => randomUUID());
   const tokenPath = join(dir, TOKEN_HASH_FILE);
   const storedHash = readPrivate(tokenPath, uid);
-  if (storedHash !== null && !HEX_32.test(storedHash)) throw new StoreRefused(`${tokenPath} is malformed`);
+  if (storedHash !== null && !HEX_32.test(storedHash)) throw new StoreRefused(storeText.malformed(tokenPath));
   let tokenHash = storedHash === null ? null : Buffer.from(storedHash, "hex");
   const schedulesPath = join(dir, AGENT_SCHEDULES_FILE);
   let schedules = parseAgentSchedules(schedulesPath, readPrivate(schedulesPath, uid));
@@ -173,7 +174,7 @@ export function openPrivateStore(dir: string, uid: number | undefined): PrivateS
     },
     agentSchedules: () => schedules,
     addAgentSchedule(entry) {
-      if (!validEntry(entry) || schedules.length >= AGENT_SCHEDULES_LIMIT) throw new StoreRefused("the agent schedule cannot be recorded");
+      if (!validEntry(entry) || schedules.length >= AGENT_SCHEDULES_LIMIT) throw new StoreRefused(storeText.notRecordable);
       const next = Object.freeze([...schedules, Object.freeze({ ...entry })]);
       ensurePrivateDir(dir, uid);
       writePrivate(schedulesPath, `${JSON.stringify(next, null, 2)}\n`);
@@ -211,10 +212,10 @@ function parseAgentSchedules(path: string, content: string | null): readonly Age
   try {
     value = JSON.parse(content);
   } catch {
-    throw new StoreRefused(`${path} is malformed`);
+    throw new StoreRefused(storeText.malformed(path));
   }
   if (!Array.isArray(value) || value.length > AGENT_SCHEDULES_LIMIT || !value.every(validEntry)) {
-    throw new StoreRefused(`${path} is malformed`);
+    throw new StoreRefused(storeText.malformed(path));
   }
   return Object.freeze(value.map((entry: AgentScheduleEntry) => Object.freeze({ ...entry })));
 }

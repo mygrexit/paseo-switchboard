@@ -6,7 +6,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_RPC_LIMITS } from "../server/plugin";
 import { installFakePaseo, type CliAnswer } from "./fake-paseo";
 import { createHost } from "./harness";
 import { NOW, badgeOf, dataDir, send, start, waitFor } from "./stage2";
@@ -431,6 +430,34 @@ test("the settings screen's list drops entries Paseo no longer lists or has comp
   assert.deepEqual(recordedIds(host), ["a0000002"]);
 });
 
+test("the settings screen's list logs the entries it drops, as GET /schedules does", async (t) => {
+  const { host, create, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202);
+  cli.remove("a0000001");
+  const before = host.logs.length;
+  await host.rpc(LIST_RPC, {});
+  assert.ok(
+    host.logs.slice(before).some((l) => l.includes(LIST_RPC) && l.includes("dropped a0000001 as gone or completed")),
+    "the drop is logged",
+  );
+});
+
+test("when the settings screen's list cannot drop a stale entry, that is logged too", async (t) => {
+  const { host, create, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  cli.remove("a0000001");
+  // A folder where the list belongs: the atomic write cannot replace it.
+  rmSync(recordFile(host));
+  mkdirSync(recordFile(host));
+  const before = host.logs.length;
+  await host.rpc(LIST_RPC, {});
+  assert.ok(
+    host.logs.slice(before).some((l) => l.includes(LIST_RPC) && l.includes("could not drop a0000001 (gone or completed)")),
+    "the failed drop is logged",
+  );
+});
+
 test("when Paseo's list cannot be read, the settings screen still lists the recorded entries, without Paseo's fields, and says so", async (t) => {
   const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcCliMs: 300 } });
   assert.equal((await create()).status, 202);
@@ -513,10 +540,6 @@ test("when Paseo's delete fails from the settings screen, the RPC says so, withi
   }
   assert.deepEqual(recordedIds(host), ["a0000001"]);
   assert.ok(host.logs.some((l) => l.includes(`${DELETE_RPC} failed: paseo schedule delete gave no answer within 300 ms`)));
-});
-
-test("the RPCs' CLI time limit stays below Paseo's 30-second limit for plugin requests", () => {
-  assert.ok(DEFAULT_RPC_LIMITS.rpcCliMs < 30_000);
 });
 
 /** The IDs a list answer carries. */

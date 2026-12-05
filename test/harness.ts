@@ -72,19 +72,22 @@ export interface FakeProvider {
   defaultModeId?: string | null;
 }
 
-/** Things the fake host can be told to fail at. */
+/** Things the fake host can be told to fail at; an Error is thrown as given, `true` throws a fixed one. */
 export interface Failures {
-  refresh: boolean;
-  setMetadata: boolean;
+  refresh: boolean | Error;
+  setMetadata: boolean | Error;
   archiveAgent: boolean;
   archiveWorkspace: boolean;
   listAgents: boolean;
-  createAgent: boolean;
+  createAgent: boolean | Error;
   listProjects: boolean;
   providers: boolean;
   settingsRead: boolean;
-  send: boolean;
+  send: boolean | Error;
 }
+
+/** The error a failing fake call throws: the one the test gave, or a fixed one. */
+const failure = (given: boolean | Error, fixed: string): Error => (given instanceof Error ? given : new Error(fixed));
 
 export const prompt = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "user_message", text }, turnId });
 export const answer = (text: string, turnId?: string): TimelineEntry => ({ item: { type: "assistant_message", text }, turnId });
@@ -221,14 +224,14 @@ export function createHost() {
           id,
           async refresh() {
             calls.push({ op: "agent.refresh", id });
-            if (fail.refresh) throw new Error("refresh failed");
+            if (fail.refresh) throw failure(fail.refresh, "refresh failed");
             if (hang.refresh) return new Promise<never>(() => {});
             const a = resolveAgent(id);
             return a ? { agent: snapshot(a), project: placement(a) } : null;
           },
           async setMetadata(patch: Record<string, Json>) {
             calls.push({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
-            if (fail.setMetadata) throw new Error("metadata write failed");
+            if (fail.setMetadata) throw failure(fail.setMetadata, "metadata write failed");
             if (hang.setMetadata) return new Promise<never>(() => {});
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
@@ -248,7 +251,7 @@ export function createHost() {
           /** As Paseo's client: records the text and the options as given; the text joins the timeline. */
           async send(text: string, options?: Record<string, unknown>) {
             calls.push({ op: "agent.send", id, arg: { text, options: options === undefined ? undefined : structuredClone(options) } });
-            if (fail.send) throw new Error("send failed");
+            if (fail.send) throw failure(fail.send, "send failed");
             if (hang.send) return new Promise<never>(() => {});
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
@@ -319,7 +322,7 @@ export function createHost() {
         if (options.title !== undefined && (options.title.trim().length < 1 || options.title.trim().length > 200)) {
           throw new Error("Agent title must be 1-200 characters");
         }
-        if (fail.createAgent) throw new Error("agent create failed");
+        if (fail.createAgent) throw failure(fail.createAgent, "agent create failed");
         if (hang.create) return new Promise<never>(() => {});
         createdCount++;
         const id = `created-${createdCount}`;

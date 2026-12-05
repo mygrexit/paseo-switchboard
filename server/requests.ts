@@ -3,8 +3,8 @@
 // from `RESPONSES` and logged in one line from `requestText`; an exception anywhere is a 404.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { PluginHookContext, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
-import { agentScheduleRules, type settingsDefinition } from "../shared/settings";
-import { deleteSchedule, readCurrent, type CliDeps } from "./agent-schedules";
+import { agentScheduleRules, type Settings, type settingsDefinition } from "../shared/settings";
+import { deleteSchedule, readCurrent, scheduleRow, type CliDeps } from "./agent-schedules";
 import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
@@ -18,9 +18,9 @@ import {
   RESPONSES,
   detailText,
   log,
+  requestError,
   requestText,
   type DecisionReason,
-  type ListedForAgent,
   type RefusalReason,
   type RequestSubject,
   type Response,
@@ -85,12 +85,10 @@ function routeOf(method: string | undefined, url: string | undefined): { route: 
   return null;
 }
 
-class TimeLimit extends Error {}
-
 function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TimeLimit(`no answer from Paseo within ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(requestError.timeLimit(ms)), ms);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
@@ -170,6 +168,11 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     return queue.run(sender.projectId, () => decideFor(time, paseo, sender, routed.route, routed.schedule, body.bytes));
   }
 
+  /** What the work of every route gets: the Paseo API, the settings as read, the clock, the time limit for Paseo calls. */
+  function routeDeps(paseo: PaseoApi, settings: Settings) {
+    return { paseo, settings, now: deps.now(), within: <T>(promise: Promise<T>) => within(promise, deps.limits.paseoCallMs) };
+  }
+
   /** Checks 6 to 9 and the action, for a request of an identified sender; runs in its project's queue. */
   async function decideFor(
     time: string,
@@ -200,27 +203,14 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     // Check 8: the sending project's rate limit.
     if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
     if (route === "reply") {
-      const outcome = await reply(
-        {
-          paseo,
-          secret: deps.store.secret,
-          settings: settings.values,
-          now: deps.now(),
-          within: (promise) => within(promise, deps.limits.paseoCallMs),
-        },
-        sender,
-        text,
-      );
+      const outcome = await reply({ ...routeDeps(paseo, settings.values), secret: deps.store.secret }, sender, text);
       subject.thread = outcome.thread;
       return decided(outcome.response, outcome.reason, outcome.detail);
     }
     const outcome = await newMessage(
       {
-        paseo,
+        ...routeDeps(paseo, settings.values),
         secret: deps.store.secret,
-        settings: settings.values,
-        now: deps.now(),
-        within: (promise) => within(promise, deps.limits.paseoCallMs),
         withinCreate: (promise) => within(promise, deps.limits.paseoCreateMs),
       },
       sender,
@@ -255,14 +245,11 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if (fields === null) return decided(RESPONSES.badRequest, "bad-body");
     const outcome = await newSchedule(
       {
-        paseo,
+        ...routeDeps(paseo, settings.values),
         store: deps.store,
-        settings: settings.values,
         notifications: deps.notifications,
-        now: deps.now(),
         env: deps.env,
         cliLimits: deps.limits,
-        within: (promise) => within(promise, deps.limits.paseoCallMs),
       },
       sender,
       rules,
@@ -285,15 +272,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if (!read.ok) return decided(RESPONSES.notFound, "cli-failed", detailText.cli("ls", read.why));
     const own = read.current.filter(({ entry }) => entry.projectId === sender.projectId);
     subject.listed = own.length;
-    const schedules: ListedForAgent[] = own.map(({ entry, listed }) => ({
-      id: entry.id,
-      name: listed.name,
-      cron: listed.cron,
-      timezone: listed.timezone,
-      nextRunAt: listed.nextRunAt,
-      expiresAt: entry.expiresAt,
-    }));
-    return decided(RESPONSES.listed(schedules), null, detailText.dropped(read.dropped, read.dropFailed));
+    return decided(RESPONSES.listed(own.map(({ entry, listed }) => scheduleRow(entry, listed))), null, read.dropped);
   }
 
   /** DELETE /schedules/<id>: only an agent schedule recorded for the sender's project reaches the CLI. */
