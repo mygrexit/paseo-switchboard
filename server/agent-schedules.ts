@@ -4,7 +4,7 @@
 // from the plugin's own list reach the CLI, and never anything an agent sent.
 import { runPaseo, type CliFailure, type CliLimits } from "./cli";
 import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
-import { detailText } from "./texts";
+import { detailText, type ListedForAgent } from "./texts";
 
 /** One row of `paseo schedule ls --json`, reduced to what the plugin uses. Never a prompt. */
 export interface ListedSchedule {
@@ -19,6 +19,22 @@ export interface ListedSchedule {
   target: string | null;
   status: string | null;
   nextRunAt: string | null;
+}
+
+/**
+ * What both lists show of a recorded agent schedule, to agents and on the settings screen: the
+ * entry's ID and expiry, and Paseo's name, cron, time zone and next run (null without Paseo's row).
+ * Built from fixed fields only, so no prompt can be among them.
+ */
+export function scheduleRow(entry: AgentScheduleEntry, listed: ListedSchedule | undefined): ListedForAgent {
+  return {
+    id: entry.id,
+    name: listed?.name ?? null,
+    cron: listed?.cron ?? null,
+    timezone: listed?.timezone ?? null,
+    nextRunAt: listed?.nextRunAt ?? null,
+    expiresAt: entry.expiresAt,
+  };
 }
 
 /** A recorded agent schedule that Paseo still lists and has not completed. */

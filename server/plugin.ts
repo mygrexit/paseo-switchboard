@@ -1,7 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
-import { deleteSchedule, readCurrent, type ListedSchedule } from "./agent-schedules";
+import { deleteSchedule, readCurrent, scheduleRow, type ListedSchedule } from "./agent-schedules";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
 import { readLists } from "./lists";
@@ -109,18 +109,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       }
     }
     return {
-      schedules: store.agentSchedules().map(({ id, projectId, createdBy, created, expiresAt }) => {
-        const listed = rows?.get(id);
+      schedules: store.agentSchedules().map((entry) => {
+        const listed = rows?.get(entry.id);
         return {
-          id,
-          projectId,
-          createdBy,
-          created,
-          expiresAt,
-          name: listed?.name ?? null,
-          cron: listed?.cron ?? null,
-          timezone: listed?.timezone ?? null,
-          nextRunAt: listed?.nextRunAt ?? null,
+          ...scheduleRow(entry, listed),
+          projectId: entry.projectId,
+          createdBy: entry.createdBy,
+          created: entry.created,
           status: listed?.status ?? null,
         };
       }),
