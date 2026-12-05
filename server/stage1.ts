@@ -40,7 +40,7 @@ export function createStage1(deps: Stage1Deps) {
         const archived = await archiveRun(writes, event, paseo, scheduleId);
         if (archived.kind === "kept") return stage1Text.notArchived(runId, scheduleId, archived.reason);
         if (archived.kind === "failed") return stage1Text.archiveFailed(runId, scheduleId, archived.error);
-        return stage1Text.archived(runId, scheduleId, await archiveRunWorkspace(writes, event, paseo, scheduleId));
+        return stage1Text.archived(runId, scheduleId, await archiveRunWorkspace(writes, event, paseo, archived));
       }
     }
   }

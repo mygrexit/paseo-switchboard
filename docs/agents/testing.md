@@ -22,9 +22,9 @@ read their doc comments for the knobs. This file holds what the code does not sa
 - **Stage 1: one `start()` per test.** Each fake host captures the console, and stopping two out of order leaves it
   captured. For a case per generated input, use `open`/`close` from `test/runs.ts` and close before the next open.
 - **Stage 1: a change before a write.** `duringMarkerWrite` from `test/runs.ts` runs it while the marker is
-  written. Every write decides the run again (agent, settings, timeline): a report run reads them twice, a silent
-  run that is archived three times (the third after the archive, before its workspace), so count calls
-  accordingly.
+  written. Every write decides the run again: a report run reads agent, settings and timeline twice; a silent
+  run that is archived reads them twice and, before its workspace, agent and settings a third time (not the
+  timeline: Paseo rebuilds an archived agent's timeline), so count calls accordingly.
 - **Rate limit.** A test that sends more than 6 identified requests from one project raises `rateLimitPerHour`.
 - **Routes.** `test/listener.test.ts` lists paths that must answer the identity refusal; a new route updates it.
 - **GET and DELETE bodies.** Node's client sends them unframed; set `content-length` explicitly.

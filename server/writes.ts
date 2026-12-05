@@ -16,7 +16,11 @@
 // - the archive of a silent run (`archiveRun`): `decideRun` after the marker, "archive" for the same
 //   schedule (the last check);
 // - the archive of its workspace (`archiveRunWorkspace`): `decideRun` after the run's archive, again
-//   "archive" for the same schedule, then the list of open agents (workspace protection).
+//   "archive" for the same schedule, then the list of open agents (workspace protection). Reasoned
+//   exception: it reads the run and the settings again but not the timeline, and keeps the last
+//   check's timeline read. A closed, archived run's timeline cannot change, and reading it makes
+//   Paseo reload the archived agent and rebuild its timeline from the provider's history (turn IDs
+//   may differ, the provider may not replay it), which would keep every such workspace.
 //
 // Stage 2 (`decideMessage`, `decideReply`; reads: the project list, the sender, the recipient, the
 // settings last):
@@ -138,7 +142,11 @@ export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
   }
 }
 
-export type RunArchived = { kind: "archived" } | { kind: "kept"; reason: KeptReason } | { kind: "failed"; error: unknown };
+export type RunArchived =
+  /** `decided` is the last check's decision the run was archived on. */
+  | { kind: "archived"; decided: Extract<RunDecision, { row: "archive" }> }
+  | { kind: "kept"; reason: KeptReason }
+  | { kind: "failed"; error: unknown };
 
 /**
  * The last check and the archive of a marked silent run. The decision is three reads in a row (agent,
@@ -150,21 +158,28 @@ export type RunArchived = { kind: "archived" } | { kind: "kept"; reason: KeptRea
 export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoApi, scheduleId: string): Promise<RunArchived> {
   const now = await decideRun(deps, event, paseo, "marked");
   const reason = changed(now, scheduleId, "archive");
-  if (reason !== null) return { kind: "kept", reason };
+  if (reason !== null || now.row !== "archive") return { kind: "kept", reason: reason ?? "not-silent" };
   try {
     await within(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs);
   } catch (error) {
     return { kind: "failed", error };
   }
-  return { kind: "archived" };
+  return { kind: "archived", decided: now };
 }
 
 /**
- * The archive of an archived run's workspace: the run decided again, still "archive" for the same
- * schedule, then the workspace only when no other non-archived agent is in it.
+ * The archive of an archived run's workspace: the run decided again on the agent and the settings as
+ * they are now and the timeline as the last check read it, still "archive" for the same schedule, then
+ * the workspace only when no other non-archived agent is in it.
  */
-export async function archiveRunWorkspace(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoApi, scheduleId: string): Promise<WorkspaceResult> {
-  const now = await decideRun(deps, event, paseo, "archived");
+export async function archiveRunWorkspace(
+  deps: RunWriteDeps,
+  event: TurnAfter,
+  paseo: PaseoApi,
+  archived: Extract<RunArchived, { kind: "archived" }>,
+): Promise<WorkspaceResult> {
+  const { scheduleId } = archived.decided;
+  const now = await decideRun(deps, event, paseo, { archived: archived.decided });
   const reason = changed(now, scheduleId, "archive");
   if (reason !== null || now.row !== "archive") return { kind: "kept-decided", reason: reason ?? "not-silent" };
   const { workspaceId } = now;
