@@ -159,7 +159,7 @@ between projects**, it:
 
 - gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
 - listens on the address and port set there (the IP address of one interface; a busy port or a bad
-  address leaves it off with a log entry);
+  address leaves it off with a log entry, and the **Listener** line on the same page says why);
 - accepts a request only with the service token set on the same page (`Authorization: Bearer …`), the
   agent's ID in `X-Switchboard-Agent` and its badge in `X-Switchboard-Badge`.
 

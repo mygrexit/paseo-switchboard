@@ -25,6 +25,33 @@ export const setTokenRpc = defineRpc({
   output: z.object({ set: z.literal(true) }),
 });
 
+/** Why the stage-2 listener is not listening; `missing`, `address` and `port` are the listener's `TargetProblem`. */
+const NOT_LISTENING_REASONS = [
+  "store-refused",
+  "settings-unread",
+  "settings-invalid",
+  "missing",
+  "address",
+  "port",
+  "bind-failed",
+  "apply-failed",
+] as const;
+
+/**
+ * The stage-2 listener as the plugin last applied the settings: off, listening on an address and
+ * port, or not listening for one reason (a failed bind with the system error code only, never an
+ * error message). Read from memory; `text` is the fixed line the settings screen shows.
+ */
+export const listenerStatusRpc = defineRpc({
+  name: "switchboard.listener.status",
+  input: z.object({}),
+  output: z.discriminatedUnion("state", [
+    z.object({ state: z.literal("off"), text: z.string() }),
+    z.object({ state: z.literal("listening"), address: z.string(), port: z.number().int(), text: z.string() }),
+    z.object({ state: z.literal("not-listening"), reason: z.enum(NOT_LISTENING_REASONS), code: z.string().nullable(), text: z.string() }),
+  ]),
+});
+
 /**
  * Paseo's lists for the pair rules on the settings screen: the projects (by project ID), sorted by
  * name, and the enabled providers with their models and modes, read through the host's Paseo API.

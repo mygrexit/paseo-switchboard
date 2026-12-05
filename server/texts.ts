@@ -8,6 +8,7 @@ import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
 import type { Effect } from "./gate";
+import type { ListenerStatus, NotListeningReason } from "./stage2";
 
 const PREFIX = "switchboard:";
 const ERROR_LIMIT = 160;
@@ -22,12 +23,21 @@ function brief(error: unknown): string {
 /** An error code or class name a request's log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
+const codeOf = (error: unknown): unknown =>
+  typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+
+/** An error's code (such as `EADDRINUSE`) when it is a plain word, else null. Never its message. */
+export function errorCode(error: unknown): string | null {
+  const code = codeOf(error);
+  return typeof code === "string" && PLAIN_WORD.test(code) ? code : null;
+}
+
 /**
  * An error as a request's log line carries it: a fixed word with the error's code, or else its class
  * name, when that is a plain word or a whole number. Never its message.
  */
 function failureOf(error: unknown): string {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  const code = codeOf(error);
   if ((typeof code === "string" && PLAIN_WORD.test(code)) || Number.isSafeInteger(code)) return `error (${String(code)})`;
   const name = error instanceof Error ? error.name : null;
   return name !== null && PLAIN_WORD.test(name) ? `error (${name})` : "error";
@@ -183,6 +193,29 @@ export const listenerText = {
         ? `${PREFIX} the listen address is not the IP address of one interface, the listener stays off`
         : `${PREFIX} the listen port is not a number from 1 to 65535, the listener stays off`,
 };
+
+const NOT_LISTENING: Record<NotListeningReason, string> = {
+  "store-refused": "the plugin's private folder cannot be used",
+  "settings-unread": "the settings could not be read",
+  "settings-invalid": "the settings document is invalid",
+  missing: "the listen address or port is not set",
+  address: "the listen address is not accepted; it must be the IP address of one interface, not 0.0.0.0 or ::",
+  port: "the listen port is not accepted; it must be a whole number from 1 to 65535",
+  "bind-failed": "the address and port could not be bound",
+  "apply-failed": "applying the settings failed",
+};
+
+/** The settings screen's line for the listener status: fixed words, the address and port, at most an error code. */
+export function listenerStatusText(status: ListenerStatus): string {
+  switch (status.state) {
+    case "off":
+      return "Off: stage 2 is off";
+    case "listening":
+      return `Listening on ${where(status)}`;
+    case "not-listening":
+      return `Not listening: ${NOT_LISTENING[status.reason]}${status.code === null ? "" : ` (${status.code})`}`;
+  }
+}
 
 /** Why a request was refused before its sender was known; fixed words for the log. */
 export type RefusalReason =

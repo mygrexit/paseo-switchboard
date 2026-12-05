@@ -3,7 +3,7 @@
 // handler that throws is answered by the handler's own catch (see `requests.ts`).
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, isIP } from "node:net";
-import { listenerText, log } from "./texts";
+import { errorCode, listenerText, log } from "./texts";
 
 export interface ListenerLimits {
   /** Time for a client to send its headers. */
@@ -50,6 +50,9 @@ const sameTarget = (a: ListenTarget | null, b: ListenTarget | null) =>
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 
+/** Where a move left the listener: listening on its target, closed, or the bind failed with this error code. */
+export type MoveOutcome = { kind: "listening" } | { kind: "closed" } | { kind: "bind-failed"; code: string | null };
+
 export function createListener(limits: ListenerLimits, handler: Handler) {
   let current: { target: ListenTarget; server: Server } | null = null;
   let shutDown = false;
@@ -61,7 +64,8 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
     });
   }
 
-  function open(target: ListenTarget): Promise<Server | null> {
+  /** A listening server, or the error code of a failed bind. */
+  function open(target: ListenTarget): Promise<{ server: Server } | { code: string | null }> {
     const server = createServer(
       {
         headersTimeout: limits.headersTimeoutMs,
@@ -76,7 +80,7 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
       const failed = (error: Error) => {
         log(listenerText.notListening(target, error));
         server.close();
-        resolve(null);
+        resolve({ code: errorCode(error) });
       };
       server.once("error", failed);
       try {
@@ -84,7 +88,7 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
           server.off("error", failed);
           server.on("error", (error) => log(listenerText.serverError(target, error)));
           log(listenerText.listening(target));
-          resolve(server);
+          resolve({ server });
         });
       } catch (error) {
         failed(error instanceof Error ? error : new Error(String(error)));
@@ -103,17 +107,23 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
   return {
     /**
      * Listens on `target`, or nowhere for null. The same target keeps the running listener; any
-     * other closes it first. Never rejects. Callers run one move at a time.
+     * other closes it first. Resolves to where the listener is then; never rejects. Callers run one
+     * move at a time.
      */
-    async moveTo(target: ListenTarget | null): Promise<void> {
-      if (shutDown || sameTarget(current?.target ?? null, target)) return;
+    async moveTo(target: ListenTarget | null): Promise<MoveOutcome> {
+      if (shutDown) return { kind: "closed" };
+      if (sameTarget(current?.target ?? null, target)) return { kind: current ? "listening" : "closed" };
       await closeCurrent();
-      if (target === null) return;
-      const server = await open(target);
-      if (!server) return;
-      current = { target, server };
+      if (target === null) return { kind: "closed" };
+      const opened = await open(target);
+      if (!("server" in opened)) return { kind: "bind-failed", code: opened.code };
+      current = { target, server: opened.server };
       // A shutdown while this one was opening closes it right away.
-      if (shutDown) await closeCurrent();
+      if (shutDown) {
+        await closeCurrent();
+        return { kind: "closed" };
+      }
+      return { kind: "listening" };
     },
     /** Closes the listener for good; later moves do nothing. */
     async shutdown(): Promise<void> {

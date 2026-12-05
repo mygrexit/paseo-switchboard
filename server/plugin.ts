@@ -2,6 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   agentSchedulesRpc,
   deleteAgentScheduleRpc,
+  listenerStatusRpc,
   listsRpc,
   scheduleNotesRpc,
   seenSchedulesRpc,
@@ -18,7 +19,7 @@ import { DEFAULT_REQUEST_LIMITS } from "./requests";
 import { SCHEDULE_LABEL, createStage1 } from "./stage1";
 import { createStage2, type Stage2Limits } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
-import { log, rpcText, stage2Text } from "./texts";
+import { listenerStatusText, log, rpcText, stage2Text } from "./texts";
 import { within } from "./within";
 
 export interface RpcLimits {
@@ -174,6 +175,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   server.handle(tokenStatusRpc, (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
     return { set: store?.tokenHash() != null, usable: store !== null };
+  });
+
+  // From memory only: no Paseo call, no CLI call.
+  server.handle(listenerStatusRpc, (_input, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    const status = stage2.listenerStatus();
+    return { ...status, text: listenerStatusText(status) };
   });
 
   server.handle(setTokenRpc, ({ token }, { paseo }) => {
