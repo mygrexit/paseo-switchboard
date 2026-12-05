@@ -20,6 +20,9 @@
 // 5. Every Paseo read is made in server/reads.ts, which gives each its time limit: elsewhere in server/ and shared/,
 //    no call of .refresh(, agents.list(, projects.list(, providers.snapshot( or settings.read(, and no timeline.
 //    access. A read through a renamed variable is not seen.
+// 6. Every Paseo call gets its time limit in server/reads.ts or in timedWrite in server/writes.ts, whose type requires
+//    a write's late handling: elsewhere in server/ and shared/, within( is called only in the body of timedWrite
+//    (from its declaration to the next line that is a closing brace alone). Its definition is not a call.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
@@ -31,6 +34,8 @@ const WRITES = "server/writes.ts";
 const READS = "server/reads.ts";
 /** The one function outside server/writes.ts that runs Paseo's CLI: the schedule list's reader. */
 const LIST_READER = { file: READS, declaration: /\bfunction\s+readListed\s*\(/ };
+/** The one function outside server/reads.ts that sets a Paseo call's time limit: the timed-write helper. */
+const TIMED_WRITE = { file: WRITES, declaration: /\bfunction\s+timedWrite\s*[<(]/ };
 /** The only modules outside test/ a test may import: the plugin's server entry and the page's pure draft module. */
 const ENTRIES = new Set(["server/plugin", "client/draft"]);
 
@@ -95,13 +100,28 @@ const READ_RULES = [
   [/\bsettings\s*\.\s*read\s*\(/g, READ_WHY],
 ];
 
-/** Rule 4: a call of the CLI, not its definition. */
-const CLI_CALL = /(?<!\bfunction\s+)\brunPaseo\s*\(/g;
-const CLI_CALL_WHY = "runs Paseo's CLI; call runPaseo only in server/writes.ts and in readListed, where each command's success is decided";
+/**
+ * Rules 4 and 6: a call allowed only in one whole file and in one function's body elsewhere; its definition is not a
+ * call.
+ */
+const CONFINED = [
+  {
+    call: /(?<!\bfunction\s+)\brunPaseo\s*\(/g,
+    file: WRITES,
+    body: LIST_READER,
+    why: "runs Paseo's CLI; call runPaseo only in server/writes.ts and in readListed, where each command's success is decided",
+  },
+  {
+    call: /(?<!\bfunction\s+)\bwithin\s*\(/g,
+    file: READS,
+    body: TIMED_WRITE,
+    why: "sets a Paseo call's time limit; a read goes in server/reads.ts, a write through timedWrite with its late handling",
+  },
+];
 
-/** The line numbers of the list reader's body in `lines`, or none when the file has no such function. */
-function listReaderLines(lines) {
-  const start = lines.findIndex((line) => LIST_READER.declaration.test(line));
+/** The line numbers of `body`'s function in `lines`, or none when the file has no such function. */
+function bodyLines(lines, body) {
+  const start = lines.findIndex((line) => body.declaration.test(line));
   if (start === -1) return new Set();
   const end = lines.findIndex((line, i) => i > start && line === "}");
   const last = end === -1 ? start : end;
@@ -131,9 +151,11 @@ for (const file of [...filesIn("server"), ...filesIn("shared")]) {
   for (const [pattern, why] of rules) {
     for (const line of linesOf(text, pattern)) failures.push(`${file}:${line}: ${why}`);
   }
-  if (file === WRITES) continue;
-  const reader = file === LIST_READER.file ? listReaderLines(text.split("\n")) : new Set();
-  for (const line of linesOf(text, CLI_CALL)) if (!reader.has(line)) failures.push(`${file}:${line}: ${CLI_CALL_WHY}`);
+  for (const { call, file: whole, body, why } of CONFINED) {
+    if (file === whole) continue;
+    const allowed = file === body.file ? bodyLines(text.split("\n"), body) : new Set();
+    for (const line of linesOf(text, call)) if (!allowed.has(line)) failures.push(`${file}:${line}: ${why}`);
+  }
 }
 
 if (failures.length > 0) {

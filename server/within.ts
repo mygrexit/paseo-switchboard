@@ -1,4 +1,5 @@
-// The one time limit for Paseo calls. Paseo has no way to cancel a call, so a late result is ignored.
+// The one time limit for Paseo calls. Paseo has no way to cancel a call: a read is limited in `server/reads.ts`, a
+// write through `timedWrite` in `server/writes.ts`, which states what happens when it completes after its limit.
 import { requestError } from "./texts";
 
 /** `promise`, or a rejection with the fixed time-limit error once `ms` have passed without an answer. */

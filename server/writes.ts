@@ -19,11 +19,11 @@
 // - the archive of a silent run (`archiveRun`): `decideRun` after the run record, "archive" for the same
 //   schedule (the last check);
 // - the archive of its workspace (`archiveRunWorkspace`): `decideRun` after the run's archive, again
-//   "archive" for the same schedule, then the list of open agents (workspace protection). Reasoned
-//   exception: it reads the run and the settings again but not the timeline, and keeps the last
-//   check's timeline read. A closed, archived run's timeline cannot change, and reading it makes
-//   Paseo reload the archived agent and rebuild its timeline from the provider's history (turn IDs
-//   may differ, the provider may not replay it), which would keep every such workspace.
+//   "archive" for the same schedule, then the list of open agents (workspace protection). Exception:
+//   it reads the run and the settings again but not the timeline, and keeps the last check's timeline
+//   read. Premise: the run is still archived. A closed, archived run's timeline cannot change, and
+//   reading it makes Paseo reload the archived agent and rebuild its timeline from the provider's
+//   history (turn IDs may differ, the provider may not replay it), which would keep every such workspace.
 //
 // Stage 2 (`decideMessage`, `decideReply`; reads: the project list, the sender, the recipient, the
 // settings last):
@@ -44,10 +44,11 @@
 //
 // Writes that need no Paseo read, and why:
 // - archiving an agent a message created and now discards, and removing its thread record first
-//   (`discardMessageAgent`), also when its create or send completed after the time limit: it undoes
-//   what this request did, and only makes the agent unable to act;
-// - the owner's push about a new agent schedule (`tellOwnerOfSchedule`): it reports a schedule that
-//   exists; no rule the owner can change makes it wrong to tell.
+//   (`discardMessageAgent`), also when its create or send completed after the time limit. Premise: it
+//   only undoes what this request did, and only makes the agent unable to act;
+// - the owner's push about a new agent schedule (`tellOwnerOfSchedule`). Premise: it reports a create
+//   that happened (the owner may have deleted the schedule since); no rule the owner can change makes it
+//   wrong to tell.
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import type { PushLanguage } from "../shared/settings";
 import { SCHEDULE_ID, newMark, scheduleName, type CliDeps } from "./agent-schedules";
@@ -84,6 +85,27 @@ import {
 import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
+
+/**
+ * What a write that completes after its time limit leaves to do: a clean-up run with what the call answered, or why
+ * nothing is needed: it only keeps the plugin from acting (`holds-back`), the push arrives late and is never retried
+ * (`late-push`), it was decided before the call (`decided-before`), the caller counts it as written
+ * (`counts-as-written`), it only takes rights away (`takes-rights-away`), the reply stays counted (`stays-counted`).
+ */
+type LateHandling<T> =
+  | ((completed: T) => Promise<void>)
+  | ("holds-back" | "late-push" | "decided-before" | "counts-as-written" | "takes-rights-away" | "stays-counted");
+
+/**
+ * Every timed Paseo write: `call`, failed with the time-limit error after `ms`, and its late handling. Paseo
+ * cannot cancel a call; a clean-up runs once a call that lost to the limit completes. Detached, so it never
+ * rejects: an unhandled rejection would end the daemon's plugin process.
+ */
+function timedWrite<T>(call: Promise<T>, ms: number, late: LateHandling<T>): Promise<T> {
+  const result = within(call, ms);
+  if (typeof late === "function") result.catch(() => call.then(late).catch(() => undefined));
+  return result;
+}
 
 // ---- stage 1 ----
 
@@ -123,7 +145,8 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
   if (decision.row === "unread") return { kind: "unread", error: decision.error };
   const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
   try {
-    await within(paseo.agents.ref(event.agent.id).setMetadata({ [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } }), deps.paseoCallMs);
+    const record = { [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } };
+    await timedWrite(paseo.agents.ref(event.agent.id).setMetadata(record), deps.paseoCallMs, "holds-back");
   } catch (error) {
     return { kind: "not-marked", scheduleId: decision.scheduleId, error };
   }
@@ -137,9 +160,10 @@ export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
   if (now.push === null) return { kind: "off" };
   const runId = event.agent.id;
   try {
-    const result = await within(
+    const result = await timedWrite(
       deps.notifications.send({ ...now.push, key: `switchboard:run:${runId}`, open: { type: "agent", agentId: runId } }),
       deps.paseoCallMs,
+      "late-push",
     );
     return { kind: result.status };
   } catch (error) {
@@ -164,7 +188,7 @@ export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: Pa
   const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "archive");
   if (typeof now === "string") return { kind: "kept", reason: now };
   try {
-    await within(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs);
+    await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
   } catch (error) {
     return { kind: "failed", error };
   }
@@ -195,7 +219,7 @@ export async function archiveRunWorkspace(
     return { kind: "kept-unknown", workspaceId };
   }
   try {
-    const result = await within(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs);
+    const result = await timedWrite(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs, "decided-before");
     if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };
     return { kind: "archived", workspaceId };
   } catch (error) {
@@ -237,36 +261,25 @@ export async function createMessageAgent(
     labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId },
   });
   try {
-    return { ok: true, made: { agentId: idOf(await within(creating, ctx.limits.paseoCreateMs)), targetProject, rule }, targetProject };
+    const late = (created: unknown) => archiveLate(ctx, idOf(created), requestText.lateAgent);
+    return { ok: true, made: { agentId: idOf(await timedWrite(creating, ctx.limits.paseoCreateMs, late)), targetProject, rule }, targetProject };
   } catch (error) {
-    archiveWhenLate(ctx, creating, idOf, requestText.lateAgent);
     return { ...failed("create-failed", detailText.error(error)), targetProject };
   }
 }
 
 /**
- * A call into a message's agent that completed after its time limit, when the request was already
- * refused: once `call` completes, archives the agent `agentOf` names and logs the outcome with `line`.
- * A call that fails, or an answer without an agent, ends it without a line. Detached, so it never
- * rejects: an unhandled rejection would end the daemon's plugin process.
+ * The clean-up of a message agent's create or send that completed after its time limit, when the request was
+ * already refused: archives the agent and logs the outcome with `line`. Premise of archiving without a read: the
+ * agent is one this request made and was refused.
  */
-function archiveWhenLate<T>(
-  ctx: RequestContext,
-  call: Promise<T>,
-  agentOf: (completed: T) => string,
-  line: (agentId: string, error: unknown | null) => string,
-): void {
-  void call
-    .then(async (completed) => {
-      const agentId = agentOf(completed);
-      try {
-        await within(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs);
-        log(line(agentId, null));
-      } catch (archiveError) {
-        log(line(agentId, archiveError));
-      }
-    })
-    .catch(() => undefined);
+async function archiveLate(ctx: RequestContext, agentId: string, line: (agentId: string, error: unknown | null) => string): Promise<void> {
+  try {
+    await timedWrite(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
+    log(line(agentId, null));
+  } catch (archiveError) {
+    log(line(agentId, archiveError));
+  }
 }
 
 /** Writes the thread record, sealed for the agent the message created, into its metadata. */
@@ -282,7 +295,7 @@ export async function writeThreadRecord(ctx: RequestContext, to: unknown, made: 
     replies: 0,
   });
   try {
-    await within(ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.limits.paseoCallMs);
+    await timedWrite(ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.limits.paseoCallMs, "counts-as-written");
     return null;
   } catch (error) {
     // Without its record the agent could never reply; it is not kept.
@@ -299,13 +312,12 @@ export async function sendMessage(ctx: RequestContext, to: unknown, made: MadeAg
   const decided = await decideMessage(ctx, to, { write: "send-message", made });
   if (!decided.ok) return decided;
   const { agentId } = made;
-  let sending: Promise<unknown> | undefined;
   try {
-    sending = ctx.paseo.agents.ref(agentId).send(messageText.prompt(ctx.sender.projectName, nonceFor(text), text), { activeTurnBehavior: "queue" });
-    await within(sending, ctx.limits.paseoCallMs);
+    const prompt = messageText.prompt(ctx.sender.projectName, nonceFor(text), text);
+    const late = () => archiveLate(ctx, agentId, requestText.lateSend);
+    await timedWrite(ctx.paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: "queue" }), ctx.limits.paseoCallMs, late);
     return null;
   } catch (error) {
-    if (sending !== undefined) archiveWhenLate(ctx, sending, () => agentId, requestText.lateSend);
     return failed("send-failed", detailText.error(error));
   }
 }
@@ -319,14 +331,14 @@ export async function discardMessageAgent(ctx: RequestContext, agentId: string, 
   let removal: string | null = null;
   if (recorded) {
     try {
-      await within(ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.limits.paseoCallMs);
+      await timedWrite(ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.limits.paseoCallMs, "takes-rights-away");
     } catch (error) {
       // The archive below still runs.
       removal = detailText.recordNotRemoved(agentId, error);
     }
   }
   try {
-    await within(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs);
+    await timedWrite(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs, "takes-rights-away");
     return detailText.joined([removal, detailText.archived(agentId)]);
   } catch (error) {
     return detailText.joined([removal, detailText.notArchived(agentId, error)]);
@@ -345,7 +357,7 @@ export async function countReply(
   const thread = ctx.sender.agentId;
   const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1 });
   try {
-    await within(ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs);
+    await timedWrite(ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs, "stays-counted");
   } catch (error) {
     return { ...failed("record-failed", detailText.error(error)), thread };
   }
@@ -366,11 +378,12 @@ export async function sendReply(
   if (!decided.ok) return decided;
   if (decided.origin.state !== "open") return { ok: true, dropped: decided.origin.state };
   try {
-    await within(
+    await timedWrite(
       ctx.paseo.agents
         .ref(counted.fromAgent)
         .send(replyText.prompt(ctx.sender.projectName, ctx.sender.agentId, nonceFor(text), text), { activeTurnBehavior: "queue" }),
       ctx.limits.paseoCallMs,
+      "stays-counted",
     );
     return { ok: true, dropped: null };
   } catch (error) {
@@ -398,8 +411,8 @@ export type ScheduleCreated = (
 /**
  * Runs `paseo schedule create` in the sender's own project root, and decides from its answer whether
  * it created a schedule: only an answer with a schedule ID counts. The name ends in a new mark, signed
- * for the sender's project with the requested expiry; it is built between the decision and the create
- * without anything awaited. The prompt reaches the CLI only as the last argument, after `--`.
+ * for the sender's project with the requested expiry. Premise of building it after the decision: nothing is
+ * awaited between the decision and the create. The prompt reaches the CLI only as the last argument, after `--`.
  */
 export async function createSchedule(ctx: RequestContext, fields: Record<string, unknown>): Promise<ScheduleCreated> {
   const decided = await decideSchedule(ctx, fields);
@@ -462,8 +475,9 @@ export async function deleteOwnSchedule(ctx: RequestContext, id: string): Promis
 
 /**
  * The owner's delete on the settings screen: only an agent schedule of any project, whether or not
- * stage 3 is on for it, as Paseo's list shows it now, reaches the CLI. `reads` and `cli` give each
- * read and the CLI call what is left of the screen's one time limit when it starts.
+ * stage 3 is on for it, as Paseo's list shows it now, reaches the CLI. Premise of leaving the settings out:
+ * the owner's own action needs no rule. `reads` and `cli` give each read and the CLI call what is left of
+ * the screen's one time limit when it starts.
  */
 export async function deleteOwnerSchedule(secret: Buffer, reads: Reads, cli: () => CliDeps, id: string) {
   const decided = await decideOwnerDelete(secret, reads, id);
@@ -471,12 +485,13 @@ export async function deleteOwnerSchedule(secret: Buffer, reads: Reads, cli: () 
   return { ok: true as const, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }
 
-/** One push to the owner about the agent schedule `id` the request created; never retried, never throws. */
+/** The owner's push about the agent schedule `id`, without a decision (premise: the create happened); never retried, never throws. */
 export async function tellOwnerOfSchedule(ctx: RequestContext, language: PushLanguage, id: string): Promise<PushResult> {
   try {
-    const result = await within(
+    const result = await timedWrite(
       ctx.notifications.send({ ...schedulePushText(language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),
       ctx.limits.paseoCallMs,
+      "late-push",
     );
     return { kind: result.status };
   } catch (error) {
