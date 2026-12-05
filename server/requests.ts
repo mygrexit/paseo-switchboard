@@ -14,11 +14,11 @@ import { reply } from "./reply";
 import { newSchedule } from "./schedules";
 import { createSerialQueue } from "./serial";
 import { SCHEDULE_ID, type PrivateStore } from "./store";
+import { within } from "./within";
 import {
   RESPONSES,
   detailText,
   log,
-  requestError,
   requestText,
   type DecisionReason,
   type RefusalReason,
@@ -83,14 +83,6 @@ function routeOf(method: string | undefined, url: string | undefined): { route: 
     return id !== undefined && SCHEDULE_ID.test(id) ? { route: "delete", schedule: id } : null;
   }
   return null;
-}
-
-function within<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(requestError.timeLimit(ms)), ms);
-  });
-  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
 /** A single header value; absent, repeated or empty headers count as missing. */

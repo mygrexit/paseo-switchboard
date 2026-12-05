@@ -1,17 +1,21 @@
 // Helpers shared by the stage-1 tests: start the plugin on a fake host, add a run, fire its
 // `agent.turn.after` event, and read what the plugin did.
 import type { TestContext } from "node:test";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, type PluginDeps } from "../server/plugin";
 import { answer, createHost, prompt, type FakeAgent, type Host } from "./harness";
 
 export const NOW = "2026-12-04T08:30:00.000Z";
 export const MARKER = "switchboard/handled";
 
-export function start(t: TestContext, settings: unknown = { schedules: [{ scheduleId: "sched-1", push: true }] }): Host {
+export function start(
+  t: TestContext,
+  settings: unknown = { schedules: [{ scheduleId: "sched-1", push: true }] },
+  deps: PluginDeps = {},
+): Host {
   const host = createHost();
   t.after(() => host.restoreConsole());
   host.setSettings(settings);
-  const stop = createPlugin(host.server, { now: () => new Date(NOW), env: { PASEO_HOME: host.dir } });
+  const stop = createPlugin(host.server, { now: () => new Date(NOW), env: { PASEO_HOME: host.dir }, ...deps });
   t.after(() => stop());
   return host;
 }

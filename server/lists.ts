@@ -2,11 +2,16 @@
 // Paseo API so that the screen offers what the request path sees.
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import type { Lists } from "../shared/rpc";
+import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
 
-export async function readLists(paseo: PaseoApi): Promise<Lists> {
-  const [{ projects }, { entries }] = await Promise.all([paseo.projects.list(), paseo.providers.snapshot()]);
+/** Both lists, each call with the time limit for one Paseo call; throws when either fails. */
+export async function readLists(paseo: PaseoApi, paseoCallMs: number): Promise<Lists> {
+  const [{ projects }, { entries }] = await Promise.all([
+    within(paseo.projects.list(), paseoCallMs),
+    within(paseo.providers.snapshot(), paseoCallMs),
+  ]);
   return {
     projects: projects
       .map((p) => ({ projectId: p.projectId, name: p.projectDisplayName, rootPath: p.projectRootPath }))

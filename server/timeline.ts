@@ -1,4 +1,5 @@
 import type { PluginHookContext } from "@getpaseo/plugin/server";
+import { within } from "./within";
 
 type AgentHandle = ReturnType<PluginHookContext["paseo"]["agents"]["ref"]>;
 type Page = Awaited<ReturnType<AgentHandle["timeline"]["refetch"]>>;
@@ -12,12 +13,16 @@ export type FirstTurn =
 
 /**
  * Reads the latest whole turn, as the `agent.turn.after` hook documents, and checks that it is
- * the agent's only turn and the one the event is about. Anything unclear counts against archiving.
+ * the agent's only turn and the one the event is about. Anything unclear counts against archiving;
+ * a read that fails or exceeds the time limit counts as unreadable.
  */
-export async function readFirstTurn(agent: AgentHandle, turnId: string | null): Promise<FirstTurn> {
+export async function readFirstTurn(agent: AgentHandle, turnId: string | null, paseoCallMs: number): Promise<FirstTurn> {
   let page: Page;
   try {
-    page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
+    page = await within(
+      agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }),
+      paseoCallMs,
+    );
   } catch {
     return { kind: "unreadable" };
   }

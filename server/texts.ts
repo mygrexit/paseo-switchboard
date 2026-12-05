@@ -1,7 +1,7 @@
 // Every log line the plugin writes is built here. Lines carry IDs, fixed words and shortened
-// Paseo error messages, never answer text, message text or a secret. A line about a stage-2 or
-// stage-3 request carries no error message at all, only `failureOf`: Paseo may repeat a request's
-// text in its errors.
+// Paseo error messages, never answer text, message text or a secret. A line about a stage-1 run or
+// a stage-2 or stage-3 request carries no error message at all, only `failureOf`: Paseo may repeat
+// a request's text in its errors, and a run's answer is never logged.
 
 import { randomBytes } from "node:crypto";
 import type { PushLanguage } from "../shared/settings";
@@ -51,7 +51,7 @@ function workspaceText(result: WorkspaceResult): string {
     case "kept-unknown":
       return `workspace ${result.workspaceId} kept, its agents could not be listed`;
     case "failed":
-      return `workspace ${result.workspaceId} archive failed: ${brief(result.error)}`;
+      return `workspace ${result.workspaceId} archive failed: ${failureOf(result.error)}`;
   }
 }
 
@@ -63,7 +63,7 @@ export type PushResult =
   | { kind: "rate_limited" }
   | { kind: "failed"; error: unknown };
 
-function pushResultText(result: PushResult, describe: (error: unknown) => string = brief): string {
+function pushResultText(result: PushResult): string {
   switch (result.kind) {
     case "off":
       return "push off";
@@ -74,11 +74,11 @@ function pushResultText(result: PushResult, describe: (error: unknown) => string
     case "rate_limited":
       return "push rate limited by Paseo, not retried";
     case "failed":
-      return `push failed, not retried: ${describe(result.error)}`;
+      return `push failed, not retried: ${failureOf(result.error)}`;
   }
 }
 
-/** Stage-1 log lines: one per decision on a run of an enabled schedule. */
+/** Stage-1 log lines: one per decision on a run of an enabled schedule. Errors as `failureOf` only. */
 export const stage1Text = {
   skipped: (agentId: string, scheduleId: string, reason: string) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: skipped (${reason})`,
@@ -87,10 +87,10 @@ export const stage1Text = {
   archived: (agentId: string, scheduleId: string, workspace: WorkspaceResult) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: archived; ${workspaceText(workspace)}`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${brief(error)}`,
+    `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,
   markerFailed: (agentId: string, scheduleId: string, error: unknown) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: the marker could not be written, nothing done: ${brief(error)}`,
-  unexpected: (agentId: string, error: unknown) => `${PREFIX} stage 1 stopped for agent ${agentId}: ${brief(error)}`,
+    `${PREFIX} run ${agentId} of schedule ${scheduleId}: the marker could not be written, nothing done: ${failureOf(error)}`,
+  unexpected: (agentId: string, error: unknown) => `${PREFIX} stage 1 stopped for agent ${agentId}: ${failureOf(error)}`,
 };
 
 /**
@@ -326,7 +326,7 @@ export const detailText = {
     `not recorded, ${failureOf(error)}; schedule ${scheduleId} ` +
     (deleted === null ? "deleted again" : `could not be deleted, delete it by hand: ${cliFailureText(deleted)}`),
   /** The owner's push about a new agent schedule. */
-  push: (result: PushResult) => pushResultText(result, failureOf),
+  push: (result: PushResult) => pushResultText(result),
 };
 
 function cliFailureText(why: CliFailure): string {

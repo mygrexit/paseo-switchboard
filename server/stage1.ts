@@ -7,6 +7,7 @@ import { isSilent, reportLine } from "./answer";
 import { createSerialQueue } from "./serial";
 import { log, pushText, stage1Text, type PushResult, type WorkspaceResult } from "./texts";
 import { readFirstTurn } from "./timeline";
+import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
 type TurnAfter = PluginHookEvents["agent.turn.after"];
@@ -38,6 +39,8 @@ interface Stage1Deps {
   now: () => Date;
   /** The IDs of the recorded agent schedules: enabled with push on unless the owner lists them. */
   agentScheduleIds: () => ReadonlySet<string>;
+  /** Time limit for one Paseo call; a call over it counts as failed. */
+  paseoCallMs: number;
 }
 
 function hasMarker(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
@@ -45,11 +48,14 @@ function hasMarker(metadata: Readonly<Record<string, unknown>> | undefined): boo
 }
 
 export function createStage1(deps: Stage1Deps) {
+  /** Every Paseo call of stage 1 goes through this, so none can hold up a run's queue. */
+  const limited = <T>(promise: Promise<T>): Promise<T> => within(promise, deps.paseoCallMs);
+
   async function decide(event: TurnAfter, paseo: PaseoApi): Promise<Decision> {
     // Row 1: background agents and subagents are not runs.
     if (event.agent.background || event.agent.parentAgentId !== null) return { row: "nothing" };
     const agent = paseo.agents.ref(event.agent.id);
-    const refreshed = await agent.refresh();
+    const refreshed = await limited(agent.refresh());
     if (!refreshed) return { row: "nothing" };
     const snapshot = refreshed.agent;
     if (snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined) return { row: "nothing" };
@@ -57,7 +63,7 @@ export function createStage1(deps: Stage1Deps) {
     // Row 2: only runs of enabled schedules.
     const scheduleId = snapshot.labels[SCHEDULE_LABEL];
     if (scheduleId === undefined) return { row: "nothing" };
-    const settings = await deps.settings.read();
+    const settings = await limited(deps.settings.read());
     if (settings.status !== "ready") return { row: "nothing" };
     const schedule = enabledSchedule(settings.values, scheduleId, deps.agentScheduleIds());
     if (!schedule) return { row: "nothing" };
@@ -74,7 +80,7 @@ export function createStage1(deps: Stage1Deps) {
     }
     if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
     if (snapshot.archivedAt) return skip("archived");
-    const turn = await readFirstTurn(agent, event.turnId);
+    const turn = await readFirstTurn(agent, event.turnId, deps.paseoCallMs);
     if (turn.kind === "unreadable") return skip("timeline-unreadable");
     if (turn.kind === "more-than-one-turn") return skip("more-than-one-turn");
     if (turn.answer === null) return skip("no-assistant-text");
@@ -90,11 +96,13 @@ export function createStage1(deps: Stage1Deps) {
   /** Sends a report run's push once; never retried, never throws. */
   async function sendPush(runId: string, push: { title: string; body: string }): Promise<PushResult> {
     try {
-      const result = await deps.notifications.send({
-        ...push,
-        key: `switchboard:run:${runId}`,
-        open: { type: "agent", agentId: runId },
-      });
+      const result = await limited(
+        deps.notifications.send({
+          ...push,
+          key: `switchboard:run:${runId}`,
+          open: { type: "agent", agentId: runId },
+        }),
+      );
       return { kind: result.status };
     } catch (error) {
       return { kind: "failed", error };
@@ -105,7 +113,7 @@ export function createStage1(deps: Stage1Deps) {
   async function archiveWorkspace(paseo: PaseoApi, runId: string, workspaceId: string | null): Promise<WorkspaceResult> {
     if (workspaceId === null) return { kind: "none" };
     try {
-      const open = await listOpenAgents(paseo, true);
+      const open = await listOpenAgents(paseo, true, deps.paseoCallMs);
       if (open.some((e) => e.agent.workspaceId === workspaceId && e.agent.id !== runId)) {
         return { kind: "kept-shared", workspaceId };
       }
@@ -113,7 +121,7 @@ export function createStage1(deps: Stage1Deps) {
       return { kind: "kept-unknown", workspaceId };
     }
     try {
-      const result = await paseo.workspaces.ref(workspaceId).archive();
+      const result = await limited(paseo.workspaces.ref(workspaceId).archive());
       if (result.error) return { kind: "failed", workspaceId, error: new Error(result.error) };
       return { kind: "archived", workspaceId };
     } catch (error) {
@@ -127,7 +135,7 @@ export function createStage1(deps: Stage1Deps) {
     const { scheduleId } = decision;
     const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
     try {
-      await agent.setMetadata({ [MARKER_KEY]: { outcome, at: deps.now().toISOString() } });
+      await limited(agent.setMetadata({ [MARKER_KEY]: { outcome, at: deps.now().toISOString() } }));
     } catch (error) {
       return stage1Text.markerFailed(runId, scheduleId, error);
     }
@@ -138,7 +146,7 @@ export function createStage1(deps: Stage1Deps) {
         return stage1Text.reported(runId, scheduleId, decision.push ? await sendPush(runId, decision.push) : { kind: "off" });
       case "archive":
         try {
-          await agent.archive();
+          await limited(agent.archive());
         } catch (error) {
           return stage1Text.archiveFailed(runId, scheduleId, error);
         }
