@@ -58,11 +58,6 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
   return { ...started, port, time, headers, message, allowed, refusal };
 }
 
-test("settings: rateLimitPerHour is 6 by default", async (t) => {
-  const { host } = await ready(t);
-  assert.equal(host.settingsDefinition().schema.parse({}).rateLimitPerHour, 6);
-});
-
 test("the seventh request of a sending project within an hour gets 429, and no agent is created for it", async (t) => {
   const { host, allowed } = await ready(t);
   for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
@@ -150,13 +145,6 @@ test("a restart resets the window", async (t) => {
   await host.setSettings(settings);
   await host.rpc("switchboard.token.status", {});
   assert.equal((await first.allowed()).status, 202);
-});
-
-test("the limit follows the setting", async (t) => {
-  const { allowed } = await ready(t, { rateLimitPerHour: 2 });
-  assert.equal((await allowed()).status, 202);
-  assert.equal((await allowed()).status, 202);
-  assert.equal((await allowed()).status, 429);
 });
 
 test("at the lowest rate limit, 1 per hour, the second request of a project within the hour gets 429 and creates no agent", async (t) => {

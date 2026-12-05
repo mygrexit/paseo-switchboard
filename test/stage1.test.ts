@@ -284,6 +284,17 @@ test("row 6 (blocker): a report as the last assistant message after `silent` is 
   assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
 });
 
+// GLOSSARY "First answer" is the last assistant text message of the run's first turn, and "Silent"
+// needs its first non-empty line to be `silent`: a timeline reader that skips blank messages lets an
+// earlier `silent` decide instead.
+test("a first turn whose last assistant message is blank is a report, not silent: the run is not archived", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), answer("silent", "t1"), answer("   ", "t1")] });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), [], "archived on an earlier message although the last one is blank");
+  assert.equal((marker(host) as { outcome?: string } | undefined)?.outcome, "reported");
+});
+
 /** An agent that is not a run, in `workspaceId`. */
 function addChat(host: Host, id: string, workspaceId: string, over: Partial<FakeAgent> = {}): FakeAgent {
   return addRun(host, { id, workspaceId, scheduleId: null, says: "Hello", ...over });
