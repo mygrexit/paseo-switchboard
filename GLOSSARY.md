@@ -55,6 +55,8 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   as `Authorization: Bearer <token>`. The plugin stores only its SHA-256 hash.
 - **Sender**: the agent whose `X-Switchboard-Agent` ID and badge passed, together with the project ID
   of its placement. It must exist, not be archived and have a placement. Nothing in the body counts.
+  It is looked up again right before every effect and must then still exist, not be archived and be
+  placed in the same project; a lookup that fails or runs over its time limit refuses.
 - **Listener**: the plugin's HTTP server, running only while stage 2 is on and the settings name a
   valid listen address (the IP address of one interface, not a wildcard) and port.
 - **Thread**: one message from project A and up to 5 replies from the agent started for it in project B.
@@ -151,8 +153,9 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
   deleting a schedule, writing a thread record and a push to the owner are not effects.
 - **Refusal by rule**: a refusal because stage 2 or stage 3 is off, the pair, thread or placement does
-  not allow the request, the agent a message created is no longer open before its text is sent, the
-  settings are unknown, or the plugin is stopping. Every refusal by rule has the same 404 body; `400`,
+  not allow the request, the sender is archived, gone or placed in another project before an effect,
+  the agent a message created is no longer open before its text is sent, the settings are unknown, or
+  the plugin is stopping. Every refusal by rule has the same 404 body; `400`,
   `413` and `429` are kept for the body, its size, the rate limit and the cap. A reply whose original
   chat is archived or gone is not refused: it is counted, dropped and answered `202` (see Reply).
 

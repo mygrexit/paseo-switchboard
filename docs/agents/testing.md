@@ -31,6 +31,10 @@ read their doc comments for the knobs. This file holds what the code does not sa
   listener to close, which waits for the turn.
 - **Holding a request in the queue.** `host.hang.create` or `host.hang.send` with small `limits.paseoCreateMs` /
   `limits.paseoCallMs`; `host.late.send` with `host.releaseSends()` for a send that completes after its limit.
+- **Calls before an effect.** Every effect is preceded by an `agent.refresh` of the sender, for a send one of
+  the recipient too, then the settings read. A test that counts refreshes, or sets `host.fail.refresh` or
+  `host.hang.refresh` during a turn, meets the sender's lookup first. The project list is the last Paseo call
+  before the gate of an agent create and of a schedule create.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
 - **Schedule names carry a mark.** Every create's `--name` ends in " #" and 16 random hex digits. Compare a

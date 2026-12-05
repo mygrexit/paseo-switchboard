@@ -78,7 +78,13 @@ export async function reply(deps: ReplyDeps, sender: Sender, text: string): Prom
     return { response: RESPONSES.replied, thread, reason: null, detail: detailText.discarded(record.fromAgent, gone ? "unknown" : "archived") };
   }
   // Refused here, the reply stays counted, as after a failed send.
-  const gated = await deps.gate({ effect: "send-reply", fromProject: record.fromProject, toProject: record.toProject, recipient: record.fromAgent });
+  const gated = await deps.gate({
+    effect: "send-reply",
+    sender,
+    fromProject: record.fromProject,
+    toProject: record.toProject,
+    recipient: record.fromAgent,
+  });
   // The chat was archived (or went) since it was looked up: discarded, as above.
   if (gated?.recipient !== undefined) {
     return { response: RESPONSES.replied, thread, reason: null, detail: detailText.discarded(record.fromAgent, gated.recipient) };
