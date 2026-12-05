@@ -2,86 +2,31 @@
 // "Settings document" (`agentSchedules`) and "Testing Decisions"; ticket #9. Real HTTP requests to
 // 127.0.0.1, and a fake `paseo` executable first on the PATH the plugin hands to its real `execFile`
 // call. Codes, defaults, arguments and texts come from the spec.
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDeps } from "../server/plugin";
-import { createHost, type FakeProject, type Host } from "./harness";
-import { installFakePaseo, type FakePaseo } from "./fake-paseo";
+import { createHost, type Host } from "./harness";
+import type { FakePaseo } from "./fake-paseo";
 import { addRun, archivedAgents, turnAfter } from "./runs";
-import { NOW, TOKEN, addAgent, badgeOf, dataDir, freePort, send, start } from "./stage2";
-
-const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
-const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
-
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-
-const PROMPT = "Check the build and report what changed.";
-/** A request the default rules accept. */
-const VALID = {
-  prompt: PROMPT,
-  cron: "0 9 * * *",
-  expiresIn: "7d",
-  provider: "claude/sonnet",
-  mode: "default",
-  name: "Daily build check",
-};
-/** Stage 3 on for Alpha with the spec's defaults and one approved provider/mode pair. */
-const ALPHA_ON = { [ALPHA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
-
-/** A clock the test moves by hand. */
-function clock(start = NOW) {
-  let ms = Date.parse(start);
-  return {
-    now: () => new Date(ms),
-    advance(by: number) {
-      ms += by;
-    },
-  };
-}
-
-/**
- * Stage 2 on and listening, a token set, agent-1 in Alpha and agent-2 in Beta, the fake `paseo` first
- * on the plugin's PATH and an agent ID in the plugin's environment, as when the daemon was started
- * from an agent. The rate limit is raised unless the test sets it.
- */
-async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: PluginDeps = {}, host: Host = createHost()) {
-  const port = await freePort();
-  const time = clock();
-  const cli = installFakePaseo(host.dir);
-  const settings = {
-    stage2Enabled: true,
-    listenAddress: "127.0.0.1",
-    listenPort: port,
-    rateLimitPerHour: 100,
-    agentSchedules: ALPHA_ON,
-    ...over,
-  };
-  const env = { PASEO_HOME: host.dir, PATH: cli.path, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
-  const started = start(t, settings, { now: time.now, env, ...deps }, host);
-  await host.setSettings(settings);
-  await host.rpc("switchboard.token.set", { token: TOKEN });
-  for (const project of [ALPHA, BETA]) host.projects.set(project.projectId, project);
-  addAgent(host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });
-  addAgent(host, "agent-2", { id: BETA.projectId, name: BETA.name });
-  const headers = (agentId: string): Record<string, string> => ({
-    "content-type": "application/json",
-    authorization: `Bearer ${TOKEN}`,
-    "x-switchboard-agent": agentId,
-    "x-switchboard-badge": badgeOf(host, agentId),
-  });
-  /** POST /schedules as `agentId` (agent-1 in Alpha by default). */
-  const create = (body: unknown = VALID, agentId = "agent-1") =>
-    send(port, { path: "/schedules", headers: headers(agentId), body: typeof body === "string" ? body : JSON.stringify(body) });
-  /** Replaces the whole settings document, keeping the listener where it is. */
-  const settle = (next: Record<string, unknown>) => host.setSettings({ ...settings, ...next });
-  return { ...started, port, time, cli, env, headers, create, settle };
-}
-
-/** The `schedule create` calls the fake `paseo` saw. */
-const creates = (cli: FakePaseo) => cli.calls().filter((c) => c.argv[0] === "schedule" && c.argv[1] === "create");
+import { NOW, badgeOf, dataDir, freePort, send, start } from "./stage2";
+import {
+  ALPHA,
+  ALPHA_ON,
+  BETA,
+  DAY,
+  MINUTE,
+  PROMPT,
+  VALID,
+  alphaWith,
+  creates,
+  identityRefusal,
+  ready,
+  recordFile,
+  recorded,
+  refusedWithoutCli,
+} from "./stage3";
 
 /** The argument list the spec fixes for `body` in Alpha. */
 function argsFor(body: Record<string, unknown>, expiresIn: string, name: string): string[] {
@@ -117,23 +62,6 @@ test("an accepted schedule is created through `paseo schedule create` with the s
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0]!.argv, argsFor(VALID, "604800s", "Switchboard: Daily build check"));
 });
-
-/** The 404 body every identity refusal gets, to compare refusals with. */
-function identityRefusal(port: number) {
-  return send(port, { path: "/schedules", headers: { authorization: "Bearer wrong-token" }, body: "{}" });
-}
-
-/** Asserts a refusal with `status` and no CLI call; a 404 must have the identity refusal's body. */
-async function refusedWithoutCli(cli: FakePaseo, answer: { status: number; body: string }, status: number, what: string, port?: number) {
-  assert.equal(answer.status, status, what);
-  if (status === 404 && port !== undefined) assert.equal(answer.body, (await identityRefusal(port)).body, what);
-  assert.deepEqual(cli.calls(), [], `${what}: no CLI call`);
-}
-
-const recordFile = (host: Host) => join(dataDir(host), "agent-schedules.json");
-const recorded = (host: Host) => (existsSync(recordFile(host)) ? JSON.parse(readFileSync(recordFile(host), "utf8")) : []);
-/** Alpha's rules with some values changed. */
-const alphaWith = (over: Record<string, unknown>) => ({ [ALPHA.projectId]: { ...ALPHA_ON[ALPHA.projectId], ...over } });
 
 // --- Settings -------------------------------------------------------------------------------------
 
