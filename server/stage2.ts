@@ -1,9 +1,11 @@
 // Stage 2: badges for agents and the listener, switched by the settings document. The state kept
-// is what the last applied settings say, the Paseo API handed to a hook or RPC, and the listener.
+// is what the last applied settings say, the listener status they left, the Paseo API handed to a
+// hook or RPC, and the listener.
 import type { PluginHookContext, PluginHookRequests, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
+import type { NotListeningReason } from "../shared/rpc";
 import type { settingsDefinition } from "../shared/settings";
 import { BADGE_VARIABLE, badgeFor } from "./badge";
-import { createListener, listenTarget, type ListenTarget, type ListenerLimits } from "./listener";
+import { createListener, listenTarget, type ListenTarget, type ListenerLimits, type MoveOutcome } from "./listener";
 import { createRequestHandler, type RequestLimits } from "./requests";
 import type { PrivateStore } from "./store";
 import { listenerText, log, stage2Text } from "./texts";
@@ -13,6 +15,30 @@ type PaseoApi = PluginHookContext["paseo"];
 type OpenRequest = PluginHookRequests["agent.open.before"];
 
 export type Stage2Limits = ListenerLimits & RequestLimits;
+
+/** Why the listener is not listening: the list in `shared/rpc.ts`; a `TargetProblem` it lacks fails the typecheck. */
+export type { NotListeningReason };
+
+/** The listener as the plugin last applied the settings. A reason carries at most an error code, never a message. */
+export type ListenerStatus =
+  | { state: "off" }
+  | { state: "listening"; address: string; port: number }
+  | { state: "not-listening"; reason: NotListeningReason; code: string | null };
+
+const notListening = (reason: NotListeningReason, code: string | null = null): ListenerStatus => ({ state: "not-listening", reason, code });
+
+/** The status after the listener was moved to `target`. */
+function statusAfter(target: ListenTarget, moved: MoveOutcome): ListenerStatus {
+  switch (moved.kind) {
+    case "listening":
+      return { state: "listening", address: target.address, port: target.port };
+    case "bind-failed":
+      return notListening("bind-failed", moved.code);
+    // Only once the plugin stopped.
+    case "closed":
+      return { state: "off" };
+  }
+}
 
 interface Stage2Deps {
   store: PrivateStore | null;
@@ -30,6 +56,8 @@ export function createStage2(deps: Stage2Deps) {
   let stopped = false;
   let paseo: PaseoApi | null = null;
   let chain: Promise<void> = Promise.resolve();
+  /** The listener as last applied; replaced on every apply. */
+  let status: ListenerStatus = { state: "off" };
 
   const store = deps.store;
   const requests =
@@ -46,30 +74,34 @@ export function createStage2(deps: Stage2Deps) {
         });
   const listener = requests === null ? null : createListener(deps.limits, requests.handle);
 
-  /** What the saved settings ask for: badges on or off, and where to listen. */
-  async function wanted(): Promise<{ enabled: boolean; target: ListenTarget | null }> {
+  /**
+   * What the saved settings ask for: badges on or off, and where to listen; without a target, the
+   * listener status that says why.
+   */
+  async function wanted(): Promise<{ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }> {
     let state;
     try {
       // A read that fails or runs over the limit counts as an invalid document; a late result is ignored.
       state = await within(deps.settings.read(), deps.limits.paseoCallMs);
     } catch {
       log(stage2Text.settingsUnread);
-      return { enabled: false, target: null };
+      return { enabled: false, target: null, status: notListening("settings-unread") };
     }
     if (state.status !== "ready") {
       log(stage2Text.settingsInvalid);
-      return { enabled: false, target: null };
+      return { enabled: false, target: null, status: notListening("settings-invalid") };
     }
-    if (!state.values.stage2Enabled || store === null) return { enabled: false, target: null };
+    if (!state.values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" } };
+    if (store === null) return { enabled: false, target: null, status: notListening("store-refused") };
     const target = listenTarget(state.values.listenAddress, state.values.listenPort);
     if (typeof target === "string") {
       log(listenerText.invalidTarget(target));
-      return { enabled: true, target: null };
+      return { enabled: true, target: null, status: notListening(target) };
     }
     return { enabled: true, target };
   }
 
-  /** Applies the settings as saved, one change after another. Never rejects. */
+  /** Applies the settings as saved, one change after another, and replaces the status. Never rejects. */
   function applySaved(): Promise<void> {
     chain = chain
       .then(async () => {
@@ -77,12 +109,14 @@ export function createStage2(deps: Stage2Deps) {
         const next = await wanted();
         if (stopped) return;
         enabled = next.enabled;
-        await listener?.moveTo(next.target);
+        const moved = (await listener?.moveTo(next.target)) ?? { kind: "closed" };
+        status = next.target === null ? next.status : statusAfter(next.target, moved);
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         enabled = false;
+        status = notListening("apply-failed");
         log(stage2Text.applyFailed(error));
-        return listener?.moveTo(null);
+        await listener?.moveTo(null);
       });
     return chain;
   }
@@ -110,6 +144,8 @@ export function createStage2(deps: Stage2Deps) {
   return {
     openBefore,
     keepPaseo,
+    /** The listener status as last applied, from memory only. */
+    listenerStatus: (): ListenerStatus => status,
     /**
      * Stops applying settings and closes the listener for good, without waiting on a change under way;
      * then looks once more, within the stop's time, for schedules failed creates may have left.

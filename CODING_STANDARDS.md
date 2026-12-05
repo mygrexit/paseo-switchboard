@@ -34,5 +34,6 @@ problem the plugin solves, who it is for and what it does, in words a reader new
 
 These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
 
-- Tests reach the plugin through `server/plugin` only.
+- Tests reach the plugin through `server/plugin` only. The one exception is the settings page's pure draft module
+  `client/draft`, which tests may import too; any other client module stays out of reach.
 - Log lines and error texts are built in `server/texts.ts`.

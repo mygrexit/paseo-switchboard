@@ -1,17 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Text } from "react-native";
+import { useRpc } from "@getpaseo/plugin/client";
+import {
+  ExternalLink,
+  SettingsAction,
+  SettingsCard,
+  SettingsInput,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch,
+} from "@getpaseo/plugin/client/ui";
 import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
-import { RATE_LIMIT_MAX, settingsDefinition, type Settings } from "../shared/settings";
-import { AgentSchedulesSettings } from "./agent-schedules-settings";
-import { PairsSettings } from "./pairs-settings";
-
-type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
+import { LISTENER_FIELDS, README_LINKS, setupView, stage3State } from "./draft";
+import { ListenerStatus } from "./listener-status";
+import { latest } from "./reads";
+import { ProjectsSettings } from "./projects-settings";
+import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const STAGE2_INFO =
   "While on, every agent started gets its own badge, and Switchboard listens on the address and port below. " +
   "Agents reach it only through Agent Vault, which adds the service token. Agents already open when it is " +
   "switched on get their badge only when Paseo opens them again.";
+
+const STAGE2_SENTENCE = "Agents message agents of other projects and get replies, only under the pairs you allow.";
+
+const STAGE3_SENTENCE =
+  "Agents create schedules for their own project, within the rules you set per project; it needs stage 2.";
+
+const SETUP_HINT = "Listen address, listen port, service token and requests per hour.";
 
 const ADDRESS_HINT =
   "The IP address of one interface on this host, where Agent Vault reaches the plugin. Not 0.0.0.0 or ::.";
@@ -50,20 +66,36 @@ function useTokenStatus() {
   return { status, error, refresh };
 }
 
-function ServiceToken() {
-  const token = useTokenStatus();
+/**
+ * The service token form. `hasInput` and `setHasInput` belong to the parent, so a typed token keeps the
+ * listener setup open.
+ */
+function ServiceToken({
+  token,
+  hasInput,
+  setHasInput,
+}: {
+  token: ReturnType<typeof useTokenStatus>;
+  hasInput: boolean;
+  setHasInput(hasInput: boolean): void;
+}) {
   const setToken = useRpc(setTokenRpc);
   // The typed token lives in a ref, not in React state, and is dropped once sent.
   const typed = useRef("");
-  const [hasInput, setHasInput] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const onChange = useCallback((text: string) => {
-    typed.current = text;
-    setHasInput(text.trim() !== "");
-  }, []);
+  // A fresh form (the setup was folded and opened again) has no typed token.
+  useEffect(() => () => setHasInput(false), [setHasInput]);
+
+  const onChange = useCallback(
+    (text: string) => {
+      typed.current = text;
+      setHasInput(text.trim() !== "");
+    },
+    [setHasInput],
+  );
 
   const save = useCallback(async () => {
     const value = typed.current;
@@ -80,7 +112,7 @@ function ServiceToken() {
       setBusy(false);
       token.refresh();
     }
-  }, [setToken, token]);
+  }, [setHasInput, setToken, token]);
 
   const statusText =
     token.status === null ? "…" : !token.status.usable ? "The private folder cannot be used" : token.status.set ? "Set" : "Not set";
@@ -109,88 +141,92 @@ function ServiceToken() {
   );
 }
 
-export function Stage2Settings({ settings }: { settings: Ready }) {
-  const values = settings.values;
-  const [address, setAddress] = useState(values.listenAddress ?? "");
-  const [port, setPort] = useState(values.listenPort === null ? "" : String(values.listenPort));
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const saveValues = useCallback(
-    async (next: Settings) => {
-      if (!(await settings.save(next, settings.revision))) await settings.reload();
-    },
-    [settings],
-  );
-
-  const saveTarget = useCallback(() => {
-    const trimmed = port.trim();
-    const parsed = trimmed === "" ? null : Number(trimmed);
-    if (parsed !== null && (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535)) {
-      setFormError("The port is a whole number from 1 to 65535.");
-      return;
-    }
-    setFormError(null);
-    const listenAddress = address.trim() === "" ? null : address.trim();
-    void saveValues({ ...values, listenAddress, listenPort: parsed });
-  }, [address, port, saveValues, values]);
-
-  const [rate, setRate] = useState(String(values.rateLimitPerHour));
-  const [rateError, setRateError] = useState<string | null>(null);
-  const saveRate = useCallback(() => {
-    const parsed = Number(rate.trim());
-    if (rate.trim() === "" || !Number.isInteger(parsed) || parsed < 1 || parsed > RATE_LIMIT_MAX) {
-      setRateError(`The limit is a whole number from 1 to ${RATE_LIMIT_MAX}.`);
-      return;
-    }
-    setRateError(null);
-    void saveValues({ ...values, rateLimitPerHour: parsed });
-  }, [rate, saveValues, values]);
+/**
+ * Stage 2 in one row while off. While on, the listener setup, folded behind Show/Hide once it works
+ * (`setupView`) and open otherwise; open, it starts with the listener status line, which the Status
+ * section at the top also shows.
+ */
+export function Stage2Settings() {
+  const page = usePage();
+  // The listener read before stays while it is read again, so the setup does not unfold on every save.
+  const listener = latest(page.reads.listener);
+  const token = useTokenStatus();
+  const [tokenTyped, setTokenTyped] = useState(false);
+  const [shown, setShown] = useState(false);
+  const state = {
+    stage2Enabled: page.values.stage2Enabled,
+    listening: listener?.state === "listening",
+    tokenSet: token.status?.set === true,
+    changed: page.changed,
+    tokenTyped,
+    shown,
+  };
+  const view = setupView(state);
+  // Hide folds only a setup that works with nothing unsaved; Show is offered once it works.
+  const foldable = setupView({ ...state, shown: false }) === "folded";
 
   return (
     <>
-      <SettingsSection title="Messages between projects" info={STAGE2_INFO}>
+      <SettingsSection
+        title="Messages between projects"
+        info={STAGE2_INFO}
+        trailing={<ExternalLink href={README_LINKS.stage2}>README</ExternalLink>}
+      >
         <SettingsCard>
           <SettingsSwitch
             label="Stage 2"
-            hint="Badges for agents and the listener. Off by default."
-            value={values.stage2Enabled}
-            disabled={settings.saving}
-            onValueChange={(stage2Enabled) => void saveValues({ ...values, stage2Enabled })}
+            hint={STAGE2_SENTENCE}
+            value={page.values.stage2Enabled}
+            disabled={page.saving}
+            onValueChange={(stage2Enabled) => void page.save((v) => ({ ...v, stage2Enabled }))}
           />
-          <SettingsInput
-            label="Listen address"
-            hint={ADDRESS_HINT}
-            placeholder="for example 100.64.0.1"
-            initialValue={values.listenAddress ?? ""}
-            onChangeText={setAddress}
-            disabled={settings.saving}
-          />
-          <SettingsInput
-            label="Listen port"
-            placeholder="for example 8787"
-            initialValue={values.listenPort === null ? "" : String(values.listenPort)}
-            onChangeText={setPort}
-            disabled={settings.saving}
-          />
-          <SettingsAction label="Use this address and port" actionLabel="Save" disabled={settings.saving} onPress={saveTarget} />
-          {formError ? <SettingsRow label="Not saved" error={formError} /> : null}
         </SettingsCard>
-        <SettingsCard>
-          <SettingsInput
-            label="Requests per hour"
-            hint={RATE_HINT}
-            placeholder="6"
-            initialValue={String(values.rateLimitPerHour)}
-            onChangeText={setRate}
-            disabled={settings.saving}
-          />
-          <SettingsAction label="Use this limit" actionLabel="Save" disabled={settings.saving} onPress={saveRate} />
-          {rateError ? <SettingsRow label="Not saved" error={rateError} /> : null}
-        </SettingsCard>
+        {view !== "hidden" && state.listening && state.tokenSet ? (
+          <SettingsCard>
+            <SettingsAction
+              label="Listener setup"
+              hint={foldable ? SETUP_HINT : "Save or discard your changes before you hide them."}
+              actionLabel={view === "open" ? "Hide" : "Show"}
+              disabled={!foldable}
+              onPress={() => setShown(view !== "open")}
+            />
+          </SettingsCard>
+        ) : null}
+        {view === "open" ? (
+          <>
+            <ListenerStatus />
+            <SettingsCard>
+              <DraftInput field="listenAddress" label="Listen address" hint={ADDRESS_HINT} placeholder="for example 100.64.0.1" />
+              <DraftInput field="listenPort" label="Listen port" placeholder="for example 8787" />
+            </SettingsCard>
+            <SettingsCard>
+              <DraftInput field="rateLimitPerHour" label="Requests per hour" hint={RATE_HINT} placeholder="6" />
+            </SettingsCard>
+            <SectionSaveCard fields={LISTENER_FIELDS} />
+          </>
+        ) : null}
       </SettingsSection>
-      <ServiceToken />
-      <PairsSettings settings={settings} />
-      <AgentSchedulesSettings settings={settings} />
+      {view === "open" ? <ServiceToken token={token} hasInput={tokenTyped} setHasInput={setTokenTyped} /> : null}
+      <Stage3Row />
+      <ProjectsSettings />
     </>
+  );
+}
+
+/** Stage 3 in one row: whether it is on and in how many projects. No switch; the switches are per project. */
+function Stage3Row() {
+  const page = usePage();
+  const textStyle = useMemo(() => ({ color: page.theme.colors.foregroundMuted }), [page.theme]);
+  return (
+    <SettingsSection
+      title="Schedules created by agents"
+      trailing={<ExternalLink href={README_LINKS.stage3}>README</ExternalLink>}
+    >
+      <SettingsCard>
+        <SettingsRow label="Stage 3" hint={STAGE3_SENTENCE}>
+          <Text style={textStyle}>{stage3State(page.values)}</Text>
+        </SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
   );
 }

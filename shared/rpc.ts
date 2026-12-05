@@ -26,6 +26,38 @@ export const setTokenRpc = defineRpc({
 });
 
 /**
+ * Why the stage-2 listener is not listening; `missing`, `address` and `port` are the listener's
+ * `TargetProblem`. The one list of reasons: the server's type is derived from it.
+ */
+export const NOT_LISTENING_REASONS = [
+  "store-refused",
+  "settings-unread",
+  "settings-invalid",
+  "missing",
+  "address",
+  "port",
+  "bind-failed",
+  "apply-failed",
+] as const;
+
+export type NotListeningReason = (typeof NOT_LISTENING_REASONS)[number];
+
+/**
+ * The stage-2 listener as the plugin last applied the settings: off, listening on an address and
+ * port, or not listening for one reason (a failed bind with the system error code only, never an
+ * error message). Read from memory; `text` is the fixed line the settings screen shows.
+ */
+export const listenerStatusRpc = defineRpc({
+  name: "switchboard.listener.status",
+  input: z.object({}),
+  output: z.discriminatedUnion("state", [
+    z.object({ state: z.literal("off"), text: z.string() }),
+    z.object({ state: z.literal("listening"), address: z.string(), port: z.number().int(), text: z.string() }),
+    z.object({ state: z.literal("not-listening"), reason: z.enum(NOT_LISTENING_REASONS), code: z.string().nullable(), text: z.string() }),
+  ]),
+});
+
+/**
  * Paseo's lists for the pair rules on the settings screen: the projects (by project ID), sorted by
  * name, and the enabled providers with their models and modes, read through the host's Paseo API.
  */
@@ -45,6 +77,30 @@ export const listsRpc = defineRpc({
   }),
 });
 export type Lists = z.output<typeof listsRpc.output>;
+
+/** Why a pair rule cannot work, as Paseo's lists show it now. */
+export const PAIR_NOTE_KINDS = ["from-unlisted", "to-unlisted", "to-no-root", "provider-not-offered", "model-not-offered"] as const;
+export type PairNoteKind = (typeof PAIR_NOTE_KINDS)[number];
+
+/**
+ * Each pair rule of the settings, in their order, with a note for every reason it cannot work,
+ * checked against the lists `listsRpc` gives the form: a project Paseo does not list, a target
+ * without a root path, a provider or model the form does not offer. Information only; fails when the
+ * settings or Paseo's lists cannot be read, and then no rule has a note.
+ */
+export const pairNotesRpc = defineRpc({
+  name: "switchboard.pair-notes",
+  input: z.object({}),
+  output: z.object({
+    rules: z.array(
+      z.object({
+        rule: z.object({ fromProject: z.string(), toProject: z.string(), provider: z.string(), model: z.string(), mode: z.string() }),
+        notes: z.array(z.object({ kind: z.enum(PAIR_NOTE_KINDS), text: z.string() })),
+      }),
+    ),
+  }),
+});
+export type PairNotes = z.output<typeof pairNotesRpc.output>["rules"];
 
 /**
  * The agent schedules the plugin recorded (stage 3), oldest first, with name, cron, time zone, next
@@ -81,4 +137,15 @@ export const deleteAgentScheduleRpc = defineRpc({
   name: "switchboard.agent-schedules.delete",
   input: z.object({ id: z.string().min(1).max(200) }),
   output: z.object({ deleted: z.literal(true) }),
+});
+
+/**
+ * Notes on the owner's enabled schedules: whether Paseo's schedule list (`paseo schedule ls`) was
+ * read, and the IDs of the owner's `schedules` list it does not contain (none when it was not read).
+ * Schedule IDs only: nothing else of Paseo's list, and never a prompt.
+ */
+export const scheduleNotesRpc = defineRpc({
+  name: "switchboard.schedule-notes",
+  input: z.object({}),
+  output: z.object({ listed: z.boolean(), unlisted: z.array(z.string()) }),
 });

@@ -221,3 +221,19 @@ test("the seen-schedules RPC with an agent list that never settles fails within 
   host.hang.listAgents = false;
   assert.deepEqual(await host.rpc("switchboard.seen-schedules", {}), { scheduleIds: ["sched-9"] });
 });
+
+test("the seen-schedules RPC over many pages, each just inside the limit for one call, fails within the RPC's one limit", async (t) => {
+  const RPC_MS = 400;
+  const host = start(t, undefined, { limits: { paseoCallMs: 150, rpcMs: RPC_MS } });
+  // The fake lists two agents per page: ten runs make five pages of 120 ms each, 600 ms in all.
+  for (let i = 0; i < 10; i++) addRun(host, { id: `run-${i}`, scheduleId: `sched-${i}` });
+  const list = host.paseo.agents.list.bind(host.paseo.agents);
+  host.paseo.agents.list = async (options?: any) => {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    return list(options);
+  };
+  const started = Date.now();
+  await assert.rejects(host.rpc("switchboard.seen-schedules", {}), /could not be listed/);
+  const took = Date.now() - started;
+  assert.ok(took < RPC_MS + 150, `answered after ${took} ms`);
+});
