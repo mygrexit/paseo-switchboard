@@ -1,7 +1,7 @@
 // Mechanical rules of CODING_STANDARDS.md, checked on every CI run.
 //
 // 1. Tests reach the plugin only through its server entry: a file under test/ imports node built-ins,
-//    @getpaseo/plugin, other files under test/ and ../server/plugin, nothing else of the plugin.
+//    @getpaseo/plugin, fast-check, other files under test/ and ../server/plugin, nothing else of the plugin.
 // 2. Every log line and error text is built in server/texts.ts: elsewhere in server/ and shared/, no call of
 //    log() and no new …Error/…Refused starts with a string or template literal, and no code reads an error's
 //    .message or .stack or writes to the console.
@@ -26,7 +26,11 @@ function codeLines(file) {
 
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
 const ALLOWED_IMPORT = (spec) =>
-  spec.startsWith("node:") || spec.startsWith("@getpaseo/plugin") || spec.startsWith("./") || spec === "../server/plugin";
+  spec.startsWith("node:") ||
+  spec.startsWith("@getpaseo/plugin") ||
+  spec === "fast-check" ||
+  spec.startsWith("./") ||
+  spec === "../server/plugin";
 
 const TEXT_RULES = [
   [/\blog\(\s*["'`]/, "log() with a literal; build the line in server/texts.ts"],

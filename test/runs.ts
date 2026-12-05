@@ -12,12 +12,32 @@ export function start(
   settings: unknown = { schedules: [{ scheduleId: "sched-1", push: true }] },
   deps: PluginDeps = {},
 ): Host {
+  const { host, close } = open(settings, deps);
+  t.after(close);
+  return host;
+}
+
+/**
+ * The plugin on a fake host, stopped by `close`; for a test that starts one per generated case.
+ * Within one test, close each before opening the next.
+ */
+export function open(
+  settings: unknown = { schedules: [{ scheduleId: "sched-1", push: true }] },
+  deps: PluginDeps = {},
+): { host: Host; close(): Promise<void> } {
   const host = createHost();
-  t.after(() => host.restoreConsole());
   host.setSettings(settings);
   const stop = createPlugin(host.server, { now: () => new Date(NOW), env: { PASEO_HOME: host.dir }, ...deps });
-  t.after(() => stop());
-  return host;
+  return {
+    host,
+    async close() {
+      try {
+        await stop();
+      } finally {
+        host.restoreConsole();
+      }
+    },
+  };
 }
 
 export interface RunOptions extends Partial<FakeAgent> {
