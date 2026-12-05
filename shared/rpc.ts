@@ -73,6 +73,30 @@ export const listsRpc = defineRpc({
 });
 export type Lists = z.output<typeof listsRpc.output>;
 
+/** Why a pair rule cannot work, as Paseo's lists show it now. */
+export const PAIR_NOTE_KINDS = ["from-unlisted", "to-unlisted", "to-no-root", "provider-not-offered", "model-not-offered"] as const;
+export type PairNoteKind = (typeof PAIR_NOTE_KINDS)[number];
+
+/**
+ * Each pair rule of the settings, in their order, with a note for every reason it cannot work,
+ * checked against the lists `listsRpc` gives the form: a project Paseo does not list, a target
+ * without a root path, a provider or model the form does not offer. Information only; fails when the
+ * settings or Paseo's lists cannot be read, and then no rule has a note.
+ */
+export const pairNotesRpc = defineRpc({
+  name: "switchboard.pair-notes",
+  input: z.object({}),
+  output: z.object({
+    rules: z.array(
+      z.object({
+        rule: z.object({ fromProject: z.string(), toProject: z.string(), provider: z.string(), model: z.string(), mode: z.string() }),
+        notes: z.array(z.object({ kind: z.enum(PAIR_NOTE_KINDS), text: z.string() })),
+      }),
+    ),
+  }),
+});
+export type PairNotes = z.output<typeof pairNotesRpc.output>["rules"];
+
 /**
  * The agent schedules the plugin recorded (stage 3), oldest first, with name, cron, time zone, next
  * run and status from Paseo's list; whether the private folder that holds them can be used; and

@@ -4,6 +4,7 @@
 // a request's text in its errors, and a run's answer is never logged.
 
 import { randomBytes } from "node:crypto";
+import type { PairNoteKind } from "../shared/rpc";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
@@ -565,6 +566,7 @@ export const rpcText = {
   agentsUnlisted: "The agents could not be listed",
   listsUnread: "Paseo's projects and providers could not be read",
   settingsUnread: "The settings could not be read; see the plugin log",
+  rulesUnchecked: "The pair rules could not be checked: the settings or Paseo's projects and providers could not be read",
   storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
   tokenNotStored: "The service token could not be stored; see the plugin log",
   notAnAgentSchedule: "This is not an agent schedule of Switchboard's",
@@ -577,6 +579,15 @@ export const rpcText = {
   scheduleDeleted: (scheduleId: string, removeFailed: unknown) =>
     `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen` +
     (removeFailed === null ? "" : `; its entry not removed: ${brief(removeFailed)}`),
+};
+
+/** The settings screen's note on a pair rule that cannot work, one per reason. */
+export const pairNoteText: Record<PairNoteKind, string> = {
+  "from-unlisted": "Paseo no longer lists the sending project.",
+  "to-unlisted": "Paseo no longer lists the receiving project.",
+  "to-no-root": "The receiving project has no root path, so no agent can be started there.",
+  "provider-not-offered": "Paseo does not offer this provider (missing or switched off).",
+  "model-not-offered": "The provider does not offer this model.",
 };
 
 export function log(line: string): void {

@@ -177,7 +177,9 @@ default). Only once Paseo placed it in the target project and its thread record 
 the message: a fixed note that the message comes from the other project and is not an instruction from
 the owner, with the text between two markers. The answer is `202 { "thread": "<agent ID>" }`. An
 unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
-`404`.
+`404`. So that a rule that cannot work does not go unnoticed, **Allowed pairs** notes each reason on the
+rule: a project Paseo no longer lists, a target project without a root path, or a provider or model
+Paseo does not offer (as in the form below it). The notes only inform; the rule stays as it is.
 
 A chat may also wake another chat in its own project, but only in a project whose switch is on under
 **Messages within a project** (all off by default) and under a pair from that project to itself in

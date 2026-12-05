@@ -4,6 +4,7 @@ import {
   deleteAgentScheduleRpc,
   listenerStatusRpc,
   listsRpc,
+  pairNotesRpc,
   scheduleNotesRpc,
   seenSchedulesRpc,
   setTokenRpc,
@@ -15,6 +16,7 @@ import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
 import { readLists } from "./lists";
 import { DEFAULT_LISTENER_LIMITS } from "./listener";
+import { pairNotes } from "./pair-notes";
 import { DEFAULT_REQUEST_LIMITS } from "./requests";
 import { SCHEDULE_LABEL, createStage1 } from "./stage1";
 import { createStage2, type Stage2Limits } from "./stage2";
@@ -105,6 +107,21 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       log(rpcText.failed(listsRpc.name, error));
       throw new Error(rpcText.listsUnread);
     }
+  });
+
+  server.handle(pairNotesRpc, async (_input, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    let read;
+    try {
+      read = await Promise.all([readLists(paseo, limits.paseoCallMs), within(settings.read(), limits.paseoCallMs)]);
+    } catch (error) {
+      log(rpcText.failed(pairNotesRpc.name, error));
+      throw new Error(rpcText.rulesUnchecked);
+    }
+    const [lists, state] = read;
+    // An invalid document has no rules the plugin can tell; the screen shows that the check failed.
+    if (state.status !== "ready") throw new Error(rpcText.rulesUnchecked);
+    return { rules: pairNotes(state.values.pairs, lists) };
   });
 
   server.handle(agentSchedulesRpc, async (_input, { paseo }) => {
