@@ -17,7 +17,7 @@ export interface RpcLimits {
   rpcCliMs: number;
 }
 
-export const DEFAULT_RPC_LIMITS: RpcLimits = { rpcCliMs: 20_000 };
+const DEFAULT_RPC_LIMITS: RpcLimits = { rpcCliMs: 20_000 };
 
 export interface PluginDeps {
   /** The clock; replaceable for tests. */

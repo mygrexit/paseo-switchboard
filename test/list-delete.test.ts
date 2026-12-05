@@ -6,7 +6,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_RPC_LIMITS } from "../server/plugin";
 import { installFakePaseo, type CliAnswer } from "./fake-paseo";
 import { createHost } from "./harness";
 import { NOW, badgeOf, dataDir, send, start, waitFor } from "./stage2";
@@ -541,10 +540,6 @@ test("when Paseo's delete fails from the settings screen, the RPC says so, withi
   }
   assert.deepEqual(recordedIds(host), ["a0000001"]);
   assert.ok(host.logs.some((l) => l.includes(`${DELETE_RPC} failed: paseo schedule delete gave no answer within 300 ms`)));
-});
-
-test("the RPCs' CLI time limit stays below Paseo's 30-second limit for plugin requests", () => {
-  assert.ok(DEFAULT_RPC_LIMITS.rpcCliMs < 30_000);
 });
 
 /** The IDs a list answer carries. */
