@@ -4,7 +4,7 @@
 // that agent, and only then send it the framed text. Nothing in the request affects the agent's
 // configuration.
 import type { PluginHookContext } from "@getpaseo/plugin/server";
-import { pairRule, type Settings } from "../shared/settings";
+import { pairRule, sameProjectAllowed, type Settings } from "../shared/settings";
 import type { Sender } from "./requests";
 import { THREAD_KEY, sealThread } from "./thread";
 import { RESPONSES, detailText, log, messageText, nonceFor, requestText, type DecisionReason, type Response } from "./texts";
@@ -64,7 +64,10 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   if (matches.length === 0) return refused("unknown-target");
   if (matches.length > 1) return refused("ambiguous-target");
   const target = matches[0]!;
-  if (target.projectId === sender.projectId) return refused("same-project", target.projectId);
+  // `pairRule` decides; this only tells the log that the own-project switch is what is missing.
+  if (target.projectId === sender.projectId && !sameProjectAllowed(deps.settings, target.projectId)) {
+    return refused("same-project", target.projectId);
+  }
   const rule = pairRule(deps.settings, sender.projectId, target.projectId);
   if (rule === null) return refused("pair-not-allowed", target.projectId);
   if (!target.projectRootPath) return refused("no-root-path", target.projectId);
