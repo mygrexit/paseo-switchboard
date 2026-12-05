@@ -114,9 +114,13 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 - **Approved pair**: an entry of `allowed`: `provider` as "provider/model" and a mode ID, matched
   exactly. There is no default mode.
 - **Minimum interval**: no two runs of a schedule closer than `minIntervalMinutes`, over every minute
-  from now to the expiry (plus the CLI's time limit), evaluated in Paseo's cron grammar and the
-  schedule's time zone (UTC without one) the way Paseo's scheduler finds runs. An expression without a
-  run in that window, or one outside Paseo's grammar, is refused.
+  after the request up to the requested expiry plus the CLI's time limit: Paseo sets the expiry on its
+  own clock, so the schedule may expire that much later. Runs are evaluated in Paseo's cron grammar
+  and the schedule's time zone (UTC without one) the way Paseo's scheduler finds them. The first run
+  has a shorter window: the expression needs a run after the request and before the earliest moment
+  the schedule can expire, the request time plus the requested expiry. A run at that moment or later
+  does not count as the first; without one the request is refused as never running, whatever runs
+  follow. An expression outside Paseo's grammar is refused too.
 - **Cap**: agent schedules of a project counted until a minute after their recorded expiry, plus the
   project's pending clean-ups, the one of a create under way included. At the cap, Paseo's list is read
   first and entries it no longer lists or lists as completed are dropped; if it cannot be read, the
