@@ -46,7 +46,7 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   record, a reply's count and `DELETE /schedules/<id>`): a write acts on reads from before another call.
   Impossible by: every write is made in `server/writes.ts` and calls its flow's decision in full immediately
   before its Paseo or CLI call (#104). Enforced by: `check:rules` rule 3, the question "Fresh decision", and
-  #105's model invariant.
+  the request model's I1 for stages 2 and 3 (`test/request-model.ts`, #105).
 - **Recognised by resemblance** (#85, #98): the plugin acts on something because it looks like its own: fields
   the owner can reproduce, or the form of a value. Impossible by: a signed mark in the schedule's name, checked
   against `paseo schedule ls` (#115). Enforced by: the question "Own mark".
