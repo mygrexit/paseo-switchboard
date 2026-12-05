@@ -7,7 +7,7 @@ import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, sameProjectAllowed, type Settings } from "../shared/settings";
 import type { Sender } from "./requests";
 import { THREAD_KEY, sealThread } from "./thread";
-import { RESPONSES, detailText, log, messageText, nonceFor, requestText, type DecisionReason, type Response } from "./texts";
+import { RESPONSES, detailText, log, messageText, nonceFor, requestError, requestText, type DecisionReason, type Response } from "./texts";
 
 type PaseoApi = PluginHookContext["paseo"];
 
@@ -43,7 +43,7 @@ const refused = (reason: DecisionReason, targetProject: string | null = null, de
 /** The ID of the agent `create` answered with; throws when the answer has none. */
 function idOf(created: unknown): string {
   const id = (created as { id?: unknown } | null)?.id;
-  if (typeof id !== "string" || id === "") throw new Error("Paseo answered the create call without an agent ID");
+  if (typeof id !== "string" || id === "") throw requestError.noAgentId();
   return id;
 }
 

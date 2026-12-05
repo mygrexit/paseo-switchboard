@@ -133,6 +133,33 @@ export const stage2Text = {
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
 };
 
+/** Why the private folder or one of its files is refused: paths and a uid, never a file's content. */
+export const storeText = {
+  notAFolder: (dir: string) => `${dir} is a symlink or not a folder`,
+  symlink: (path: string) => `${path} is a symlink`,
+  notAFile: (path: string) => `${path} is not a file`,
+  otherUser: (path: string, uid: number) => `${path} belongs to another user (uid ${uid})`,
+  malformed: (path: string) => `${path} is malformed`,
+  notRecordable: "the agent schedule cannot be recorded",
+};
+
+/** An error the plugin raises itself while deciding a request; its code names it in the log line. */
+class RequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The errors the plugin raises itself while deciding a request. */
+export const requestError = {
+  clientClosed: () => new RequestError("CLIENT_CLOSED", "the client closed the request before its end"),
+  noAgentId: () => new RequestError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
+  timeLimit: (ms: number) => new RequestError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
+};
+
 const where = (target: { address: string; port: number }) =>
   target.address.includes(":") ? `[${target.address}]:${target.port}` : `${target.address}:${target.port}`;
 

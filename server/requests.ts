@@ -18,6 +18,7 @@ import {
   RESPONSES,
   detailText,
   log,
+  requestError,
   requestText,
   type DecisionReason,
   type ListedForAgent,
@@ -85,15 +86,10 @@ function routeOf(method: string | undefined, url: string | undefined): { route: 
   return null;
 }
 
-/** A Paseo call over its time limit; a log line names it by its code. */
-class TimeLimit extends Error {
-  readonly code = "TIME_LIMIT";
-}
-
 function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TimeLimit(`no answer from Paseo within ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(requestError.timeLimit(ms)), ms);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
