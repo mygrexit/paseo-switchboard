@@ -12,6 +12,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { seenSchedulesRpc } from "../shared/rpc";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry, type Settings } from "../shared/settings";
+import { Stage2Settings } from "./stage2-settings";
 
 type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
 
@@ -202,5 +203,10 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       </SettingsSection>
     );
   }
-  return <Schedules settings={settings} theme={theme} />;
+  return (
+    <>
+      <Schedules settings={settings} theme={theme} />
+      <Stage2Settings settings={settings} />
+    </>
+  );
 }

@@ -2,8 +2,11 @@
 // that was free a moment before.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
-import { freePort, listening, openRequest, send, start, waitFor } from "./stage2";
+import { join } from "node:path";
+import { createHost } from "./harness";
+import { dataDir, freePort, listening, openRequest, send, start, waitFor } from "./stage2";
 
 const on = (port: number, address = "127.0.0.1") => ({ stage2Enabled: true, listenAddress: address, listenPort: port });
 
@@ -184,4 +187,14 @@ test("only POST /message is routed; every other method and path gets the same 40
   ]);
   for (const reply of replies) assert.equal(reply.status, 404);
   for (const reply of replies) assert.equal(reply.body, replies[0]!.body);
+});
+
+test("with the private folder refused, stage 2 on opens no port", async (t) => {
+  const port = await freePort();
+  const host = createHost();
+  mkdirSync(join(host.dir, "plugin-data"), { mode: 0o700 });
+  symlinkSync(join(host.dir, "nowhere"), dataDir(host));
+  start(t, on(port), {}, host);
+  await host.setSettings(on(port));
+  assert.equal(await listening(port), false);
 });
