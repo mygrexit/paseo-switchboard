@@ -1,6 +1,6 @@
 // CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only, and
 // the settings page through its pure draft module `client/draft` only; an error text is a literal in
-// `server/texts.ts` only.
+// `server/texts.ts` only; every write is made in `server/writes.ts`.
 // The script runs as a child process against a fixture tree; a test may not import it (that is the rule).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -135,6 +135,97 @@ test("error texts as literals in server/texts.ts, passed on by name elsewhere, a
       "}",
       "export const again = (error: unknown) => new Error(String(error));",
       "export const plain = () => Error(text.incomplete);",
+      "",
+    ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
+
+// Rule 2 widened (issue #109): server/texts.ts is exempt only from the literal and console patterns it needs.
+for (const [what, line] of [
+  ["a read of an error's message", "const text = (error as Error).message;"],
+  ["a read of an error's stack", "const text = (error as Error).stack;"],
+] as const) {
+  test(`in server/texts.ts too, ${what} is refused`, (t) => {
+    const result = checkTree(t, { "server/texts.ts": `export const x = 1;\n${line}\n` });
+    assert.equal(result.ok, false);
+    assert.match(result.stderr, /server\/texts\.ts:2: /);
+    assert.doesNotMatch(result.stderr, /shortens/);
+  });
+}
+
+for (const [what, line] of [
+  ["a string literal", 'throw "The list is incomplete";'],
+  ["a string literal in single quotes", "throw 'The list is incomplete';"],
+  ["a template literal", "throw `The list is incomplete: ${1}`;"],
+] as const) {
+  test(`a throw of ${what} is refused, in server/texts.ts too`, (t) => {
+    for (const file of ["server/x.ts", "shared/x.ts", "server/texts.ts"]) {
+      const result = checkTree(t, { [file]: `export function refuse(): never {\n  ${line}\n}\n` });
+      assert.equal(result.ok, false, file);
+      assert.match(result.stderr, new RegExp(`${file.replace(".", "\\.")}:2: `), file);
+    }
+  });
+}
+
+test("in server/texts.ts, a literal passed to log() and log()'s write to the console are allowed", (t) => {
+  const result = checkTree(t, {
+    "server/texts.ts": [
+      'export const started = () => log("switchboard: started");',
+      "export function log(line: string): void {",
+      "  console.log(line);",
+      "}",
+      "",
+    ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
+
+test("a throw of an error built in server/texts.ts, or of a value by name, is allowed", (t) => {
+  const result = checkTree(t, {
+    "server/x.ts": [
+      'import { refused } from "./texts";',
+      "export const a = () => { throw refused(); };",
+      "export const b = (error: unknown) => { throw error; };",
+      "",
+    ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
+
+// Rule 3: every write is made in server/writes.ts (issue #104).
+for (const [what, line] of [
+  ["an agent archive", "await paseo.agents.ref(id).archive();"],
+  ["a workspace archive", "await paseo.workspaces.ref(id).archive();"],
+  ["a text sent into an agent", 'await agent.send(text, { activeTurnBehavior: "queue" });'],
+  ["a push", "await notifications.send({ title, body, key });"],
+  ["a metadata write", "await agent.setMetadata({ key: null });"],
+  ["an agent create", "await paseo.agents.create({ cwd });"],
+  ["a CLI schedule create", 'await runPaseo(["schedule", "create", "--cwd", root], env, limits);'],
+  ["a CLI schedule delete, its arguments over two lines", 'await runPaseo([\n  "schedule",\n  "delete", id], env, limits);'],
+] as const) {
+  test(`outside server/writes.ts, ${what} is refused`, (t) => {
+    for (const file of ["server/x.ts", "shared/x.ts", "server/texts.ts"]) {
+      const result = checkTree(t, { [file]: `export const x = 1;\n${line}\n` });
+      assert.equal(result.ok, false, file);
+      // At the line of the call, or for CLI arguments of the line where "schedule" stands.
+      assert.match(result.stderr, new RegExp(`${file.replace(".", "\\.")}:${line.includes("\n") ? 3 : 2}: .*server/writes\\.ts`), file);
+    }
+  });
+
+  test(`in server/writes.ts, ${what} is allowed`, (t) => {
+    const result = checkTree(t, { "server/writes.ts": `export const x = 1;\n${line}\n` });
+    assert.ok(result.ok, result.stderr);
+  });
+}
+
+test("reads stay allowed outside server/writes.ts: a CLI list or inspect, an agent refresh, a comment that names a write", (t) => {
+  const result = checkTree(t, {
+    "server/x.ts": [
+      'await runPaseo(["schedule", "ls", "--json"], env, limits);',
+      'await runPaseo(["schedule", "inspect", id, "--json"], env, limits);',
+      "await paseo.agents.ref(id).refresh();",
+      "// agent.archive() is made in server/writes.ts",
       "",
     ].join("\n"),
   });

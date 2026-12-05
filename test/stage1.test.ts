@@ -308,13 +308,16 @@ test("workspace protection: a background agent in the run's workspace keeps the 
   assert.deepEqual(archivedWorkspaces(host), []);
 });
 
-test("workspace protection (blocker): an internal Paseo agent in the run's workspace keeps the workspace", async (t) => {
+// Paseo 0.18.2 (and 0.19.1) creates its internal helper agents without a workspace
+// (agent/agent-response-loop.ts:385-388) and never lists them (agent/directory.ts:158-166), so
+// none can be in a run's workspace; see docs/agents/paseo-facts.md.
+test("workspace protection (blocker): Paseo's internal helper agents have no workspace, so archiving the run's leaves them alone", async (t) => {
   const host = start(t);
   const run = addRun(host, { workspaceId: "ws-shared" });
-  addChat(host, "branch-namer", "ws-shared", { internal: true });
+  addRun(host, { id: "branch-namer", workspaceId: undefined, scheduleId: null, says: "main", internal: true });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
-  assert.deepEqual(archivedWorkspaces(host), []);
+  assert.deepEqual(archivedWorkspaces(host), ["ws-shared"]);
   assert.equal(host.agents.get("branch-namer")?.archivedAt, null);
 });
 

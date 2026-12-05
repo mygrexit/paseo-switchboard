@@ -1,7 +1,10 @@
 // A fake Paseo host: the plugin server context (settings, hooks, RPC, notifications) and the
 // Paseo API that hooks and RPC handlers receive. It behaves like Paseo 0.18.2 where the plugin can
-// observe it: snapshots from `refresh()`, whole-turn timeline pages, agent listing that hides
-// archived, background and internal agents unless asked, and workspace archive that archives its agents.
+// observe it: snapshots from `refresh()` (archived agents included), whole-turn timeline pages, the
+// agent list (no internal agents, none without a placement, archived and background ones only when
+// asked), where a created agent lands, and workspace archive that archives its agents. Where a
+// blocker test relies on a behaviour, its doc comment names the Paseo 0.18.2 source (paths under
+// `packages/server/src/server/` unless said otherwise); the facts are in `docs/agents/paseo-facts.md`.
 // Notifications are recorded and answer as `notify.result` says (sent, deduplicated, rate_limited
 // or a thrown error).
 import assert from "node:assert/strict";
@@ -39,7 +42,10 @@ export interface FakeAgent {
   /** Messages Paseo queued behind the running turn or an open permission, not yet delivered. */
   queued?: string[];
   background: boolean;
-  /** Paseo's internal helper agents (branch-name and git-metadata generators). */
+  /**
+   * Paseo's internal helper agents (branch-name and git-metadata generators). Paseo creates them
+   * without a workspace (agent/agent-response-loop.ts:385-388) and never lists them.
+   */
   internal?: boolean;
   timeline: TimelineEntry[] | "unreadable";
   /** For agents the plugin created: the `env` the `agent.open.before` hooks produced. */
@@ -104,8 +110,10 @@ export const toolCall = (name: string, turnId?: string): TimelineEntry => ({
   turnId,
 });
 
-// Paseo's turn grouping (@getpaseo/protocol/timeline-turn): turn IDs decide when both rows have
-// one, otherwise a prompt or a delivered-prompt tool call starts a new turn.
+// Paseo's turn grouping (0.18.2 packages/protocol/src/timeline-turn.ts:2-23 `continuesTimelineTurn`):
+// turn IDs decide when both rows have one, otherwise a prompt or a delivered-prompt tool call starts
+// a new turn. A tail page with `wholeTurns` reaches back to its turn's start and `hasOlder` says
+// whether rows lie before it (agent/timeline-projection.ts:467-490 `selectTail`).
 const DELIVERED = new Set(["heartbeat", "agent_message", "agent_finished", "agent_errored", "agent_needs_permission", "agent_closed"]);
 function isTrigger(item: TimelineItem): boolean {
   return item.type === "user_message" || (item.type === "tool_call" && DELIVERED.has(item.name));
@@ -217,16 +225,24 @@ export function createHost() {
     };
   }
 
-  // As Paseo's agent fetch: the trimmed ID, else a unique ID prefix. An empty or ambiguous ID
-  // makes the call fail; no match is null.
+  // As Paseo 0.18.2's agent fetch (session.ts:6060-6127 `resolveAgentIdentifier`): the ID trimmed;
+  // an internal agent by its exact ID only; else the exact ID, and unless it has the form of a full
+  // agent ID, a unique ID prefix, then a unique title. An empty or ambiguous identifier makes the
+  // call fail; no match is null.
+  const FULL_AGENT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   function resolveAgent(id: string): FakeAgent | undefined {
     const key = id.trim();
-    if (key === "") throw new Error("Agent ID is empty");
+    if (key === "") throw new Error("Agent identifier cannot be empty");
     const exact = agents.get(key);
     if (exact) return exact;
-    const matches = [...agents.values()].filter((a) => a.id.startsWith(key));
-    if (matches.length > 1) throw new Error(`Agent ID ${key} is ambiguous`);
-    return matches[0];
+    if (FULL_AGENT_ID.test(key)) return undefined;
+    const known = [...agents.values()].filter((a) => !a.internal);
+    const prefixed = known.filter((a) => a.id.startsWith(key));
+    if (prefixed.length > 1) throw new Error(`Agent identifier ${key} is ambiguous`);
+    if (prefixed.length === 1) return prefixed[0];
+    const titled = known.filter((a) => a.title === key);
+    if (titled.length > 1) throw new Error(`Agent title ${key} is ambiguous`);
+    return titled[0];
   }
 
   function placement(a: FakeAgent) {
@@ -248,7 +264,8 @@ export function createHost() {
     if (!ws) throw new Error(`Workspace not found: ${id}`);
     const at = "2026-12-04T09:00:00.000Z";
     ws.archivedAt = at;
-    // Paseo archives every agent of the workspace with it.
+    // Paseo archives every agent of the workspace with it, background ones too
+    // (workspace-archive-service.ts:739-801 `archiveWorkspaceContents`); they stay readable.
     for (const a of agents.values()) if (a.workspaceId === id && !a.archivedAt) a.archivedAt = at;
     return { requestId: "r", workspaceId: id, archivedAt: at, error: null };
   }
@@ -258,6 +275,12 @@ export function createHost() {
       ref(id: string) {
         return {
           id,
+          /**
+           * As Paseo 0.18.2's `fetch_agent` (session.ts:8949-8981): the agent the identifier resolves
+           * to (`resolveAgent`), archived ones included with `archivedAt` set, with its placement
+           * (session.ts:2505-2528: `projectKey` is the project ID; null without a workspace); null
+           * when nothing resolves.
+           */
           async refresh() {
             calls.push({ op: "agent.refresh", id });
             if (fail.refresh) throw failure(fail.refresh, "refresh failed");
@@ -285,10 +308,18 @@ export function createHost() {
             await pace({ op: "agent.archive", id });
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
+            // As Paseo: an archived agent keeps its first `archivedAt` and stays readable
+            // (session.ts:3957-3991, agent/lifecycle-command.ts:224-233).
             a.archivedAt ??= "2026-12-04T09:00:00.000Z";
             return { archivedAt: a.archivedAt };
           },
-          /** As Paseo's client: records the text and the options as given; the text joins the timeline. */
+          /**
+           * As Paseo's client: records the text and the options as given; the text joins the timeline.
+           * As Paseo 0.18.2 (session.ts:9560-9607): a send without a sending agent and with
+           * `activeTurnBehavior: "queue"` is queued behind a running turn or an open permission, which
+           * stays open; any other send interrupts or steers, clears open permissions and unarchives
+           * (agent/agent-prompt.ts:440-448). The fake never delivers what it queued.
+           */
           async send(text: string, options?: Record<string, unknown>) {
             calls.push({ op: "agent.send", id, arg: { text, options: options === undefined ? undefined : structuredClone(options) } });
             if (fail.send) throw failure(fail.send, "send failed");
@@ -319,7 +350,10 @@ export function createHost() {
               if (a.timeline === "unreadable") throw new Error("timeline unavailable");
               if (hang.timeline) return new Promise<never>(() => {});
               assert.equal(options.direction ?? "tail", "tail", "the fake host serves tail pages only");
-              const rows = a.timeline;
+              // An archived agent stays readable. Paseo 0.18.2 reloads it in history mode and rebuilds
+              // its timeline from the provider's history without turn IDs (session.ts:8983-9010,
+              // agent/agent-manager.ts:249, :4442-4448, :5459-5478 `replayProviderHistoryEntry`).
+              const rows = a.archivedAt ? a.timeline.map(({ item }): TimelineEntry => ({ item })) : a.timeline;
               const limit = Math.max(1, options.limit ?? rows.length);
               let start = Math.max(0, rows.length - limit);
               if (options.wholeTurns) {
@@ -370,9 +404,7 @@ export function createHost() {
         await pace({ op: "agent.create", arg: structuredClone(options) });
         createdCount++;
         const id = `created-${createdCount}`;
-        const project = placement_.created
-          ? placement_.created(structuredClone(options))
-          : (listedProjects().find((p) => p.rootPath === options.cwd) ?? null);
+        const project = placement_.created ? placement_.created(structuredClone(options)) : projectForDirectory(options.cwd);
         let workspaceId: string | undefined;
         if (project) {
           workspaceId = `ws-${id}`;
@@ -418,11 +450,16 @@ export function createHost() {
         if (hang.listAgents) return new Promise<never>(() => {});
         const filter = options.filter ?? {};
         const includeBackground = options.includeBackground === true || filter.includeBackground === true;
+        // As Paseo 0.18.2's agent list (`fetch_agents`): archived agents only with `includeArchived`;
+        // background agents only with `includeBackground`, as the plugin's client has the capability
+        // `backgroundAgents` (@getpaseo/client connection/index.js:92-114); internal helper agents
+        // never, whatever the filter says (agent/directory.ts:158-166 `admits`); agents without a
+        // placement never (session.ts:6241). Pages of at most 200 (protocol messages.ts:1462).
         const matching = [...agents.values()].filter((a) => {
           if (a.archivedAt && filter.includeArchived !== true) return false;
           if (a.background && !includeBackground) return false;
-          // As Paseo's agent list: internal agents only with `filter.includeInternal`.
-          if (a.internal && filter.includeInternal !== true) return false;
+          if (a.internal) return false;
+          if (placement(a) === null) return false;
           for (const [k, v] of Object.entries((filter.labels ?? {}) as Record<string, string>)) if (a.labels[k] !== v) return false;
           return true;
         });
@@ -482,6 +519,21 @@ export function createHost() {
       if (!seen.has(ws.projectId)) seen.set(ws.projectId, { projectId: ws.projectId, name: ws.projectName, rootPath: ws.cwd });
     }
     return [...seen.values()];
+  }
+
+  /**
+   * As Paseo 0.18.2 places an agent created without a workspace: a new workspace in the oldest
+   * active project whose root path is the `cwd`, else in a new project at the `cwd`
+   * (session/workspace-provisioning/workspace-provisioning-service.ts:211-227,
+   * workspace-registry.ts:443-494). Paseo compares the paths after normalising them; the fake
+   * compares them as given.
+   */
+  function projectForDirectory(cwd: string): FakeProject {
+    const found = listedProjects().find((p) => p.rootPath === cwd);
+    if (found) return found;
+    const made: FakeProject = { projectId: `prj_${String(projects.size + 1).padStart(16, "0")}`, name: cwd.split("/").pop() || cwd, rootPath: cwd };
+    projects.set(made.projectId, made);
+    return made;
   }
 
   async function openSession(request: Record<string, any>): Promise<Record<string, any>> {

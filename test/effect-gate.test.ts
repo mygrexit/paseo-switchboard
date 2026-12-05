@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import type { PluginDeps } from "../server/plugin";
 import type { FakeProject, Host } from "./harness";
 import { TOKEN, addAgent, badgeOf, freePort, listening, send, start, waitFor } from "./stage2";
-import { creates, pending, ready as readyStage3, refusedWithoutCli } from "./stage3";
+import { creates, ready as readyStage3, refusedWithoutWrite } from "./stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -142,7 +142,7 @@ test("the project's stage-3 switch turned off before paseo schedule create: no C
     void settle({ agentSchedules: {} });
     return list();
   };
-  await refusedWithoutCli(cli, await create(), 404, "stage 3 switched off during the turn", port);
+  await refusedWithoutWrite(cli, await create(), 404, "stage 3 switched off during the turn", port);
   assert.deepEqual(creates(cli), []);
 });
 
@@ -205,7 +205,7 @@ test("settings unreadable at the effect: no agent create, no message send, no re
       host.fail.settingsRead = true;
       return listed;
     };
-    await refusedWithoutCli(cli, await create(), 404, "settings unreadable before the CLI create", port);
+    await refusedWithoutWrite(cli, await create(), 404, "settings unreadable before the CLI create", port);
   });
 });
 
@@ -420,7 +420,7 @@ test("a sender lookup that fails or runs over its time limit before the agent cr
   });
 });
 
-test("a sender archived while its message's agent is created: no text is sent and the agent is discarded", async (t) => {
+test("a sender archived while its message's agent is created: no record is written, no text is sent and the agent is discarded", async (t) => {
   const { host, post, refusal, duringCreate } = await ready(t);
   duringCreate(() => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
   const answer = await post({ to: "Beta", text: "hello from a sender archived meanwhile" });
@@ -428,7 +428,7 @@ test("a sender archived while its message's agent is created: no text is sent an
   assert.equal(answer?.body, await refusal());
   assert.deepEqual(sentTexts(host), [], "no text sent");
   assert.deepEqual(archivedIds(host), ["created-1"]);
-  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the message send")), "the log line names the reason and the effect");
+  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the thread record write")), "the log line names the reason and the effect");
 });
 
 test("a replying agent archived while its reply is counted: the reply is not sent and the answer is the common 404", async (t) => {
@@ -459,10 +459,9 @@ test("a replying agent and its original chat both archived while the reply is co
   assert.equal(sentTexts(host).length, before, "no reply sent");
 });
 
-test("a sender archived before paseo schedule create: no pending clean-up is written and the CLI is not called", async (t) => {
+test("a sender archived before paseo schedule create: the CLI is not called", async (t) => {
   const { host, port, cli, create } = await readyStage3(t);
   afterProjectList(host, () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
-  await refusedWithoutCli(cli, await create(), 404, "the sender was archived during the turn", port);
-  assert.deepEqual(pending(host), [], "no pending clean-up");
+  await refusedWithoutWrite(cli, await create(), 404, "the sender was archived during the turn", port);
   assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before paseo schedule create")), "the log line names the reason and the effect");
 });

@@ -3,10 +3,24 @@
 // `--json` output for `schedule create`, `schedule ls` and `schedule delete`, a failure with Paseo's
 // error shape, output that is no JSON, output over any sane buffer, or no answer at all. The plugin's
 // real `execFile` call runs it. It keeps Paseo's schedules in `schedules.json`: `create` adds one,
-// `delete` removes one, `ls` prints them all, `inspect` prints one in full. As Paseo's CLI
-// (`parseScheduleCreateInput`), `create` keeps the name and the prompt trimmed at both ends and
-// otherwise as given. Unlike Paseo's `ls`, every row also carries the schedule's prompt, so a prompt
-// passed on to an agent would show.
+// `delete` removes one, `ls` prints them all, `inspect` prints one in full. Unlike Paseo's `ls`,
+// every row also carries the schedule's prompt, so a prompt passed on to an agent would show, and
+// errors are printed on one line, not pretty-printed. Facts in `docs/agents/paseo-facts.md`.
+//
+// What blocker tests rely on, as in Paseo 0.18.2 (CLI = `packages/cli/src/commands/schedule/`,
+// daemon = `packages/server/src/server/`):
+// - Name and prompt: `create` keeps both trimmed at both ends and otherwise as given; a blank name is
+//   none (CLI shared.ts:159 and :236 in `parseScheduleCreateInput`; daemon schedule/service.ts:68-89
+//   `trimOptionalName`, `normalizePrompt`, used at :359-366). Every `create` makes a new schedule,
+//   whatever its name (CLI create.ts:55 calls the daemon's plain `create`, not the MCP tools'
+//   `createOrReplace`).
+// - The list: `ls` prints every schedule that targets a new agent in one answer, unpaged, in
+//   creation order (CLI ls.ts:18-24; daemon session/schedule/schedule-session.ts:97-110,
+//   schedule/store.ts:142-171).
+// - A create the CLI gave up on: the daemon carries it out all the same; nothing cancels it when the
+//   CLI goes away (schedule-session.ts:67-95). `late` and `inProcessPaseo` stand in for that.
+// - A delete answers `{ id, status: "deleted" }`, for an unknown ID too (CLI delete.ts:30-41; daemon
+//   schedule/store.ts:257 removes the file with `force`).
 import childProcess from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -132,7 +146,8 @@ if (answer.kind === "hang") {
   else if (then === "exit") process.stderr.write(JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "x" } }), () => process.exit(1));
   else process.stdout.write(JSON.stringify(row, null, 2) + "\n");
 } else if (sub === "ls") {
-  const out = JSON.stringify(schedules.map(pick), null, 2) + "\n";
+  const shown = argv.includes("--all") ? schedules : schedules.filter((s) => s.target.startsWith("new-agent:"));
+  const out = JSON.stringify(shown.map(pick), null, 2) + "\n";
   setTimeout(() => process.stdout.write(out, () => {
     // A create the CLI gave up on lands now, after this list was printed.
     if (!fs.existsSync(lateFile)) return;
@@ -312,7 +327,8 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
       return { code: 0, stdout: `${JSON.stringify(printed, null, 2)}\n`, stderr: "" };
     }
     if (sub === "ls") {
-      const rows = schedules.map((s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]])));
+      const shown = argv.includes("--all") ? schedules : schedules.filter((s) => s.target.startsWith("new-agent:"));
+      const rows = shown.map((s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]])));
       return { code: 0, stdout: `${JSON.stringify(rows, null, 2)}\n`, stderr: "" };
     }
     if (sub === "inspect") {

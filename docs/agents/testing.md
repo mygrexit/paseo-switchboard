@@ -4,6 +4,11 @@ Tests reach the plugin through `server/plugin` only, and the settings page throu
 `client/draft` only (`npm run check:rules`). The helpers below do the setup;
 read their doc comments for the knobs. This file holds what the code does not say.
 
+The fakes stand in for Paseo 0.18.2. What they copy of it, with sources and what is still to be checked on the
+VM, is in `docs/agents/paseo-facts.md`. A fake behaviour that a blocker test relies on names its Paseo source in
+its doc comment, and `test/fake-host.test.ts` and `test/fake-paseo.test.ts` pin those behaviours. When you change
+such a behaviour, read the source first and update the facts in the same pull request.
+
 ## Where to start
 
 - Stage 1: `test/runs.ts` (`start`, or `open`/`close` per generated case), fake host `test/harness.ts`.
@@ -21,8 +26,10 @@ read their doc comments for the knobs. This file holds what the code does not sa
   they presented; texts under 5 characters and credentials under 8 are skipped, so use longer ones.
 - **Stage 1: one `start()` per test.** Each fake host captures the console, and stopping two out of order leaves it
   captured. For a case per generated input, use `open`/`close` from `test/runs.ts` and close before the next open.
-- **Stage 1: a change before the last check.** `duringMarkerWrite` from `test/runs.ts` runs it while the marker
-  is written. A silent run that is archived reads agent, settings and timeline twice, so count calls accordingly.
+- **Stage 1: a change before a write.** `duringMarkerWrite` from `test/runs.ts` runs it while the marker is
+  written. Every write decides the run again: a report run reads agent, settings and timeline twice; a silent
+  run that is archived reads them twice and, before its workspace, agent and settings a third time (not the
+  timeline: Paseo rebuilds an archived agent's timeline), so count calls accordingly.
 - **Rate limit.** A test that sends more than 6 identified requests from one project raises `rateLimitPerHour`.
 - **Routes.** `test/listener.test.ts` lists paths that must answer the identity refusal; a new route updates it.
 - **GET and DELETE bodies.** Node's client sends them unframed; set `content-length` explicitly.
@@ -31,20 +38,31 @@ read their doc comments for the knobs. This file holds what the code does not sa
   listener to close, which waits for the turn.
 - **Holding a request in the queue.** `host.hang.create` or `host.hang.send` with small `limits.paseoCreateMs` /
   `limits.paseoCallMs`; `host.late.send` with `host.releaseSends()` for a send that completes after its limit.
-- **Calls before an effect.** Every effect is preceded by an `agent.refresh` of the sender, for a send one of
-  the recipient too, then the settings read. A test that counts refreshes, or sets `host.fail.refresh` or
-  `host.hang.refresh` during a turn, meets the sender's lookup first. The project list is the last Paseo call
-  before the gate of an agent create and of a schedule create.
+- **Calls before a write.** Each write of stages 2 and 3 decides its request again (`server/request-decision.ts`).
+  A message's create, record write and send: `projects.list`, an `agent.refresh` of the sender, for the record
+  and the send one of the new agent, then the settings read. A reply's count and send: an `agent.refresh` of the
+  replying agent, one of the original chat, then the settings read. A schedule create: the settings read, `ls`
+  (the cap), `projects.list`, the sender, the settings read again. A `DELETE /schedules/<id>`: `ls`, the
+  sender, the settings read. A change made right after `projects.list` answered, or during an `ls`, is
+  seen by the reads that follow. A refusal after the `ls` is asserted with `refusedWithoutWrite`, not
+  `refusedWithoutCli`.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
-- **Schedule names carry a mark.** Every create's `--name` ends in " #" and 16 random hex digits. Compare a
-  create's arguments through `unmarked(argv)` from `test/stage3.ts`. A left-behind schedule a test adds by hand
-  is recognised only with the name of its create, `nameIn(creates(cli)[n].argv)`. A pending clean-up whose
-  schedule never appears is cleared only after `time.advance` beyond two CLI time limits. The fake trims a name
-  and a prompt at both ends, as Paseo's CLI does.
-- **Unpaired surrogates in a schedule request.** The name and the prompt are sent and kept with U+FFFD in
-  place of each, so `calls()` and `pending(host)` show that form, not the body's. To send one, put the JSON
-  escape into the body text, as `test/pending-name-as-sent.test.ts` does.
-- **Ports.** Stage-2 tests take ephemeral ports; the request model binds below 32768 so they do not collide.
+- **Schedule names carry a signed mark.** Every create's `--name` ends in " #<random>.<expiry>.<signature>"
+  (`MARK_FORM` in `test/stage3.ts`), signed with the badge secret for the sender's project. Compare a create's
+  arguments through `unmarked(argv)`. A schedule a test adds by hand is an agent schedule only with the name of
+  a create of the same project, `nameIn(creates(cli)[n].argv)`; nothing is kept in the private folder. A create
+  that failed (not one that could not start) counts toward the cap until `time.advance` passes two CLI time
+  limits. The fake trims a name and a prompt at both ends, as Paseo's CLI does.
+- **Stage 1 and agent schedules.** A run of an agent schedule is enabled only when it is placed in the mark's
+  project and stage 3 is on there: use `addAlphaRun` from `test/stage3.ts`; `addRun` places runs elsewhere.
+- **Unpaired surrogates in a schedule request.** The name and the prompt are sent with U+FFFD in place of
+  each, so `calls()` shows that form, not the body's. To send one, replace part of the JSON body text with
+  the escape after `JSON.stringify`, as the surrogate test in `test/stage3-marks.test.ts` does.
+- **Ports.** Every stage-2 test takes a port the system assigned (`freePort()`), the request model a new one per
+  run, so no listener of an earlier test or run meets it. No fixed port or range. A restart within a test binds
+  the same port again: the plugin's stop resolves only once its listener is closed (`test/listener.test.ts`).
+  Left open: a test file running at the same time can take the port between `freePort()` and the bind, or
+  while stage 2 is off in a model run.
 - **Invisible characters.** Write them as code points (`String.fromCodePoint`), not as `\uXXXX` escapes in an
   edit: the file-writing tool can turn escapes into the literal characters.

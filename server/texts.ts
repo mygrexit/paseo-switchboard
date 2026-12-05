@@ -9,8 +9,7 @@ import type { PairNoteKind } from "../shared/rpc";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
-import type { Effect } from "./gate";
-import type { KeptReason } from "./stage1";
+import type { KeptReason } from "./run-decision";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
 
 const PREFIX = "switchboard:";
@@ -44,6 +43,8 @@ export type WorkspaceResult =
   | { kind: "archived"; workspaceId: string }
   | { kind: "kept-shared"; workspaceId: string }
   | { kind: "kept-unknown"; workspaceId: string }
+  /** The run, decided again after its archive, is no longer "archive" for the same schedule. */
+  | { kind: "kept-decided"; reason: KeptReason }
   | { kind: "failed"; workspaceId: string; error: unknown };
 
 function workspaceText(result: WorkspaceResult): string {
@@ -56,6 +57,8 @@ function workspaceText(result: WorkspaceResult): string {
       return `workspace ${result.workspaceId} kept, other agents are in it`;
     case "kept-unknown":
       return `workspace ${result.workspaceId} kept, its agents could not be listed`;
+    case "kept-decided":
+      return `workspace not archived, the run decided again (${result.reason})`;
     case "failed":
       return `workspace ${result.workspaceId} archive failed: ${failureOf(result.error)}`;
   }
@@ -67,6 +70,8 @@ export type PushResult =
   | { kind: "sent" }
   | { kind: "deduplicated" }
   | { kind: "rate_limited" }
+  /** A report run decided again after its marker is no longer a report of the same schedule. */
+  | { kind: "not-sent"; reason: KeptReason }
   | { kind: "failed"; error: unknown };
 
 function pushResultText(result: PushResult): string {
@@ -79,6 +84,8 @@ function pushResultText(result: PushResult): string {
       return "push deduplicated by Paseo, not retried";
     case "rate_limited":
       return "push rate limited by Paseo, not retried";
+    case "not-sent":
+      return `push not sent, the run decided again (${result.reason})`;
     case "failed":
       return `push failed, not retried: ${failureOf(result.error)}`;
   }
@@ -141,8 +148,6 @@ export const stage2Text = {
   tokenSet: `${PREFIX} a new service token was set`,
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
   settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
-  /** The look for a project's pending clean-ups when the plugin stops. */
-  pendingAtStop: (projectId: string, detail: string) => `${PREFIX} at stop, project ${projectId}: ${detail}`,
 };
 
 /**
@@ -155,7 +160,6 @@ export const storeText = {
   notAFile: (path: string) => `${path} is not a file`,
   otherUser: (path: string, uid: number) => `${path} belongs to another user (uid ${uid})`,
   malformed: (path: string) => `${path} is malformed`,
-  notRecordable: "the agent schedule cannot be recorded",
 };
 
 /** The message of the agent list reader's own error; no log line carries it. */
@@ -275,7 +279,10 @@ export type DecisionReason =
   | "pair-not-approved"
   | "over-cap"
   | "cli-failed"
-  | "unknown-schedule";
+  | "unknown-schedule"
+  | "projects-unread"
+  | "target-changed"
+  | "thread-changed";
 
 /** What an identified request was about, for its log line. */
 export interface RequestSubject {
@@ -333,51 +340,24 @@ export const requestText = {
       : `${PREFIX} agent ${agentId} got its message after the time limit and could not be archived again: ${failureOf(error)}`,
 };
 
-/** What the clean-up after a failed create found: Paseo's list unread, or the candidates it checked. */
-export type LeftBehind =
-  | { kind: "unread"; command: "ls"; why: CliFailure }
-  | {
-      kind: "checked";
-      deleted: string[];
-      notDeleted: string[];
-      /** Carrying the mark but not inspected: `inspect` failed, or they were beyond the look's limit. */
-      unchecked: string[];
-      /** Carrying the mark but, per `inspect`, not what the request sent: never deleted. */
-      differing: string[];
-      /** The first failed call, if any. */
-      failure: { command: "inspect" | "delete"; why: CliFailure } | null;
-    };
+/** The writes of a request a decision may refuse (GLOSSARY "Write"). */
+export type WriteKind = "create-agent" | "write-record" | "send-message" | "count-reply" | "send-reply" | "create-schedule" | "delete-schedule";
 
-/** What a look for the pending clean-ups of earlier creates found and did. */
-export interface PendingLooked {
-  /** The left-behind schedules it deleted. */
-  deleted: string[];
-  /** Schedules carrying an entry's mark that differ from its request: not deleted, their entries kept. */
-  differing: string[];
-  /** Entries done with: their schedule deleted, or no schedule with their mark shown by a list read begun after their due time. */
-  cleared: number;
-  /** Entries whose schedule would have expired, dropped without a look. */
-  dropped: number;
-  /** Entries still pending, and still counted toward the cap. */
-  kept: number;
-  /** The first failed call, if any. */
-  failure: { command: "ls" | "inspect" | "delete"; why: CliFailure } | null;
-  /** Why the cleared and dropped entries could not be removed; null when they were. */
-  removeFailed: unknown;
-}
-
-const EFFECT_WORDS: Record<Effect, string> = {
+const WRITE_WORDS: Record<WriteKind, string> = {
   "create-agent": "the agent create",
+  "write-record": "the thread record write",
   "send-message": "the message send",
+  "count-reply": "the reply count",
   "send-reply": "the reply send",
   "create-schedule": "paseo schedule create",
+  "delete-schedule": "paseo schedule delete",
 };
 
 /** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
 export const detailText = {
   error: (error: unknown) => failureOf(error),
-  /** A request the effect gate stopped: which effect it did not reach. */
-  refusedAt: (effect: Effect) => `refused before ${EFFECT_WORDS[effect]}`,
+  /** A request whose decision refused at a write: which write it did not reach. */
+  refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */
@@ -386,57 +366,14 @@ export const detailText = {
   discarded: (agentId: string, why: "archived" | "unknown") =>
     `reply discarded, the original chat ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
   /** A failed `paseo schedule …` call: what failed, never the CLI's message, which can repeat the prompt. */
-  cli: (command: "create" | "ls" | "inspect" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
-  /** Entries dropped from the plugin's list because Paseo no longer lists their schedule or lists it as completed. */
-  dropped: (ids: readonly string[], failed: unknown) =>
-    ids.length === 0
-      ? null
-      : failed === null
-        ? `dropped ${ids.join(", ")} as gone or completed`
-        : `could not drop ${ids.join(", ")} (gone or completed): ${failureOf(failed)}`,
-  /** A schedule Paseo deleted whose entry could not be removed from the file; removed in memory, the next write leaves it out. */
-  notRemoved: (scheduleId: string, error: unknown) => `schedule ${scheduleId} deleted, its entry not removed: ${failureOf(error)}`,
-  /** A create whose answer carries no usable schedule ID: the schedule may exist without a record. */
+  cli: (command: "create" | "ls" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
+  /** A create whose answer carries no usable schedule ID: Paseo may have made the schedule. */
   noScheduleId: "paseo schedule create answered without a usable schedule ID",
-  /** What the clean-up after a failed create found and did: IDs and counts only. */
-  leftBehind: (result: LeftBehind) => {
-    const byHand = "check `paseo schedule ls` by hand";
-    if (result.kind === "unread") return `left behind: unknown, ${detailText.cli(result.command, result.why)}; ${byHand}`;
-    const parts = [
-      ...(result.deleted.length > 0 ? [`${result.deleted.join(", ")} deleted`] : []),
-      ...(result.notDeleted.length > 0 ? [`${result.notDeleted.join(", ")} could not be deleted, delete by hand`] : []),
-      ...(result.unchecked.length > 0 ? [`${result.unchecked.join(", ")} could not be checked`] : []),
-      ...(result.differing.length > 0 ? [differingText(result.differing)] : []),
-    ];
-    const failure = result.failure === null ? "" : `; ${detailText.cli(result.failure.command, result.failure.why)}`;
-    const hand = result.failure !== null || result.differing.length > 0 ? `; ${byHand}` : "";
-    return `left behind: ${parts.length === 0 ? "none found" : parts.join(", ")}${failure}${hand}`;
-  },
-  /** That a failed create's pending clean-up stays for a later look, also after a restart; null once it is settled. */
-  later: (settled: boolean) => (settled ? null : "looked for again at the project's next schedule request"),
-  /** A pending clean-up that could not be written before the create: the request is refused and no create is called. */
-  pendingNotWritten: (error: unknown) => `pending clean-up not written, ${failureOf(error)}; paseo schedule create not called`,
-  /** A pending clean-up done with that is still in the file; removed in memory, a later look clears it. */
-  pendingNotRemoved: (error: unknown) => `pending clean-up not removed: ${failureOf(error)}`,
-  /** What the look for earlier creates' schedules found and did: IDs and counts only. */
-  pendingLooked: (looked: PendingLooked) =>
-    `pending clean-up: ${looked.deleted.length > 0 ? `${looked.deleted.join(", ")} deleted, ` : ""}` +
-    `${looked.cleared} cleared, ${looked.dropped} dropped, ${looked.kept} kept` +
-    `${looked.differing.length === 0 ? "" : `; ${differingText(looked.differing)}`}` +
-    `${looked.failure === null ? "" : `; ${detailText.cli(looked.failure.command, looked.failure.why)}`}` +
-    `${looked.removeFailed === null ? "" : `; not removed: ${failureOf(looked.removeFailed)}`}`,
-  /** A created schedule that could not be recorded, and what became of it. */
-  unrecorded: (scheduleId: string, error: unknown, deleted: CliFailure | null) =>
-    `not recorded, ${failureOf(error)}; schedule ${scheduleId} ` +
-    (deleted === null ? "deleted again" : `could not be deleted, delete it by hand: ${cliFailureText(deleted)}`),
+  /** A create with an unclear outcome: counted toward the cap in memory for `ms`, then as Paseo's list shows it. */
+  unclear: (ms: number) => `counted toward the cap for ${ms} ms, then only if paseo schedule ls shows it`,
   /** The owner's push about a new agent schedule. */
   push: (result: PushResult) => pushResultText(result),
 };
-
-/** Schedules that carry a pending clean-up's mark but are not what its request sent. */
-function differingText(ids: readonly string[]): string {
-  return `${ids.join(", ")} with a request's mark but not as it was sent, not deleted`;
-}
 
 function cliFailureText(why: CliFailure): string {
   switch (why.kind) {
@@ -488,7 +425,7 @@ export const RESPONSES = {
   accepted: (thread: string): Response => ({ status: 202, body: JSON.stringify({ thread }) }),
   /** A reply was accepted, whether it was sent or discarded. */
   replied: { status: 202, body: "{}" },
-  /** A schedule was created and recorded. */
+  /** A schedule was created. */
   scheduled: (schedule: string): Response => ({ status: 202, body: JSON.stringify({ schedule }) }),
   /** The sender project's agent schedules. Built from fixed fields only, so no prompt can be among them. */
   listed: (schedules: ListedForAgent[]): Response => ({ status: 200, body: JSON.stringify({ schedules }) }),
@@ -508,11 +445,12 @@ export function schedulePushText(language: PushLanguage, projectName: string): {
 /** The longest name an agent may give a schedule, in characters (Unicode code points). */
 export const SCHEDULE_NAME_LIMIT = 80;
 
-/** A mark's form: 16 hex digits. */
-const MARK = "[0-9a-f]{16}";
-/** The mark of one create: the random value its schedule's name ends in and its pending clean-up keeps. */
-export const SCHEDULE_MARK = new RegExp(`^${MARK}$`);
-const MARK_AT_END = new RegExp(` #${MARK}$`);
+/**
+ * A mark at the end of a schedule's name, after " #": a random value (16 hex digits), the requested
+ * expiry (ms since 1970, decimal) and the signature (16 hex digits), separated by full stops. Only
+ * ASCII digits, lower-case letters, `#` and `.`, so trimming and encoding cannot change it.
+ */
+export const MARK_IN_NAME = / #([0-9a-f]{16})\.([1-9][0-9]{0,15})\.([0-9a-f]{16})$/;
 
 /**
  * The name a schedule an agent created gets in Paseo: "Switchboard: " and the agent's name on one
@@ -526,14 +464,9 @@ export function scheduleName(name: string | null, cron: string, mark: string): s
   return `Switchboard: ${own === "" ? cron : own} #${mark}`;
 }
 
-/** Whether a name Paseo lists ends in `mark` the way `scheduleName` puts it there. */
-export function carriesMark(name: unknown, mark: string): boolean {
-  return typeof name === "string" && name.endsWith(` #${mark}`);
-}
-
 /** A schedule's name as agents and the settings page see it: without the mark at its end. */
 export function withoutMark(name: string): string {
-  return name.replace(MARK_AT_END, "");
+  return name.replace(MARK_IN_NAME, "");
 }
 
 /** The longest title Paseo accepts for an agent. */
@@ -605,6 +538,7 @@ export const rpcText = {
   agentsUnlisted: "The agents could not be listed",
   listsUnread: "Paseo's projects and providers could not be read",
   settingsUnread: "The settings could not be read; see the plugin log",
+  projectsUnread: "The settings or Paseo's projects could not be read; see the plugin log",
   rulesUnchecked: "The pair rules could not be checked: the settings or Paseo's projects and providers could not be read",
   storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
   tokenNotStored: "The service token could not be stored; see the plugin log",
@@ -615,9 +549,7 @@ export const rpcText = {
   /** A detail of an RPC that succeeded, built by `detailText` as for a request's line. */
   detail: (name: string, detail: string) => `${PREFIX} ${name}: ${detail}`,
   /** The owner deleted an agent schedule on the settings screen. */
-  scheduleDeleted: (scheduleId: string, removeFailed: unknown) =>
-    `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen` +
-    (removeFailed === null ? "" : `; its entry not removed: ${failureOf(removeFailed)}`),
+  scheduleDeleted: (scheduleId: string) => `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen`,
 };
 
 /** The settings screen's note on a pair rule that cannot work, one per reason. */

@@ -18,28 +18,36 @@ const STAGE3_INFO =
   "default mode. You get a push for every new schedule.";
 
 const LIST_INFO =
-  "Schedules agents created through Switchboard. Their runs are tidied up like the schedules you enabled, " +
-  'with push on. Switching push off here lists the schedule under "Enabled schedules" with push off. Delete removes the ' +
-  "schedule from Paseo; entries Paseo no longer lists or has completed drop off this list when it is read.";
+  "Schedules agents created through Switchboard, as Paseo's schedule list shows them now: each carries a mark " +
+  "only Switchboard can make for its project. While stage 3 is on for their project, their runs are tidied up like " +
+  'the schedules you enabled, with push on; switching push off here lists the schedule under "Enabled schedules" with ' +
+  "push off. Those of a project whose stage 3 is off, or whose rules were removed, are listed as off. Delete removes " +
+  "the schedule from Paseo, also for those; completed ones are not listed.";
 
 const NONE = "";
 
-/** The recorded agent schedules, whether Paseo's list was read for them, or an error text. */
-export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; listed: boolean; error: string | null; refresh(): void } {
+/**
+ * The agent schedules as Paseo's list shows them, whether that list was read, or an error text. `read` is
+ * true only while the last read, started at mount or by `refresh`, came back with Paseo's list.
+ */
+export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; listed: boolean; read: boolean; error: string | null; refresh(): void } {
   const fetchRows = useRpc(agentSchedulesRpc);
   const [rows, setRows] = useState<AgentScheduleRow[]>([]);
   const [usable, setUsable] = useState(true);
   const [listed, setListed] = useState(true);
+  const [read, setRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let current = true;
+    setRead(false);
     fetchRows({}).then(
       (result) => {
         if (!current) return;
         setRows(result.schedules);
         setUsable(result.usable);
         setListed(result.listed);
+        setRead(result.usable && result.listed);
         setError(null);
       },
       (e: unknown) => {
@@ -51,16 +59,17 @@ export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean
     };
   }, [fetchRows, round]);
   const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return { rows, usable, listed, error, refresh };
+  return { rows, usable, listed, read, error, refresh };
 }
 
-/** One line about a schedule: cron and time zone, next run, expiry and the creating agent. */
+/** One line about a schedule: whether stage 3 is off for its project, cron and time zone, next run and expiry. */
 function scheduleHint(row: AgentScheduleRow): string {
   const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
   const cron = row.cron === null ? "cron unknown" : `cron ${row.cron}${row.timezone === null ? " (UTC)" : ` (${row.timezone})`}`;
   const next = row.nextRunAt === null ? "" : `, next run ${minute(row.nextRunAt)}`;
   const paused = row.status === "paused" ? ", paused" : "";
-  return `${cron}${next}${paused}, expires ${minute(row.expiresAt)}. Created by agent ${row.createdBy} on ${row.created.slice(0, 10)}.`;
+  const off = row.stage3On ? "" : "stage 3 off, ";
+  return `${off}${cron}${next}${paused}, expires ${minute(row.expiresAt)}.`;
 }
 
 const pairKey = (pair: ApprovedPair) => `${pair.provider}|${pair.mode}`;
@@ -162,7 +171,7 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
 export type AgentSchedulesState = ReturnType<typeof useAgentSchedules>;
 
 /**
- * Recorded agent schedules (`rows`: one project's, or those of projects Paseo no longer lists) with Delete and
+ * Agent schedules (`rows`: one project's, or those of projects Paseo no longer lists) with Delete and
  * their push switch, and what keeps the list from being complete. `projectName` names each row's project.
  */
 export function AgentScheduleList({
@@ -180,7 +189,8 @@ export function AgentScheduleList({
   const values = page.values;
   const { save } = page;
 
-  const ids = useMemo(() => new Set(recorded.rows.map((r) => r.id)), [recorded.rows]);
+  // Only the agent schedules of projects stage 3 is on for are enabled as such.
+  const ids = useMemo(() => new Set(recorded.rows.filter((r) => r.stage3On).map((r) => r.id)), [recorded.rows]);
   const setPush = useCallback(
     (scheduleId: string, push: boolean) =>
       void save((v) => {
@@ -219,10 +229,10 @@ export function AgentScheduleList({
         {!recorded.usable ? <SettingsRow label="Agent schedules" error="The plugin's private folder cannot be used; see the plugin log" /> : null}
         {recorded.error ? <SettingsRow label="Agent schedules" error={recorded.error} /> : null}
         {recorded.usable && !recorded.listed ? (
-          <SettingsRow label="Paseo's schedules not read" error="Names, cron and next runs are missing; see the plugin log" />
+          <SettingsRow label="Paseo's schedules not read" error="The agent schedules cannot be shown; see the plugin log" />
         ) : null}
         {recorded.usable && !recorded.error && rows.length === 0 ? (
-          <SettingsRow label="No agent schedules" hint="None was created through Switchboard yet." />
+          <SettingsRow label="No agent schedules" hint="Paseo lists none created through Switchboard." />
         ) : null}
         {deleteError ? <SettingsRow label="Not deleted" error={deleteError} /> : null}
         <SettingsAction label="Read the list again" actionLabel="Refresh" onPress={recorded.refresh} />
@@ -238,12 +248,14 @@ export function AgentScheduleList({
                 disabled={deleting !== null}
                 onPress={() => void remove(row.id)}
               />
-              <SettingsSwitch
-                label="Push for report runs"
-                value={enabledSchedule(values, row.id, ids)?.push ?? true}
-                disabled={page.saving}
-                onValueChange={(push) => setPush(row.id, push)}
-              />
+              {enabledSchedule(values, row.id, ids) !== null ? (
+                <SettingsSwitch
+                  label="Push for report runs"
+                  value={enabledSchedule(values, row.id, ids)?.push ?? true}
+                  disabled={page.saving}
+                  onValueChange={(push) => setPush(row.id, push)}
+                />
+              ) : null}
             </Fragment>
           ))}
         </SettingsCard>

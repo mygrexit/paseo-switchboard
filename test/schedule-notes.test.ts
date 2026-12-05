@@ -10,7 +10,7 @@ import type { PluginDeps } from "../server/plugin";
 import { installFakePaseo } from "./fake-paseo";
 import { createHost } from "./harness";
 import { dataDir, start } from "./stage2";
-import { VALID, ready, recordedIds } from "./stage3";
+import { VALID, ready } from "./stage3";
 
 const RPC = "switchboard.schedule-notes";
 
@@ -93,7 +93,7 @@ test("the answer carries schedule IDs only, nothing else of Paseo's list", async
   }
 });
 
-test("recorded agent schedules are unaffected: not noted unless the owner lists them, and not dropped", async (t) => {
+test("agent schedules are unaffected: not noted unless the owner lists them", async (t) => {
   const { host, cli, create, settle } = await ready(t);
   assert.equal((await create()).status, 202);
   assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202);
@@ -102,7 +102,6 @@ test("recorded agent schedules are unaffected: not noted unless the owner lists 
   cli.add({ id: A });
   await settle({ schedules: [{ scheduleId: A, push: true }, { scheduleId: "a0000002", push: false }] });
   assert.deepEqual(await host.rpc(RPC, {}), { listed: true, unlisted: [] });
-  assert.deepEqual(recordedIds(host), ["a0000001", "a0000002"], "this read drops no recorded entry");
 });
 
 test("with no schedule enabled, nothing is noted and no CLI call is made", async (t) => {

@@ -17,13 +17,68 @@ Everything else is minor and does not hold up a release.
 
 ## Questions for every diff
 
-- **Bound state.** Is every piece of state read back from Paseo (metadata, a thread record, a stored entry) bound
-  to its holder and sender, so a copy on another agent or project is rejected?
-- **Check before effect.** Does every check (identity, pair, placement, limits) finish before the first effect
-  outside the plugin: an agent created, a prompt sent, a schedule written, a push?
+- **The spec too.** Do the GLOSSARY definitions the diff relies on allow a blocker? Tests follow the spec and
+  confirm it, so a definition that allows a blocker is a finding as code would be.
+- **Own mark.** Is everything the plugin reads back from Paseo and acts on as its own (metadata, a thread record,
+  a stored entry, a schedule found in a list) recognised by a value the plugin generated before its write and
+  either stored or signed with its secret, checked against the stored value or by its signature, and bound to
+  its holder and sender (for a schedule, the signature is over its project)? Fields an agent or the owner can
+  reproduce, or the value's form, recognise nothing.
+- **Fresh decision.** Is every write (GLOSSARY "Write") decided by reads that begin after the plugin's last other
+  call before it, by the same decision function as the flow's first decision, called in full and not a selection
+  of its checks? Between those reads and the write lies nothing else. Another call there is a finding, also when
+  the README names the window.
+- **Complete or unknown.** Does a read cut short by a limit (pages, candidates, time) count as unknown, so the
+  plugin fails closed?
+- **Bounds.** Does every limit the owner can set hold at its schema minimum and maximum, and every fixed limit of
+  the plugin at its value?
 - **Time limit.** Does every call into Paseo or the `paseo` CLI end within a limit, and does a late result stay
   without effect?
 - **Fail closed.** When the plugin cannot tell what state it is in, does it refuse rather than act?
+- **Round trip.** When the plugin sends a value to Paseo and later compares it with what Paseo returns, does it
+  compare the value in the form Paseo stores it? And does the fake normalise it as the Paseo source cited in
+  `docs/agents/paseo-facts.md` does?
+
+## Classes
+
+A class a pull request names gets its line here in that pull request. A new line, or a new question above, comes
+with one pass over the whole code (all three stages) in the same pull request. Each line gives the class's
+instances, what goes wrong, what makes it impossible ("none yet" if nothing) and what enforces it.
+
+- **Stale decision** (#77, #78, #86, #97, and in #104 a report's push, the workspace archive, a message's thread
+  record, a reply's count and `DELETE /schedules/<id>`): a write acts on reads from before another call.
+  Impossible by: every write is made in `server/writes.ts` and calls its flow's decision in full immediately
+  before its Paseo or CLI call (#104). Enforced by: `check:rules` rule 3, the question "Fresh decision", and
+  the request model's I1 for stages 2 and 3 (`test/request-model.ts`, #105).
+- **Recognised by resemblance** (#85, #98): the plugin acts on something because it looks like its own: fields
+  the owner can reproduce, or the form of a value. Impossible by: a signed mark in the schedule's name, checked
+  against `paseo schedule ls` (#115). Enforced by: the question "Own mark".
+- **Lost intent** (#83, #112): a write completes after the answer was lost or the process ended, and nothing
+  records it. Impossible by: stage 3 keeps no intent; Paseo's list is the truth, and a create with an unclear
+  outcome counts in memory until the list shows it (#115). Enforced by: none yet. Decided exception:
+  `.out-of-scope/message-agent-clean-up.md`.
+- **Partial read taken as complete** (#84): a read cut short by a limit is used as if it had seen everything.
+  Impossible by: the agent list throws when it does not end; the clean-up look of #84 went with #115. Enforced
+  by: the question "Complete or unknown".
+- **Round trip** (#82, the unpaired surrogate in #100): a value the plugin sent is compared after Paseo stored it
+  in another form (trimmed, or with U+FFFD for an unpaired surrogate). Impossible by: since #115 the only such
+  comparison is the signed mark at the end of a schedule's name. Paseo's trim cannot change the mark (the name
+  starts with "Switchboard" and ends in a hex digit), and the name reaches the CLI in the form Node passes on
+  (`asArgument`, #100). Enforced by: the question "Round trip", and fakes that normalise as the cited Paseo
+  0.18.2 sources do (`docs/agents/paseo-facts.md`; `test/fake-paseo.test.ts` and `test/fake-host.test.ts`, #108).
+- **One command, two success criteria** (the schedule delete in #100): call sites of one CLI command count
+  different answers as success. Impossible by: one function per CLI command (`deleteInPaseo`). Enforced by: none
+  yet.
+- **Error text outside `server/texts.ts`** (#81, #87): a log line or error carries text from an error message or
+  is built elsewhere. Impossible by: none. Enforced by: `check:rules` rule 2, widened in #109 (no `.message` or
+  `.stack` read in `server/texts.ts` either, no thrown literal); a text through a variable is not seen.
+- **Limit off at its bound** (#80): a limit does not hold at the value the owner sets. Impossible by: none.
+  Enforced by: the question "Bounds" and its tests (`test/bounds.test.ts`, the rate-limit tests named there).
+- **Outlives the stop** (#117): the plugin's stop resolves while something the stopped instance began can still
+  take effect: a listener bound after the stop (#117), a CLI call that completes after it (see "Lost intent").
+  Impossible by: the listener's shutdown awaits the move under way, which closes what it opened once it sees the
+  shutdown (#117); Paseo disposes its API before the cleanup, so later Paseo calls fail. Enforced by: the stop
+  test in `test/listener.test.ts`.
 
 ## README
 
@@ -38,4 +93,9 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
   `client/draft`, which tests may import too; any other client module stays out of reach.
 - Log lines and error texts are built in `server/texts.ts`. Elsewhere in `server/` and `shared/`, no call of
   `log()`, of `…Error(...)` or `…Refused(...)` (with or without `new`) or of `super(...)` starts with a string
-  or template literal, and no code reads an error's `.message` or `.stack` or writes to the console.
+  or template literal, and no code writes to the console. Everywhere in `server/` and `shared/`,
+  `server/texts.ts` included, no code reads an error's `.message` or `.stack`, and no `throw` is followed by a
+  string or template literal. A text that reaches a call or a `throw` through a variable is not seen.
+- Every write is made in `server/writes.ts`. Elsewhere in `server/` and `shared/`, no call of `.archive(`,
+  `.send(`, `.setMetadata(` or `agents.create(`, and no CLI argument list that names `schedule` then `create` or
+  `delete`.
