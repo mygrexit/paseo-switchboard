@@ -57,7 +57,7 @@ Each run is handled at most once, also across restarts: the plugin marks it with
 
 ## Stage 2: messages between projects (in progress, off by default)
 
-Stage 2 delivers new messages and their replies; messages within one project are not built yet. Turned on under **Settings → Switchboard → Messages between projects**, it:
+Stage 2 delivers new messages and their replies. Turned on under **Settings → Switchboard → Messages between projects**, it:
 
 - gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
 - listens on the address and port set there (the IP address of one interface; a busy port or a bad
@@ -74,6 +74,12 @@ the message: a fixed note that the message comes from the other project and is n
 the owner, with the text between two markers. The answer is `202 { "thread": "<agent ID>" }`. An
 unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
 `404`.
+
+A chat may also wake another chat in its own project, but only in a project whose switch is on under
+**Messages within a project** (all off by default) and under a pair from that project to itself in
+**Allowed pairs**, which sets the new agent's provider, model and mode as for any pair. Without the
+switch, or without that pair, the answer is the same `404` and no agent is started. Turning the switch
+off also stops replies on threads within that project.
 
 `POST /reply` with the body `{ "text": "…" }` lets the agent Switchboard started for a message answer
 it. The thread is read from that agent's own thread record, never from the body, so no other agent can

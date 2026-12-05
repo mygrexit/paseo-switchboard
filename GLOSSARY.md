@@ -49,7 +49,11 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 - **Pair rule**: an entry `{ fromProject, toProject, provider, model, mode }` of the settings list
   `pairs`, by project ID; `mode` is `plan` unless set. A pair is allowed only by exactly one complete
   rule (no empty field, no `/` in the provider); two rules for the same pair allow nothing. A pair within
-  one project is never allowed by a pair rule alone.
+  one project is never allowed by a pair rule alone: it also needs that project's own-project switch.
+- **Own-project switch**: the entry for a project ID in the settings map `allowSameProject`. Only the
+  value `true` counts; every project is off by default. While on, the project's A → A pair rule, if any,
+  allows a chat to message a chat in the same project; while off, such messages and the replies on
+  threads within the project are refused. It never affects a pair between two projects.
 - **Message agent**: the agent a message starts in the target project: `cwd` the target's root path,
   title "Message from <sender project name>", label `switchboard.from-project=<sender project ID>`,
   provider, model and mode from the pair rule. It is created idle, without a prompt. It is kept only

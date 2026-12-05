@@ -43,6 +43,15 @@ export const settingsSchema = z.object({
    */
   listenAddress: z.string().trim().max(255).nullable().default(null),
   listenPort: z.number().int().nullable().default(null),
+  /**
+   * Stage 2: per project ID, whether a chat may message a chat in its own project (still only under
+   * an A → A pair). All off by default. A value other than `true` counts as off and never
+   * invalidates the whole document.
+   */
+  allowSameProject: z
+    .record(z.string().max(200), z.boolean().catch(false))
+    .refine((map) => Object.keys(map).length <= 500, "too many projects")
+    .default({}),
   /** Stage 2: the allowed pairs. Empty by default, so no project can message another. */
   pairs: z.array(pairSchema).max(500).default([]),
   /** Stage 2: requests per sending project within any hour; every identified request counts. */
@@ -64,13 +73,20 @@ export function enabledSchedule(settings: Settings, scheduleId: string): Schedul
   return settings.schedules.find((s) => s.scheduleId === scheduleId) ?? null;
 }
 
+/** Whether the owner switched on messages within `projectId`. Off unless set to exactly `true`. */
+export function sameProjectAllowed(settings: Settings, projectId: string): boolean {
+  return Object.hasOwn(settings.allowSameProject, projectId) && settings.allowSameProject[projectId] === true;
+}
+
 /**
  * The one rule that allows `fromProject` → `toProject`, or null. Fails closed: a rule with an empty
- * field, a provider containing "/" (Paseo reads "provider/model"), two rules for the same pair, or
- * a pair within one project (switched separately) allow nothing.
+ * field, a provider containing "/" (Paseo reads "provider/model"), or two rules for the same pair
+ * allow nothing. A pair within one project needs its rule and the project's own-project switch;
+ * both are decided here so that new messages and replies cannot disagree.
  */
 export function pairRule(settings: Settings, fromProject: string, toProject: string): PairRule | null {
-  if (fromProject === "" || toProject === "" || fromProject === toProject) return null;
+  if (fromProject === "" || toProject === "") return null;
+  if (fromProject === toProject && !sameProjectAllowed(settings, fromProject)) return null;
   const rules = settings.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject);
   if (rules.length !== 1) return null;
   const rule = rules[0]!;
