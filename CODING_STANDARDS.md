@@ -35,6 +35,9 @@ Everything else is minor and does not hold up a release.
 - **Time limit.** Does every call into Paseo or the `paseo` CLI end within a limit, and does a late result stay
   without effect?
 - **Fail closed.** When the plugin cannot tell what state it is in, does it refuse rather than act?
+- **Round trip.** When the plugin sends a value to Paseo and later compares it with what Paseo returns, does it
+  compare the value in the form Paseo stores it? And does the fake normalise it as the Paseo source cited in
+  `docs/agents/paseo-facts.md` does?
 
 ## Classes
 
@@ -57,9 +60,12 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
 - **Partial read taken as complete** (#84): a read cut short by a limit is used as if it had seen everything.
   Impossible by: the agent list throws when it does not end; the clean-up look of #84 went with #115. Enforced
   by: the question "Complete or unknown".
-- **Round trip** (#82, the unpaired surrogate in #100): a value is compared after Paseo normalised it. Impossible
-  by: none yet (#108); today the name and prompt are kept as the CLI receives them and the prompt's MAC is over
-  the prompt trimmed. Enforced by: none yet (#108's question "Round trip").
+- **Round trip** (#82, the unpaired surrogate in #100): a value the plugin sent is compared after Paseo stored it
+  in another form (trimmed, or with U+FFFD for an unpaired surrogate). Impossible by: since #115 the only such
+  comparison is the signed mark at the end of a schedule's name. Paseo's trim cannot change the mark (the name
+  starts with "Switchboard" and ends in a hex digit), and the name reaches the CLI in the form Node passes on
+  (`asArgument`, #100). Enforced by: the question "Round trip", and fakes that normalise as the cited Paseo
+  0.18.2 sources do (`docs/agents/paseo-facts.md`; `test/fake-paseo.test.ts` and `test/fake-host.test.ts`, #108).
 - **One command, two success criteria** (the schedule delete in #100): call sites of one CLI command count
   different answers as success. Impossible by: one function per CLI command (`deleteInPaseo`). Enforced by: none
   yet.

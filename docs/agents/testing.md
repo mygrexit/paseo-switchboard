@@ -4,6 +4,11 @@ Tests reach the plugin through `server/plugin` only, and the settings page throu
 `client/draft` only (`npm run check:rules`). The helpers below do the setup;
 read their doc comments for the knobs. This file holds what the code does not say.
 
+The fakes stand in for Paseo 0.18.2. What they copy of it, with sources and what is still to be checked on the
+VM, is in `docs/agents/paseo-facts.md`. A fake behaviour that a blocker test relies on names its Paseo source in
+its doc comment, and `test/fake-host.test.ts` and `test/fake-paseo.test.ts` pin those behaviours. When you change
+such a behaviour, read the source first and update the facts in the same pull request.
+
 ## Where to start
 
 - Stage 1: `test/runs.ts` (`start`, or `open`/`close` per generated case), fake host `test/harness.ts`.

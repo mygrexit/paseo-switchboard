@@ -9,8 +9,9 @@ limit. The README says how to recognize such an agent and that the owner archive
 ## Why this is out of scope
 
 **The label is no proof.** The label `switchboard.from-project` does not show that the plugin created the agent.
-Agents may set any label that does not start with `paseo.` on agents they create or update (Paseo's sources at
-0.19.1), so a sweep by label could archive agents the plugin never made.
+Agents with Paseo's agent tools may set any label on agents they create or update (Paseo 0.18.2 has no guard; from
+0.19.1 on, any label that does not start with `paseo.`; see `docs/agents/paseo-facts.md`), so a sweep by label
+could archive agents the plugin never made.
 
 **An effect outside any request.** A sweep at start would archive agents without a request deciding it. Every
 other effect of the plugin follows from one request, decided on its own.
