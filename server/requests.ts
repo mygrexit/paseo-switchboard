@@ -260,9 +260,11 @@ async function message(ctx: RequestContext, subject: RequestSubject, to: unknown
     const discard = await discardMessageAgent(ctx, made.agentId, recorded);
     return { ...refusal, detail: detailText.joined([refusal.detail, discard]) };
   };
-  // Without its record the agent could never reply; an agent Paseo placed elsewhere never gets one.
+  // Without its record the agent could never reply; an agent Paseo placed elsewhere never gets one. A record
+  // write that failed or ran over its limit counts as written: its removal is applied after it, as Paseo runs
+  // one agent's changes in order (`docs/agents/paseo-facts.md`).
   const unrecorded = await writeThreadRecord(ctx, to, made);
-  if (unrecorded !== null) return discarded(unrecorded, false);
+  if (unrecorded !== null) return discarded(unrecorded, unrecorded.reason === "record-failed");
   // Only now does the text leave the plugin: into the agent that is placed in the target project,
   // holds its record and is still open, while the pair rule it was created under is still the one
   // saved.

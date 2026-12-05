@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import type { FakeProject } from "./harness";
-import { NOW, TOKEN, addAgent, assertNoSecrets, badgeOf, duringCreate, freePort, send, start, stored, type Reply } from "./stage2";
+import { NOW, TOKEN, addAgent, assertNoSecrets, badgeOf, duringCreate, freePort, send, start, stored, waitFor, type Reply } from "./stage2";
 import { clock } from "./stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
@@ -305,6 +305,39 @@ test("if writing the record does not finish in time, the agent is archived and t
   assert.notEqual(reply, "hung");
   assert.equal((reply as Reply).status, 404);
   assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+});
+
+// GLOSSARY "Message agent": a thread record write that failed or ran over its time limit counts as written, so the
+// discard removes the record before the archive. Paseo cannot cancel the write; Paseo 0.18.2 runs every change to
+// one agent in the order the calls reach it, each after the one before (`docs/agents/paseo-facts.md`), so the
+// removal is applied after the late write. The wrapper below keeps that order for the message agent.
+test("a thread record write that completes after its time limit leaves no thread record on the discarded agent", async (t) => {
+  const LIMIT_MS = 200;
+  const { host, message } = await ready(t, {}, { limits: { paseoCallMs: LIMIT_MS } });
+  let tail: Promise<unknown> = Promise.resolve();
+  const inOrder = <T>(change: () => Promise<T>): Promise<T> => {
+    const result = tail.then(change);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const handle = ref(id);
+    if (!id.startsWith("created-")) return handle;
+    const { setMetadata, archive } = handle;
+    // Paseo applies the record write only after the plugin's time limit; every later change waits for it.
+    handle.setMetadata = (patch) =>
+      inOrder(async () => {
+        if (patch["switchboard/thread"] !== null) await new Promise((resolve) => setTimeout(resolve, 3 * LIMIT_MS));
+        return setMetadata(patch);
+      });
+    handle.archive = () => inOrder(() => archive());
+    return handle;
+  };
+  const reply = await message({ to: "Beta", text: "please check the invoice" });
+  assert.equal(reply.status, 404, "the record write ran over its time limit: refused");
+  await waitFor(() => host.agents.get("created-1")!.archivedAt != null, "the message agent archived");
+  assert.equal(host.agents.get("created-1")!.metadata["switchboard/thread"], undefined, "the discarded agent holds no thread record");
 });
 
 test("each refusal of a message gets the same 404 as the identity refusals, and no agent is created", async (t) => {
