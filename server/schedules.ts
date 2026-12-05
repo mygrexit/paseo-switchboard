@@ -4,10 +4,11 @@
 // directory, and the prompt reaches the CLI only as the last argument, after `--`.
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import { pairApproved, type AgentScheduleRules, type Settings } from "../shared/settings";
+import { readCurrent } from "./agent-schedules";
 import { runPaseo, type CliLimits } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
 import type { Sender } from "./requests";
-import { SCHEDULE_ID, type PrivateStore } from "./store";
+import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
 import {
   RESPONSES,
   SCHEDULE_NAME_LIMIT,
@@ -94,6 +95,10 @@ export async function newSchedule(
     detail,
   });
 
+  const cli = { store: deps.store, env: deps.env, limits: deps.cliLimits };
+  /** Entries dropped from the plugin's list on the way, for the log line. */
+  let dropped: string | null = null;
+
   // The prompt: a string is check 6, its length the spec's guard rail.
   const prompt = fields.prompt;
   if (typeof prompt !== "string") return refused("bad-body", null, RESPONSES.badRequest);
@@ -127,10 +132,17 @@ export async function newSchedule(
   if (runs === "too-close") return refused("interval-too-short");
   if (runs === "never") return refused("never-runs");
 
-  // The cap: agent schedules of this project that have not expired. Runs in the project's queue, so
-  // two requests cannot both take the last place.
-  const current = deps.store.agentSchedules().filter((s) => s.projectId === sender.projectId && counts(s.expiresAt, deps.now));
-  if (current.length >= rules.cap) return refused("over-cap", null, RESPONSES.tooMany);
+  // The cap: agent schedules of this project that have not expired and that Paseo still lists and has
+  // not completed. Paseo's list is read only at the cap; if it cannot be read, the recorded count
+  // stands. Runs in the project's queue, so two requests cannot both take the last place.
+  const counted = (entries: readonly AgentScheduleEntry[]) =>
+    entries.filter((s) => s.projectId === sender.projectId && counts(s.expiresAt, deps.now)).length;
+  if (counted(deps.store.agentSchedules()) >= rules.cap) {
+    const read = await readCurrent(cli);
+    if (!read.ok) return refused("over-cap", detailText.cli("ls", read.why), RESPONSES.tooMany);
+    dropped = detailText.dropped(read.dropped, read.dropFailed);
+    if (counted(read.current.map((c) => c.entry)) >= rules.cap) return refused("over-cap", dropped, RESPONSES.tooMany);
+  }
 
   // The project and its root come from the sender's placement, never from the body.
   const { projects } = await deps.within(deps.paseo.projects.list());
@@ -180,7 +192,8 @@ export async function newSchedule(
   }
 
   const push = await tellOwner(deps, sender, id);
-  return { response: RESPONSES.scheduled(id), schedule: id, promptBytes, reason: null, detail: detailText.push(push) };
+  const detail = [dropped, detailText.push(push)].filter((part) => part !== null).join("; ");
+  return { response: RESPONSES.scheduled(id), schedule: id, promptBytes, reason: null, detail };
 }
 
 /** One push to the owner about the new schedule; never retried, never throws. */

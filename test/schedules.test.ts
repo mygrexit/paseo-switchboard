@@ -20,11 +20,13 @@ import {
   PROMPT,
   VALID,
   alphaWith,
+  callsOf,
   creates,
   identityRefusal,
   ready,
   recordFile,
   recorded,
+  recordedIds,
   refusedWithoutCli,
 } from "./stage3";
 
@@ -209,7 +211,7 @@ test("a sender whose project Paseo lists without an absolute root path gets 404 
 
 // --- Guard rails ----------------------------------------------------------------------------------
 
-test("blocker: over the cap, the fourth agent schedule of a project gets 429 and no CLI call; another project keeps its own cap", async (t) => {
+test("blocker: over the cap, the fourth agent schedule of a project gets 429 and no create call; another project keeps its own cap", async (t) => {
   const both = { ...ALPHA_ON, [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
   const { create, cli } = await ready(t, { agentSchedules: both });
   for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202, `schedule ${i}`);
@@ -222,6 +224,41 @@ test("the cap is the project's own setting", async (t) => {
   const { create } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
   assert.equal((await create()).status, 202);
   assert.equal((await create()).status, 429);
+});
+
+test("the cap counts only agent schedules Paseo still lists and has not completed: at the cap, the list is read and stale entries dropped", async (t) => {
+  for (const [what, change] of [
+    ["deleted in the app", (cli: FakePaseo) => cli.remove("a0000002")],
+    ["completed", (cli: FakePaseo) => cli.change("a0000002", { status: "completed" })],
+  ] as const) {
+    await t.test(what, async (t) => {
+      const { host, create, cli } = await ready(t);
+      for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
+      change(cli);
+      assert.equal((await create()).status, 202, "a place was free");
+      assert.deepEqual(recordedIds(host), ["a0000001", "a0000003", "a0000004"]);
+      assert.equal((await create()).status, 429, "the cap holds again");
+    });
+  }
+});
+
+test("below the cap, creating reads no list", async (t) => {
+  const { create, cli } = await ready(t);
+  for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
+  assert.deepEqual(callsOf(cli, "ls"), []);
+});
+
+test("fail closed: at the cap, a list that cannot be read keeps the recorded count, 429 and no create call", async (t) => {
+  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 400 } });
+  for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
+  cli.remove("a0000001");
+  for (const answer of [{ kind: "exit", code: 1 }, { kind: "hang" }, { kind: "exit", code: 0, stdout: "{}" }] as const) {
+    cli.answer("ls", answer);
+    assert.equal((await create()).status, 429, answer.kind);
+  }
+  assert.equal(creates(cli).length, 3);
+  assert.deepEqual(recordedIds(host), ["a0000001", "a0000002", "a0000003"]);
+  assert.ok(host.logs.some((l) => l.includes(": 429 (over-cap); paseo schedule ls gave no answer within 400 ms")));
 });
 
 test("parallel requests cannot take more places than the cap", async (t) => {
