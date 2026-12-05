@@ -159,6 +159,13 @@ test("the limit follows the setting", async (t) => {
   assert.equal((await allowed()).status, 429);
 });
 
+test("at the lowest rate limit, 1 per hour, the second request of a project within the hour gets 429 and creates no agent", async (t) => {
+  const { host, allowed } = await ready(t, { rateLimitPerHour: 1 });
+  assert.equal((await allowed()).status, 202);
+  assert.equal((await allowed()).status, 429);
+  assert.equal(host.ops("agent.create").length, 1, "only the first request created an agent");
+});
+
 test("requests from one sending project are handled one at a time; other projects are not held up", async (t) => {
   const { host, allowed } = await ready(t, {}, { limits: { paseoCreateMs: 300 } });
   const creates = () => host.ops("agent.create").map((c) => (c.arg as { labels: Record<string, string> }).labels["switchboard.from-project"]);
