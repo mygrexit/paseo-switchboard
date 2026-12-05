@@ -199,6 +199,13 @@ and the schedule requests of stage 3) within any hour (**Requests per hour** on 
 ones included; further ones get `429`. Requests from one project are handled one at a time. The count
 is kept in memory only, so a restart of the plugin starts it anew.
 
+In rare cases an agent titled "Message from <project>" stays open in the target project without a
+thread record: when the plugin stops while it handles a message, or when Paseo refuses to archive an
+agent Switchboard discards (also one created, or sent its message, after the time limit). Apart from
+a stop, the log says "agent <ID> … could not be archived". Such an agent cannot reply, and it does
+nothing unless it already got its message. Switchboard does not look for these agents; archive them by
+hand.
+
 ## Stage 3: schedules created by agents (off by default)
 
 With stage 2 on, a project's agents may create schedules for their own project once its switch is on
