@@ -28,9 +28,22 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 
 - **Project**: Paseo's own host-local project, identified by its project ID. Never derived from the cwd
   or folder name (worktrees live elsewhere).
+- **Project ID**: Paseo's `projectId` (`prj_` and 16 hex digits), stable for the life of the project
+  record. An agent's placement from `refresh()` carries it under the confusing name `projectKey`;
+  Paseo's project list carries it as `projectId`. The project list's own optional `projectKey` is a
+  different, changeable value and is never used.
+- **Private folder**: `$PASEO_HOME/plugin-data/switchboard` (`~/.paseo` when `PASEO_HOME` is unset
+  or empty), 0700, every file 0600 and written atomically. It holds the badge secret (`secret`), the
+  installation ID (`installation-id`) and the service token's SHA-256 hash (`token-sha256`). A
+  symlinked folder or file, or one of another user, is refused; stage 2 then stays off.
 - **Badge**: `HMAC-SHA256(secret, installationId + ":" + agentId)`, hex, handed to each agent as the
-  environment variable `SWITCHBOARD_BADGE`.
-- **Service token**: the token the shared Infisical service attaches to every request to the plugin.
+  environment variable `SWITCHBOARD_BADGE` while stage 2 is on.
+- **Service token**: the token the shared Infisical service attaches to every request to the plugin,
+  as `Authorization: Bearer <token>`. The plugin stores only its SHA-256 hash.
+- **Sender**: the agent whose `X-Switchboard-Agent` ID and badge passed, together with the project ID
+  of its placement. It must exist, not be archived and have a placement. Nothing in the body counts.
+- **Listener**: the plugin's HTTP server, running only while stage 2 is on and the settings name a
+  valid listen address (the IP address of one interface, not a wildcard) and port.
 - **Thread**: one message from project A and up to 5 replies from the agent started for it in project B.
 - **Agent schedule**: a schedule created through stage 3. The plugin records its ID with the project
   that owns it.
