@@ -254,6 +254,8 @@ test("an agent placed outside project B never gets a thread record", async (t) =
 
 test("each refusal of a message gets the same 404 as the identity refusals, and no agent is created", async (t) => {
   const { host, message, refusal } = await ready(t, {
+    // More requests from Alpha than the default limit allows; the limit is tested on its own.
+    rateLimitPerHour: 100,
     pairs: [
       A_TO_B,
       { fromProject: ALPHA.projectId, toProject: ALPHA.projectId, provider: "claude", model: "opus", mode: "plan" },

@@ -24,6 +24,9 @@ export const pairSchema = z.object({
 });
 export type PairRule = z.output<typeof pairSchema>;
 
+/** The highest request rate limit the settings accept, per sending project and hour. */
+export const RATE_LIMIT_MAX = 1000;
+
 /**
  * The host settings document. Paseo sends it to every connected client, so it never holds a
  * secret.
@@ -42,6 +45,8 @@ export const settingsSchema = z.object({
   listenPort: z.number().int().nullable().default(null),
   /** Stage 2: the allowed pairs. Empty by default, so no project can message another. */
   pairs: z.array(pairSchema).max(500).default([]),
+  /** Stage 2: requests per sending project within any hour; every identified request counts. */
+  rateLimitPerHour: z.number().int().min(1).max(RATE_LIMIT_MAX).default(6),
 });
 export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;

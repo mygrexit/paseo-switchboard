@@ -150,6 +150,7 @@ export type DecisionReason =
   | "bad-body"
   | "text-too-large"
   | "settings-unknown"
+  | "rate-limited"
   | "unknown-target"
   | "ambiguous-target"
   | "same-project"
@@ -216,6 +217,7 @@ export const RESPONSES = {
   badRequest: { status: 400, body: '{"error":"bad request"}' },
   notFound: { status: 404, body: '{"error":"not found"}' },
   tooLarge: { status: 413, body: '{"error":"too large"}' },
+  tooMany: { status: 429, body: '{"error":"too many requests"}' },
   unavailable: { status: 503, body: '{"error":"unavailable"}' },
   /** A message was accepted; the thread is the ID of the agent it started. */
   accepted: (thread: string): Response => ({ status: 202, body: JSON.stringify({ thread }) }),

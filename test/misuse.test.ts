@@ -1,0 +1,166 @@
+// Misuse is refused: spec #1 "Stage 2: endpoint" (all rows, "Rate limit", "Error bodies"), "Stage 2:
+// listener", "Settings document" (`rateLimitPerHour`) and "Logging"; ticket #6. Real HTTP requests to
+// 127.0.0.1; codes, limits and defaults come from the spec.
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import type { FakeProject } from "./harness";
+import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start } from "./stage2";
+
+const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
+const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
+const GAMMA: FakeProject = { projectId: "prj_cccccccccccccccc", name: "Gamma", rootPath: "/projects/gamma" };
+
+const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provider: "claude", model: "opus", mode: "plan" };
+const B_TO_A = { fromProject: BETA.projectId, toProject: ALPHA.projectId, provider: "claude", model: "opus", mode: "plan" };
+
+const MINUTE = 60_000;
+
+/** A clock the test moves by hand. */
+function clock(start = NOW) {
+  let ms = Date.parse(start);
+  return {
+    now: () => new Date(ms),
+    advance(by: number) {
+      ms += by;
+    },
+  };
+}
+
+/**
+ * Stage 2 on and listening with A → B and B → A allowed, a token set, agent-1 and agent-3 in Alpha,
+ * agent-2 in Beta, on a clock the test moves.
+ */
+async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: Record<string, unknown> = {}) {
+  const port = await freePort();
+  const time = clock();
+  const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, pairs: [A_TO_B, B_TO_A], ...over };
+  const started = start(t, settings, { now: time.now, ...deps });
+  const { host } = started;
+  await host.setSettings(settings);
+  await host.rpc("switchboard.token.set", { token: TOKEN });
+  for (const project of [ALPHA, BETA, GAMMA]) host.projects.set(project.projectId, project);
+  addAgent(host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });
+  addAgent(host, "agent-2", { id: BETA.projectId, name: BETA.name });
+  addAgent(host, "agent-3", { id: ALPHA.projectId, name: ALPHA.name });
+  const headers = (agentId = "agent-1"): Record<string, string> => ({
+    "content-type": "application/json",
+    authorization: `Bearer ${TOKEN}`,
+    "x-switchboard-agent": agentId,
+    "x-switchboard-badge": badgeOf(host, agentId),
+  });
+  /** POST /message as agent-1 (or another agent) with a JSON body. */
+  const message = (body: unknown, agentId = "agent-1") => send(port, { headers: headers(agentId), body: JSON.stringify(body) });
+  /** An accepted message from agent-1 (Alpha) to Beta, or from agent-2 (Beta) to Alpha. */
+  const allowed = (agentId = "agent-1") => message({ to: agentId === "agent-2" ? "Alpha" : "Beta", text: "hello" }, agentId);
+  return { ...started, port, time, headers, message, allowed };
+}
+
+test("settings: rateLimitPerHour is 6 by default", async (t) => {
+  const { host } = await ready(t);
+  assert.equal(host.settingsDefinition().schema.parse({}).rateLimitPerHour, 6);
+});
+
+test("the seventh request of a sending project within an hour gets 429, and no agent is created for it", async (t) => {
+  const { host, allowed } = await ready(t);
+  for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
+  const seventh = await allowed();
+  assert.equal(seventh.status, 429);
+  assert.equal(host.ops("agent.create").length, 6);
+});
+
+test("every request that passed the identity checks counts, refused or not", async (t) => {
+  const { port, headers, message, allowed } = await ready(t);
+  const refusals = [
+    await message({ to: "Gamma", text: "hello" }), // pair not allowed: 404
+    await message({ to: "Nowhere", text: "hello" }), // unknown target: 404
+    await send(port, { headers: headers(), body: "{not json" }), // 400
+    await message({ to: "Beta", text: 42 }), // 400
+    await message({ to: "Beta", text: "x".repeat(4097) }), // 413
+  ];
+  assert.deepEqual(
+    refusals.map((r) => r.status),
+    [404, 404, 400, 400, 413],
+  );
+  assert.equal((await allowed()).status, 202, "the sixth");
+  assert.equal((await allowed()).status, 429, "the seventh");
+});
+
+test("requests refused before the sender is identified do not count", async (t) => {
+  const { port, headers, allowed } = await ready(t);
+  const body = JSON.stringify({ to: "Beta", text: "hello" });
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await send(port, { headers: { ...headers(), authorization: "Bearer not-the-token" }, body })).status, 404);
+    assert.equal((await send(port, { headers: { ...headers(), "x-switchboard-badge": "0".repeat(64) }, body })).status, 404);
+  }
+  for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
+});
+
+test("the limit is per sending project: other agents of the same project share it, other projects do not", async (t) => {
+  const { allowed } = await ready(t);
+  for (let i = 0; i < 3; i++) assert.equal((await allowed("agent-1")).status, 202);
+  for (let i = 0; i < 3; i++) assert.equal((await allowed("agent-3")).status, 202);
+  assert.equal((await allowed("agent-3")).status, 429, "agent-3 shares Alpha's limit");
+  assert.equal((await allowed("agent-1")).status, 429);
+  for (let i = 1; i <= 6; i++) assert.equal((await allowed("agent-2")).status, 202, `Beta's request ${i}`);
+});
+
+test("a 429 has its own fixed body, and its log line names sender and code, never the text", async (t) => {
+  const { host, allowed, message } = await ready(t);
+  for (let i = 0; i < 6; i++) await allowed();
+  const before = host.logs.length;
+  const reply = await message({ to: "Beta", text: "Please look at the invoice" });
+  assert.equal(reply.status, 429);
+  assert.equal(reply.headers["content-type"], "application/json");
+  assert.deepEqual(Object.keys(JSON.parse(reply.body)), ["error"]);
+  const lines = host.logs.slice(before);
+  assert.equal(lines.length, 1, lines.join("\n"));
+  for (const part of [NOW, "agent-1", ALPHA.projectId, "429"]) assert.ok(lines[0]!.includes(part), `the line has ${part}`);
+});
+
+test("the window slides on the clock: a request leaves it one hour after it was made", async (t) => {
+  const { time, allowed } = await ready(t);
+  // Requests at minutes 0, 10, 20, 30, 40 and 50.
+  for (let i = 0; i < 6; i++) {
+    assert.equal((await allowed()).status, 202, `minute ${i * 10}`);
+    time.advance(10 * MINUTE);
+  }
+  // Minute 60: the request of minute 0 has just left the window.
+  assert.equal((await allowed()).status, 202, "minute 60");
+  time.advance(9 * MINUTE);
+  assert.equal((await allowed()).status, 429, "minute 69: six within the last hour");
+  time.advance(MINUTE);
+  // Minute 70: the request of minute 10 has left, but the 429 of minute 69 counts.
+  assert.equal((await allowed()).status, 429, "minute 70");
+  // Minute 129: only the requests of minutes 70 and this one are within the last hour.
+  time.advance(59 * MINUTE);
+  assert.equal((await allowed()).status, 202, "minute 129");
+});
+
+test("a restart resets the window", async (t) => {
+  const first = await ready(t);
+  for (let i = 0; i < 6; i++) await first.allowed();
+  assert.equal((await first.allowed()).status, 429);
+  await first.stop();
+  first.host.restoreConsole();
+  const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: first.port, pairs: [A_TO_B] };
+  const { host } = start(t, settings, { now: first.time.now }, first.host);
+  await host.setSettings(settings);
+  await host.rpc("switchboard.token.status", {});
+  assert.equal((await first.allowed()).status, 202);
+});
+
+test("the limit follows the setting", async (t) => {
+  const { allowed } = await ready(t, { rateLimitPerHour: 2 });
+  assert.equal((await allowed()).status, 202);
+  assert.equal((await allowed()).status, 202);
+  assert.equal((await allowed()).status, 429);
+});
+
+test("a rate limit that is not a whole number from 1 up makes the settings invalid", async (t) => {
+  const { host } = await ready(t);
+  const schema = host.settingsDefinition().schema;
+  for (const value of [0, -1, 1.5, "6", null]) {
+    assert.equal(schema.safeParse({ rateLimitPerHour: value }).success, false, String(value));
+  }
+  assert.equal(schema.safeParse({ rateLimitPerHour: 1 }).success, true);
+});

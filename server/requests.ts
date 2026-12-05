@@ -8,6 +8,7 @@ import type { settingsDefinition } from "../shared/settings";
 import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { newMessage } from "./message";
+import { createRateWindow } from "./rate";
 import type { PrivateStore } from "./store";
 import {
   RESPONSES,
@@ -104,6 +105,8 @@ interface Decision {
 }
 
 export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
+  const rate = createRateWindow();
+
   /** Checks 3 to 5: service token, badge, and an agent that exists, is not archived and has a project. */
   async function identify(req: IncomingMessage, paseo: PaseoApi): Promise<Identified> {
     const token = bearer(req);
@@ -139,6 +142,8 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     const identified = await identify(req, paseo);
     if ("refused" in identified) return refuse(RESPONSES.notFound, identified.refused);
     const sender = identified.sender;
+    // Check 8 is decided below, but every request that passed checks 3 to 5 counts, refused or not.
+    const counted = rate.count(sender.projectId, deps.now().getTime());
 
     const subject: RequestSubject = { route, targetProject: null, textBytes: null };
     const decided = (response: Response, reason: DecisionReason | null, detail: string | null = null): Decision => ({
@@ -153,6 +158,8 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
 
     const settings = await within(deps.settings.read(), deps.limits.paseoCallMs);
     if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
+    // Check 8: the sending project's rate limit.
+    if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
     const outcome = await newMessage(
       {
         paseo,
