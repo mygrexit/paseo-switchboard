@@ -36,4 +36,6 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
 
 - Tests reach the plugin through `server/plugin` only. The one exception is the settings page's pure draft module
   `client/draft`, which tests may import too; any other client module stays out of reach.
-- Log lines and error texts are built in `server/texts.ts`.
+- Log lines and error texts are built in `server/texts.ts`. Elsewhere in `server/` and `shared/`, no call of
+  `log()`, of `…Error(...)` or `…Refused(...)` (with or without `new`) or of `super(...)` starts with a string
+  or template literal, and no code reads an error's `.message` or `.stack` or writes to the console.

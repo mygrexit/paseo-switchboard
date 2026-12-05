@@ -1,5 +1,6 @@
 // CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only, and
-// the settings page through its pure draft module `client/draft` only.
+// the settings page through its pure draft module `client/draft` only; an error text is a literal in
+// `server/texts.ts` only.
 // The script runs as a child process against a fixture tree; a test may not import it (that is the rule).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,8 +17,10 @@ const PACKAGE = {
   devDependencies: { "some-test-tool": "1.0.0", "@scope/tool": "1.0.0" },
 };
 
-/** Runs the script on a tree whose only test file is test/{testFile} with the given import. */
-function check(t: { after: (fn: () => void) => void }, spec: string, testFile = "x.test.ts") {
+type Cleanup = { after: (fn: () => void) => void };
+
+/** Runs the script on a fixture tree: the files every tree has, plus `extra` (path → content). */
+function checkTree(t: Cleanup, extra: Record<string, string>) {
   const root = mkdtempSync(join(tmpdir(), "switchboard-rules-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const files: Record<string, string> = {
@@ -26,7 +29,7 @@ function check(t: { after: (fn: () => void) => void }, spec: string, testFile = 
     "server/texts.ts": "export const text = 1;\n",
     "shared/settings.ts": "export const settings = 1;\n",
     "test/harness.ts": "export const harness = 1;\n",
-    [`test/${testFile}`]: `import { x } from ${JSON.stringify(spec)};\n`,
+    ...extra,
   };
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, name)), { recursive: true });
@@ -34,6 +37,11 @@ function check(t: { after: (fn: () => void) => void }, spec: string, testFile = 
   }
   const run = spawnSync(process.execPath, [SCRIPT, root], { encoding: "utf8" });
   return { ok: run.status === 0, stderr: run.stderr };
+}
+
+/** Runs the script on a tree whose only test file is test/{testFile} with the given import. */
+function check(t: Cleanup, spec: string, testFile = "x.test.ts") {
+  return checkTree(t, { [`test/${testFile}`]: `import { x } from ${JSON.stringify(spec)};\n` });
 }
 
 for (const spec of ["./harness", "../server/plugin", "node:fs", "some-test-tool", "some-runtime-lib", "@scope/tool/sub/path"]) {
@@ -76,3 +84,59 @@ for (const spec of [
     assert.match(result.stderr, /test\/x\.test\.ts: imports /);
   });
 }
+
+test("an error text passed to Error() without new as a literal outside server/texts.ts is refused", (t) => {
+  const result = checkTree(t, { "server/x.ts": 'export function refuse(): never {\n  throw Error("The list is incomplete");\n}\n' });
+  assert.equal(result.ok, false);
+  assert.match(result.stderr, /server\/x\.ts:2: /);
+});
+
+test("an error text on the line after the opening parenthesis is refused, at the line of the call", (t) => {
+  const result = checkTree(t, {
+    "shared/x.ts": 'export function refuse(): never {\n  throw new Error(\n    "The list is incomplete",\n  );\n}\n',
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.stderr, /shared\/x\.ts:2: /);
+});
+
+for (const [what, line] of [
+  ["a new error with a literal", 'throw new StoreRefused("no folder");'],
+  ["a new error with a template literal", "throw new TypeError(`no folder ${1}`);"],
+  ["log() with a literal", 'log("switchboard: started");'],
+  ["a read of an error's message", "const text = (error as Error).message;"],
+  ["a write to the console", "console.error(error);"],
+] as const) {
+  test(`outside server/texts.ts, ${what} is refused`, (t) => {
+    const result = checkTree(t, { "server/x.ts": `export const x = 1;\n${line}\n` });
+    assert.equal(result.ok, false);
+    assert.match(result.stderr, /server\/x\.ts:2: /);
+  });
+}
+
+test("error texts as literals in server/texts.ts, passed on by name elsewhere, are allowed", (t) => {
+  const result = checkTree(t, {
+    "server/texts.ts": [
+      'export const text = { incomplete: "The list is incomplete" };',
+      "export class Refused extends Error {",
+      "  constructor() {",
+      '    super("refused");',
+      "  }",
+      "}",
+      'export const refused = () => Error("refused");',
+      "",
+    ].join("\n"),
+    "server/x.ts": [
+      'import { text } from "./texts";',
+      "// new Error(\"in a comment\")",
+      "export class IncompleteListError extends Error {",
+      "  constructor() {",
+      "    super(text.incomplete);",
+      "  }",
+      "}",
+      "export const again = (error: unknown) => new Error(String(error));",
+      "export const plain = () => Error(text.incomplete);",
+      "",
+    ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
