@@ -13,20 +13,17 @@ import { propertyOptions } from "./property";
 const u = (...codePoints: number[]) => codePoints.map((c) => String.fromCodePoint(c));
 
 // ---------------------------------------------------------------------------------------------
-// Reference. Where the README leaves a detail open, it is read as follows:
-// - A line ends at a line feed; a carriage return before it is whitespace.
-// - Whitespace is ECMAScript's white space and line terminators. This includes U+FEFF and not
-//   U+0085, unlike Unicode's White_Space property.
-// - A line is empty when it holds whitespace only. An answer with no non-empty line is no answer
-//   at all: the run is marked skipped (decision table row 4).
+// Reference. The four readings of the README and #64:
+// - Only a line feed ends a line. A lone CR, U+2028 or U+0085 does not; a CR before a line feed is
+//   whitespace.
+// - Only ASCII whitespace surrounds a line: space, tab, CR, VT and FF. Any other character, such as
+//   NBSP, U+3000 or U+FEFF, is content. A line is empty when it holds ASCII whitespace only. An
+//   answer with no non-empty line is no answer at all: the run is marked skipped (decision table
+//   row 4).
+// - The count is 1 to 99 in ASCII digits without a leading zero.
 // - "Any case" is ASCII upper and lower case.
-// - "A number from 1 to 99" is written in ASCII digits without a leading zero.
 
-const WHITESPACE = new Set([
-  "\t", "\n", "\v", "\f", "\r", " ",
-  ...u(0x00a0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a),
-  ...u(0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff),
-]);
+const WHITESPACE = new Set(["\t", "\v", "\f", "\r", " "]);
 
 function withoutSurroundingWhitespace(text: string): string {
   let start = 0;
@@ -79,14 +76,18 @@ function reference(answer: string, language: Language, projectName: string | nul
 // ---------------------------------------------------------------------------------------------
 // Generator: first answers near the silent form and near a report line, and arbitrary text.
 
-const SPACE = [...WHITESPACE].filter((c) => c !== "\n");
-/** Invisible characters, and U+0085 (whitespace for Unicode), none of them whitespace here. */
-const NOT_SPACE = u(0x200b, 0x200c, 0x200d, 0x2060, 0x180e, 0x0085, 0x00ad);
+const SPACE = [...WHITESPACE];
+/** Whitespace outside ASCII, invisible characters and other line ends: none of them whitespace here. */
+const NOT_SPACE = [
+  ...u(0x00a0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a),
+  ...u(0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff, 0x0085),
+  ...u(0x200b, 0x200c, 0x200d, 0x2060, 0x180e, 0x00ad),
+];
 const padding = fc.oneof(
   { arbitrary: fc.constant(""), weight: 2 },
   {
     arbitrary: fc
-      .array(fc.oneof({ arbitrary: fc.constantFrom(...SPACE), weight: 6 }, { arbitrary: fc.constantFrom(...NOT_SPACE), weight: 1 }), { minLength: 1, maxLength: 3 })
+      .array(fc.oneof({ arbitrary: fc.constantFrom(...SPACE), weight: 4 }, { arbitrary: fc.constantFrom(...NOT_SPACE), weight: 1 }), { minLength: 1, maxLength: 3 })
       .map((chars) => chars.join("")),
     weight: 2,
   },
@@ -161,6 +162,8 @@ const firstAnswer = fc.oneof(
   { arbitrary: nearReport, weight: 4 },
   { arbitrary: fc.string({ unit: "binary", maxLength: 30 }), weight: 1 },
   { arbitrary: fc.array(fc.constantFrom(...SPACE, "\n"), { maxLength: 4 }).map((chars) => chars.join("")), weight: 1 },
+  /** Answers that look blank or silent but hold a character outside ASCII whitespace: reports. */
+  { arbitrary: fc.tuple(fc.array(fc.constantFrom(...SPACE, "\n"), { maxLength: 3 }), fc.constantFrom(...NOT_SPACE), fc.constantFrom("", "silent", "\nsilent")).map(([space, char, rest]) => space.join("") + char + rest), weight: 1 },
 );
 
 // ---------------------------------------------------------------------------------------------

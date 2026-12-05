@@ -117,6 +117,14 @@ The first non-empty line of a run's first answer decides:
 Text that only resembles `silent`, such as `**silent**`, `` `silent` ``, `silently` or `silent – but`,
 counts as a report, so nothing with content is archived.
 
+The details, read strictly so that nothing in doubt is archived:
+
+- A line ends at a line feed only; Windows line ends work.
+- Whitespace means ASCII space, tab, carriage return, vertical tab and form feed. Any other character,
+  even an invisible one such as a no-break space, U+3000 or U+FEFF, makes the answer a report.
+- The number has no leading zero: `07 deadline` gets the plain "New report" push.
+- "Any case" means the ASCII letters A to Z; look-alikes such as `ſilent` are reports.
+
 ## Push for a report
 
 The push is built from fixed texts only; no other character of the answer reaches it. Tapping it opens
