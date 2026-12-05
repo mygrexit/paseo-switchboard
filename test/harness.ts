@@ -135,6 +135,12 @@ export function createHost() {
     providers: false,
     notify: false,
   };
+  /**
+   * While set, Paseo takes the named call and completes it only on `releaseSends`: a call that
+   * settles after the plugin's time limit, as Paseo cannot cancel one.
+   */
+  const late = { send: false };
+  const heldSends: Array<() => void> = [];
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
@@ -272,9 +278,10 @@ export function createHost() {
             if (hang.send) return new Promise<never>(() => {});
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
+            if (a.archivedAt) violations.push({ id, options: structuredClone(options), why: "sent into an archived agent" });
+            if (late.send) await new Promise<void>((resolve) => heldSends.push(resolve));
             const busy = a.running === true || a.pendingPermissions.length > 0;
             const queued = options?.activeTurnBehavior === "queue" && options.sourceAgentId === undefined;
-            if (a.archivedAt) violations.push({ id, options: structuredClone(options), why: "sent into an archived agent" });
             if (!queued) {
               violations.push({ id, options: structuredClone(options), why: busy ? "direct send into a busy agent" : "direct send" });
               // As Paseo's direct send: unarchives, clears open permissions, interrupts the turn.
@@ -537,6 +544,7 @@ export function createHost() {
     placement: placement_,
     fail,
     hang,
+    late,
     calls,
     violations,
     notifications,
@@ -556,6 +564,10 @@ export function createHost() {
     /** Lets every settings read held by `hang.settingsRead` settle late, with the document stored now. */
     releaseSettingsReads(): void {
       for (const release of heldSettingsReads.splice(0)) release();
+    },
+    /** Lets every send held by `late.send` complete now, as Paseo would after the plugin gave up on it. */
+    releaseSends(): void {
+      for (const release of heldSends.splice(0)) release();
     },
     settingsSubscribers: () => settingsListeners.size,
     settingsDefinition: () => settingsDefinition,

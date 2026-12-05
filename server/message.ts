@@ -50,13 +50,26 @@ function idOf(created: unknown): string {
   return id;
 }
 
-/** Archives an agent this message created but must not keep; the outcome for the log. Never throws. */
-async function discard(deps: MessageDeps, agentId: string): Promise<string> {
+/**
+ * Archives an agent this message created but must not keep; the outcome for the log. Never throws.
+ * An agent that holds its thread record loses it first: Paseo may open an archived agent again (a
+ * send that completes after its time limit), and without the record it can never reply.
+ */
+async function discard(deps: MessageDeps, agentId: string, recorded = false): Promise<string> {
+  let removal = "";
+  if (recorded) {
+    try {
+      await deps.within(deps.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }));
+    } catch (error) {
+      // The archive below still runs.
+      removal = `${detailText.recordNotRemoved(agentId, error)}; `;
+    }
+  }
   try {
     await deps.within(deps.paseo.agents.ref(agentId).archive());
-    return detailText.archived(agentId);
+    return `${removal}${detailText.archived(agentId)}`;
   } catch (error) {
-    return detailText.notArchived(agentId, error);
+    return `${removal}${detailText.notArchived(agentId, error)}`;
   }
 }
 
@@ -139,13 +152,25 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   // record, while the pair rule it was created under is still the one saved. Paseo's queue without
   // a sending agent ID never touches a pending permission.
   const beforeSend = await deps.gate({ effect: "send-message", ...pair });
-  if (beforeSend !== null) return refused(beforeSend.reason, target.projectId, `${beforeSend.detail}; ${await discard(deps, agentId)}`);
+  if (beforeSend !== null) return refused(beforeSend.reason, target.projectId, `${beforeSend.detail}; ${await discard(deps, agentId, true)}`);
+  let sending: Promise<unknown> | undefined;
   try {
-    await deps.within(
-      deps.paseo.agents.ref(agentId).send(messageText.prompt(sender.projectName, nonceFor(text), text), { activeTurnBehavior: "queue" }),
-    );
+    sending = deps.paseo.agents.ref(agentId).send(messageText.prompt(sender.projectName, nonceFor(text), text), { activeTurnBehavior: "queue" });
+    await deps.within(sending);
   } catch (error) {
-    return refused("send-failed", target.projectId, `${detailText.error(error)}; ${await discard(deps, agentId)}`);
+    // A send that completes after the time limit may have reached the discarded agent: it is archived
+    // again. Detached, so it must never reject.
+    void sending
+      ?.then(async () => {
+        try {
+          await deps.within(deps.paseo.agents.ref(agentId).archive());
+          log(requestText.lateSend(agentId, null));
+        } catch (archiveError) {
+          log(requestText.lateSend(agentId, archiveError));
+        }
+      })
+      .catch(() => undefined);
+    return refused("send-failed", target.projectId, `${detailText.error(error)}; ${await discard(deps, agentId, true)}`);
   }
   return { response: RESPONSES.accepted(agentId), targetProject: target.projectId, reason: null, detail: null };
 }
