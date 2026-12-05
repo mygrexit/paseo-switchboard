@@ -1,4 +1,5 @@
-// CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only.
+// CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only, and
+// the settings page through its pure draft module `client/draft` only.
 // The script runs as a child process against a fixture tree; a test may not import it (that is the rule).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -42,15 +43,25 @@ for (const spec of ["./harness", "../server/plugin", "node:fs", "some-test-tool"
   });
 }
 
-test("a test in a subfolder may import another test file and the plugin's server entry", (t) => {
+test("a test in a subfolder may import another test file, the plugin's server entry and the draft module", (t) => {
   assert.ok(check(t, "../harness", "sub/x.test.ts").ok);
   assert.ok(check(t, "../../server/plugin", "sub/x.test.ts").ok);
+  assert.ok(check(t, "../../client/draft", "sub/x.test.ts").ok);
+});
+
+test("a test may import the settings page's draft module", (t) => {
+  const result = check(t, "../client/draft");
+  assert.ok(result.ok, result.stderr);
 });
 
 for (const spec of [
   "../server/texts",
   "../shared/settings",
   "../client/x",
+  "../client/settings-screen",
+  "../client/draft/../save",
+  "../client/draft/x",
+  "../client/drafts",
   "./../server/texts",
   "../server/plugin/../texts",
   "not-in-package-json",

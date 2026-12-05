@@ -1,6 +1,7 @@
 # Testing: helpers and gotchas
 
-Tests reach the plugin through `server/plugin` only (`npm run check:rules`). The helpers below do the setup;
+Tests reach the plugin through `server/plugin` only, and the settings page through its pure draft module
+`client/draft` only (`npm run check:rules`). The helpers below do the setup;
 read their doc comments for the knobs. This file holds what the code does not say.
 
 ## Where to start

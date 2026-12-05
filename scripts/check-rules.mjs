@@ -2,7 +2,7 @@
 // Usage: node scripts/check-rules.mjs [root]; root defaults to the repository root.
 //
 // 1. Tests reach the plugin through server/plugin only: in a file under test/, a relative import resolves to a
-//    file under test/ or to server/plugin; a bare import is a node: built-in or a package (for @scope/name/sub,
+//    file under test/, to server/plugin or to client/draft (the settings page's pure draft module); a bare import is a node: built-in or a package (for @scope/name/sub,
 //    @scope/name) listed in package.json dependencies or devDependencies. Anything else is refused.
 // 2. Every log line and error text is built in server/texts.ts: elsewhere in server/ and shared/, no call of
 //    log() and no new …Error/…Refused starts with a string or template literal, and no code reads an error's
@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 
 const root = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL("..", import.meta.url));
 const TEXTS = "server/texts.ts";
+/** The only modules outside test/ a test may import: the plugin's server entry and the page's pure draft module. */
+const ENTRIES = new Set(["server/plugin", "client/draft"]);
 
 function filesIn(dir) {
   return readdirSync(join(root, dir), { recursive: true })
@@ -37,7 +39,7 @@ const packageOf = (spec) => spec.split("/").slice(0, spec.startsWith("@") ? 2 : 
 function allowedImport(file, spec) {
   if (spec.startsWith("./") || spec.startsWith("../")) {
     const target = posix.join(posix.dirname(file), spec);
-    return target.startsWith("test/") || target === "server/plugin";
+    return target.startsWith("test/") || ENTRIES.has(target);
   }
   return spec.startsWith("node:") || PACKAGES.has(packageOf(spec));
 }
@@ -54,7 +56,7 @@ const failures = [];
 for (const file of filesIn("test")) {
   const text = codeLines(file).join("\n");
   for (const [, spec] of text.matchAll(IMPORT)) {
-    if (!allowedImport(file, spec)) failures.push(`${file}: imports ${spec}; tests reach the plugin through ../server/plugin only`);
+    if (!allowedImport(file, spec)) failures.push(`${file}: imports ${spec}; tests reach the plugin through ../server/plugin and ../client/draft only`);
   }
 }
 
