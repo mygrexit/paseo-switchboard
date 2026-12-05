@@ -1,7 +1,7 @@
 {
   "name": "paseo-switchboard",
   "version": "0.1.0",
-  "description": "Paseo plugin: archives scheduled runs that have nothing to report and keeps the others open",
+  "description": "Paseo plugin: archives silent scheduled runs, notifies about reports, and lets agents message other projects and schedule runs in their own, under the owner's rules",
   "license": "MIT",
   "repository": {
     "type": "git",

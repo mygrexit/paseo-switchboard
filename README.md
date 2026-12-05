@@ -1,9 +1,69 @@
 # Switchboard for Paseo
 
-A [Paseo](https://github.com/getpaseo/paseo) plugin that tidies up scheduled runs. For each schedule
-you enable, it reads the first answer of every run. A run that answers `silent` is archived, with its
-workspace when no other agent is in it. Every other run stays open for you to read and, if push is on
-for its schedule, sends you a short push.
+> Community plugin, not affiliated with or endorsed by Paseo.
+>
+> **Note:** This plugin was developed with the help of AI coding agents, carefully and to the best of my
+> knowledge. It has not had an independent review or security audit. Read the code before you rely on
+> it, above all before you turn on stages 2 and 3, which open a network listener and let agents act
+> across projects.
+
+Switchboard is a [Paseo](https://github.com/getpaseo/paseo) plugin that does three things for you:
+
+1. **It cleans up after your scheduled agents.** A run that has nothing to report disappears on its
+   own. A run that does have something stays open and sends a short push to your phone.
+2. **It lets an agent ask another project for help** — only between projects you allowed, without you
+   passing the message on.
+3. **It lets an agent set up a recurring check in its own project**, within limits you set.
+
+Only the first is on by default; the second and third stay off until you turn them on.
+
+**Example.** An hourly schedule checks a mailbox. Most hours it answers `silent`: Switchboard archives
+the run, and your chat list stays empty. One hour it finds a reply with a deadline and answers
+`1 deadline`: the run stays open and you get a push titled with the project's name, reading
+"1 new suggestion · Deadline". Tapping it opens that run's chat.
+
+## The problem
+
+**Scheduled runs pile up.** A Paseo schedule starts a new agent for every run. Most runs have nothing to
+say, yet each one leaves an open chat and workspace behind that you have to open and archive by hand.
+The few runs that do matter get lost among them, and Paseo's own "agent finished" notification is either
+on for every run or off for all of them.
+
+**Projects cannot ask each other.** Paseo's tool channel for agents uses one token for all agents and
+knows no project boundaries, so on a host where projects must stay apart it is best kept closed. An
+agent in one project that needs something from another project then has to go through you, and an
+agent that wants a recurring check in its own project (watch a deadline, poll a mailbox) cannot set up a
+schedule, because Paseo's schedule tools for agents use that same channel.
+
+## Who it is for
+
+- **Anyone with scheduled agents.** If you run Paseo schedules for status reports, monitors or digests,
+  stage 1 alone keeps your chat list to the runs that need you and pushes only those. It needs no
+  network listener, no extra service and no container setup.
+- **Hosts that keep projects apart.** If your agents run isolated per project (separate containers or
+  users) and Paseo's agent tool channel is therefore closed, stage 2 gives them a controlled way to ask
+  another project: you allow each pair of projects, choose the provider, model and mode of the agent it
+  starts (plan mode by default), and every message is framed as data from that project, never as an
+  instruction from you. It needs
+  [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the
+  only way to the listener.
+- **Agents that should watch something on their own.** Stage 3 lets agents of projects you pick set up
+  a recurring check in their own project, inside guard rails: a cap, a minimum interval, a mandatory
+  expiry, approved models and modes, and a push to you for every new schedule.
+
+If your agents share one user and Paseo's agent tools are open to them, those tools already cover much
+of what stages 2 and 3 do; stage 1 is useful either way.
+
+## The three stages in short
+
+1. **Tidy up scheduled runs** (stage 1). For each schedule you enable, Switchboard reads the first
+   answer of every run. A run that answers `silent` is archived, with its workspace when no other agent
+   is in it. Every other run stays open and, if push is on for its schedule, sends you a short push.
+2. **Messages between projects** (stage 2). An agent sends a message to another project by name; if you
+   allowed that pair, Switchboard starts a fresh agent there with the message, and that agent can reply
+   into the chat that asked.
+3. **Schedules created by agents** (stage 3, switched per project). An agent can create, list and
+   delete schedules for its own project within the limits you set.
 
 Requires Paseo 0.18.2 or later. Plugin id `switchboard`, npm package `paseo-switchboard`.
 
@@ -55,15 +115,19 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 Each run is handled at most once, also across restarts: the plugin marks it with the metadata entry
 `switchboard/handled` before it acts.
 
-## Stage 2: messages between projects (in progress, off by default)
+## Stage 2: messages between projects (off by default)
 
-Stage 2 delivers new messages and their replies. Turned on under **Settings → Switchboard → Messages between projects**, it:
+Stage 2 delivers new messages and their replies. Turned on under **Settings → Switchboard → Messages
+between projects**, it:
 
 - gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
 - listens on the address and port set there (the IP address of one interface; a busy port or a bad
   address leaves it off with a log entry);
 - accepts a request only with the service token set on the same page (`Authorization: Bearer …`), the
   agent's ID in `X-Switchboard-Agent` and its badge in `X-Switchboard-Badge`.
+
+Agents reach the listener only through Agent Vault, which adds the service token. Agents already open
+when stage 2 is turned on get their badge only once Paseo opens them again.
 
 `POST /message` with the body `{ "to": "<Paseo project name>", "text": "…" }` (at most 4096 bytes of
 text) sends a message to another project, if the owner allowed that pair under **Allowed pairs**.
@@ -91,10 +155,10 @@ it until that chat's running turn has ended and leaves an open permission untouc
 missing, edited or copied record, an old or used-up thread and every failed check get the same `404`.
 
 Misuse is refused: a body over 16 KB or a text over 4096 bytes gets `413`, a body that is not a JSON
-object with a string `text` gets `400`. Each project's agents may make 6 requests (messages and replies) within any hour
-(**Requests per hour** on the same page), refused ones included; further ones get `429`. Requests from
-one project are handled one at a time. The count is kept in memory only, so a restart of the plugin
-starts it anew.
+object with a string `text` gets `400`. Each project's agents may make 6 requests (messages, replies
+and the schedule requests of stage 3) within any hour (**Requests per hour** on the same page), refused
+ones included; further ones get `429`. Requests from one project are handled one at a time. The count
+is kept in memory only, so a restart of the plugin starts it anew.
 
 ## Stage 3: schedules created by agents (off by default)
 
