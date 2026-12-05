@@ -3,4 +3,5 @@ node_modules/
 .env
 CLAUDE.md
 tmp/
-.claude/
+.claude/*
+!.claude/skills/
