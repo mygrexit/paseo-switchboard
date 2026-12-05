@@ -1,7 +1,8 @@
 // Helpers shared by the stage-2 tests: start the plugin on a fake host with its data under the
 // host's temporary PASEO_HOME, talk to the listener over real HTTP on 127.0.0.1, and check that no
 // secret reaches the log. Every test that starts the plugin through `start` ends with a sweep: no
-// badge, secret, service token or message text in its console output or in any response body.
+// badge, secret, service token or message text in its console output or in any response body, and
+// every 404 body equal to every other.
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -60,10 +61,11 @@ export async function waitFor(check: () => boolean | Promise<boolean>, what: str
   }
 }
 
-/** One request `send` made and the body of its reply; the sweep reads them. */
+/** One request `send` made and its reply's status and body; the sweep reads them. */
 interface Exchange {
   headers: Record<string, string>;
   body: string | undefined;
+  status: number | null;
   reply: string | null;
 }
 
@@ -133,7 +135,16 @@ function sweep(host: Host, tokens: string[], exchanges: Exchange[]): void {
   for (const { kind, value } of secretsOf(host, tokens, exchanges)) {
     assert.ok(!text.includes(value), `a ${kind} reached the log or a response body`);
   }
+  // Every 404 of every test in this process has the same body, whatever its reason.
+  for (const { status, reply } of exchanges) {
+    if (status !== 404 || reply === null) continue;
+    notFoundBody ??= reply;
+    assert.equal(reply, notFoundBody, "two 404 answers differ");
+  }
 }
+
+/** The body of the first 404 this process saw. */
+let notFoundBody: string | null = null;
 
 export interface Reply {
   status: number;
@@ -146,7 +157,7 @@ export function send(
   port: number,
   options: { method?: string; path?: string; headers?: Record<string, string>; body?: string } = {},
 ): Promise<Reply> {
-  const exchange: Exchange = { headers: { ...options.headers }, body: options.body, reply: null };
+  const exchange: Exchange = { headers: { ...options.headers }, body: options.body, status: null, reply: null };
   traffic.push(exchange);
   return new Promise((resolve, reject) => {
     const req = httpRequest(
@@ -155,6 +166,7 @@ export function send(
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
         res.on("end", () => {
+          exchange.status = res.statusCode ?? 0;
           exchange.reply = Buffer.concat(chunks).toString("utf8");
           resolve({ status: res.statusCode ?? 0, body: exchange.reply, headers: res.headers });
         });
