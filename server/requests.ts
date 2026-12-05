@@ -9,6 +9,7 @@ import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
 import { createEffectGate } from "./gate";
+import { lookAgain } from "./left-behind";
 import { newMessage } from "./message";
 import { createRateWindow } from "./rate";
 import { reply } from "./reply";
@@ -21,6 +22,7 @@ import {
   detailText,
   log,
   requestText,
+  stage2Text,
   type DecisionReason,
   type RefusalReason,
   type RequestSubject,
@@ -42,9 +44,14 @@ export interface RequestLimits extends CliLimits {
   paseoCallMs: number;
   /** Time limit for creating an agent; an agent that appears later is archived. */
   paseoCreateMs: number;
+  /**
+   * How long the plugin's stop waits for the look at pending clean-ups, and the limit of each of its
+   * CLI calls; Paseo ends a plugin that has not stopped within 2 seconds.
+   */
+  stopMs: number;
 }
 
-export const DEFAULT_REQUEST_LIMITS: RequestLimits = { paseoCallMs: 10_000, paseoCreateMs: 30_000, ...DEFAULT_CLI_LIMITS };
+export const DEFAULT_REQUEST_LIMITS: RequestLimits = { paseoCallMs: 10_000, paseoCreateMs: 30_000, stopMs: 1_500, ...DEFAULT_CLI_LIMITS };
 
 /** The longest message text: 4096 UTF-8 bytes. */
 export const TEXT_CAP = 4096;
@@ -118,7 +125,16 @@ interface Decision {
 
 type Decided = (response: Response, reason: DecisionReason | null, detail?: string | null) => Decision;
 
-export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
+export interface RequestHandler {
+  handle(req: IncomingMessage, res: ServerResponse): void;
+  /**
+   * Looks for the schedules of every project's pending clean-ups, each in its project's queue, for at
+   * most `stopMs`; what is not settled by then stays in the private folder. Never rejects.
+   */
+  lookAgainAtStop(): Promise<void>;
+}
+
+export function createRequestHandler(deps: RequestDeps): RequestHandler {
   const rate = createRateWindow();
   const queue = createSerialQueue();
   // The one way to an effect: the settings read again, right before it, under the Paseo time limit.
@@ -240,10 +256,17 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if (rules === null) return decided(RESPONSES.notFound, "stage3-off");
     if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
     const cli = { store: deps.store, env: deps.env, limits: deps.limits };
-    if (subject.route === "list") return listSchedules(cli, sender, subject, decided);
-    if (subject.route === "delete") return deleteOwnSchedule(cli, sender, subject, decided);
+    // Before the request's own work: the schedules earlier failed creates of the project may have left.
+    const looked = await lookAgain(cli, deps.now, sender.projectId);
+    const earlier = looked === null ? null : detailText.pendingLooked(looked);
+    const after: Decided =
+      earlier === null
+        ? decided
+        : (response, reason, detail = null) => decided(response, reason, detail === null ? earlier : `${earlier}; ${detail}`);
+    if (subject.route === "list") return listSchedules(cli, sender, subject, after);
+    if (subject.route === "delete") return deleteOwnSchedule(cli, sender, subject, after);
     const fields = parseObject(bytes);
-    if (fields === null) return decided(RESPONSES.badRequest, "bad-body");
+    if (fields === null) return after(RESPONSES.badRequest, "bad-body");
     const outcome = await newSchedule(
       {
         ...routeDeps(paseo, settings.values),
@@ -251,6 +274,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
         notifications: deps.notifications,
         env: deps.env,
         cliLimits: deps.limits,
+        clock: deps.now,
       },
       sender,
       rules,
@@ -258,7 +282,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     );
     subject.schedule = outcome.schedule;
     subject.textBytes = outcome.promptBytes;
-    return decided(outcome.response, outcome.reason, outcome.detail);
+    return after(outcome.response, outcome.reason, outcome.detail);
   }
 
   /** GET /schedules: the sender project's current agent schedules, read through Paseo's list. */
@@ -296,7 +320,27 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     res.end(response.body);
   }
 
-  return (req, res) => {
+  async function lookAgainAtStop(): Promise<void> {
+    const projects = new Set(deps.store.pendingCleanUps().map((entry) => entry.projectId));
+    if (projects.size === 0) return;
+    const ms = deps.limits.stopMs;
+    const cli = { store: deps.store, env: deps.env, limits: { ...deps.limits, cliMs: Math.min(deps.limits.cliMs, ms) } };
+    const looks = [...projects].map((projectId) =>
+      queue
+        .run(projectId, () => lookAgain(cli, deps.now, projectId))
+        .then((looked) => {
+          if (looked !== null) log(stage2Text.pendingAtStop(projectId, detailText.pendingLooked(looked)));
+        })
+        .catch(() => undefined),
+    );
+    let timer: NodeJS.Timeout | undefined;
+    const budget = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    });
+    await Promise.race([Promise.all(looks), budget]).finally(() => clearTimeout(timer));
+  }
+
+  const handle = (req: IncomingMessage, res: ServerResponse): void => {
     void decide(req)
       .then(
         ({ response, line }) => {
@@ -310,4 +354,6 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       )
       .catch(() => res.destroy());
   };
+
+  return { handle, lookAgainAtStop };
 }

@@ -4,7 +4,7 @@ Switchboard does not cap how long a single `POST /schedules` may hold its sendin
 
 ## Why this is out of scope
 
-Every request runs in one serial queue per sending project, so a slow schedule request delays that project's next message or reply. Each CLI call already has a 30-second limit, so the wait is bounded: a request runs at most `ls` (only at the cap), `create`, and — only after a failed create — the clean-up's `ls` plus `inspect` and `delete` for up to five candidates.
+Every request runs in one serial queue per sending project, so a slow schedule request delays that project's next message or reply. Each CLI call already has a 30-second limit, so the wait is bounded: a request runs at most `ls` (only at the cap), `create`, and — only after a failed create — the clean-up's `ls` plus `inspect` and `delete` for up to five candidates. While the project has pending clean-ups (#43), each of its schedule requests first runs one more `ls` plus `inspect` and `delete` for up to five candidates per pending clean-up; the cap keeps their number small.
 
 In practice the long case does not occur:
 

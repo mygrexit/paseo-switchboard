@@ -103,15 +103,22 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   from now to the expiry (plus the CLI's time limit), evaluated in Paseo's cron grammar and the
   schedule's time zone (UTC without one) the way Paseo's scheduler finds runs. An expression without a
   run in that window, or one outside Paseo's grammar, is refused.
-- **Cap**: agent schedules of a project counted until a minute after their recorded expiry. At the cap,
-  Paseo's list is read first and entries it no longer lists or lists as completed are dropped; if it
-  cannot be read, the recorded count stands.
+- **Cap**: agent schedules of a project counted until a minute after their recorded expiry, plus the
+  project's pending clean-ups. At the cap, Paseo's list is read first and entries it no longer lists or
+  lists as completed are dropped; if it cannot be read, the recorded count stands.
 - **Stale entry**: a recorded agent schedule that `paseo schedule ls --json` no longer lists or lists
   as `completed`. Dropped whenever the list is read (`GET /schedules`, the settings page, the cap); only
   entries recorded before that read began can be dropped.
 - **Left-behind schedule**: one Paseo may have made although `paseo schedule create` failed (no answer
   in time, no usable ID, an error exit). Found through `ls` and `inspect` by everything the request sent
   and a creation time no earlier than the request, never one Switchboard recorded, and deleted.
+- **Pending clean-up**: what a failed create of that kind leaves for its project in
+  `pending-cleanups.json` in the private folder: what recognises the left-behind schedule (the prompt
+  only as its HMAC with the badge secret), a due time one CLI time limit after the failure, and the
+  expiry the schedule would have. Looked for again, in the project's queue, right after the failure, at
+  the project's next stage-3 request before its own work, and when the plugin stops. Cleared once its
+  schedule was deleted or a list read that began after the due time did not show it; dropped a minute
+  after the expiry. Until then it counts toward the cap.
 - **Effect**: a call by which a request reaches beyond the plugin. There are exactly three: creating an
   agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
   deleting a schedule, writing a thread record and a push to the owner are not effects.

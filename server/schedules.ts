@@ -4,10 +4,11 @@
 // directory, and the prompt reaches the CLI only as the last argument, after `--`.
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import { pairApproved, type AgentScheduleRules, type Settings } from "../shared/settings";
-import { cronCadence, readCurrent, type CliDeps } from "./agent-schedules";
+import { readCurrent, stillCounts } from "./agent-schedules";
 import { runPaseo, type CliLimits } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
 import type { EffectGate } from "./gate";
+import { firstLook, pendingCount, pendingFor, type Made } from "./left-behind";
 import type { Sender } from "./requests";
 import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
 import {
@@ -17,7 +18,6 @@ import {
   scheduleName,
   schedulePushText,
   type DecisionReason,
-  type LeftBehind,
   type PushResult,
   type Response,
 } from "./texts";
@@ -38,6 +38,8 @@ export interface ScheduleDeps {
   gate: EffectGate;
   notifications: PluginNotifications;
   now: Date;
+  /** The clock, for when a failed create's pending clean-up becomes due. */
+  clock(): Date;
   /** The plugin's environment; the CLI gets it without `PASEO_AGENT_ID`. */
   env: NodeJS.ProcessEnv;
   cliLimits: CliLimits;
@@ -77,11 +79,6 @@ function durationMs(value: unknown): number | null {
 function optionalText(value: unknown): string | null | undefined {
   if (value === undefined || value === null) return null;
   return typeof value === "string" ? value : undefined;
-}
-
-/** Whether a recorded agent schedule still counts toward its project's cap: until it expired, with a minute's grace for Paseo's later clock. */
-function counts(expiresAt: string, now: Date): boolean {
-  return Date.parse(expiresAt) + 60 * SECOND > now.getTime();
 }
 
 export async function newSchedule(
@@ -137,10 +134,12 @@ export async function newSchedule(
   if (runs === "never") return refused("never-runs");
 
   // The cap: agent schedules of this project that have not expired and that Paseo still lists and has
-  // not completed. Paseo's list is read only at the cap; if it cannot be read, the recorded count
-  // stands. Runs in the project's queue, so two requests cannot both take the last place.
+  // not completed, and the project's pending clean-ups, each of which may still stand for a schedule.
+  // Paseo's list is read only at the cap; if it cannot be read, the recorded count stands. Runs in the
+  // project's queue, so two requests cannot both take the last place.
   const counted = (entries: readonly AgentScheduleEntry[]) =>
-    entries.filter((s) => s.projectId === sender.projectId && counts(s.expiresAt, deps.now)).length;
+    entries.filter((s) => s.projectId === sender.projectId && stillCounts(s.expiresAt, deps.now)).length +
+    pendingCount(cli, sender.projectId, deps.now);
   if (counted(deps.store.agentSchedules()) >= rules.cap) {
     const read = await readCurrent(cli);
     if (!read.ok) return refused("over-cap", detailText.cli("ls", read.why), RESPONSES.tooMany);
@@ -180,16 +179,23 @@ export async function newSchedule(
   const gated = await deps.gate({ effect: "create-schedule", project: sender.projectId, rules });
   if (gated !== null) return refused(gated.reason, gated.detail);
   const created = await runPaseo(args, deps.env, deps.cliLimits);
-  // Paseo may have made the schedule even though the call failed; one it made is found and deleted.
-  const made: Made = { name: fullName, cron: cron.expression, timeZone, provider, mode, root, prompt, from };
+  // Paseo may have made the schedule even though the call failed, also later: it is looked for until
+  // it is found and deleted or can no longer appear, and counts toward the cap until then.
+  const leftBehind = async () => {
+    const made: Made = { name: fullName, cron: cron.expression, timeZone, provider, mode, root, prompt, from };
+    const due = new Date(deps.clock().getTime() + deps.cliLimits.cliMs);
+    const entry = pendingFor(deps.store.secret, sender.projectId, made, due, new Date(from + expiryMs));
+    const looked = await firstLook(cli, entry, deps.clock);
+    return [detailText.leftBehind(looked.result), detailText.later(looked.later)].filter((part) => part !== null).join("; ");
+  };
   if (!created.ok) {
     const failed = detailText.cli("create", created.why);
     if (created.why.kind === "not-started") return refused("cli-failed", failed);
-    return refused("cli-failed", `${failed}; ${detailText.leftBehind(await cleanUp(cli, made))}`);
+    return refused("cli-failed", `${failed}; ${await leftBehind()}`);
   }
   const id = (created.output as { id?: unknown } | null)?.id;
   if (typeof id !== "string" || !SCHEDULE_ID.test(id)) {
-    return refused("cli-failed", `${detailText.noScheduleId}; ${detailText.leftBehind(await cleanUp(cli, made))}`);
+    return refused("cli-failed", `${detailText.noScheduleId}; ${await leftBehind()}`);
   }
 
   try {
@@ -209,99 +215,6 @@ export async function newSchedule(
   const push = await tellOwner(deps, sender, id);
   const detail = [dropped, detailText.push(push)].filter((part) => part !== null).join("; ");
   return { response: RESPONSES.scheduled(id), schedule: id, promptBytes, reason: null, detail };
-}
-
-/** What a request asked Paseo to create, to recognise the schedule when the create call failed. */
-interface Made {
-  /** The name as passed, with the "Switchboard: " prefix. */
-  name: string;
-  cron: string;
-  timeZone: string | null;
-  provider: string;
-  mode: string;
-  root: string;
-  prompt: string;
-  /** When the request began, on the plugin's clock. */
-  from: number;
-}
-
-/** The most schedules the clean-up inspects after one failed create. */
-const CLEAN_UP_CANDIDATES = 5;
-
-/** Whether `paseo schedule inspect --json` shows exactly the schedule `made` describes, created during the request. */
-function isMade(value: unknown, id: string, made: Made): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const s = value as {
-    id?: unknown;
-    name?: unknown;
-    prompt?: unknown;
-    createdAt?: unknown;
-    cadence?: { type?: unknown; expression?: unknown; timezone?: unknown } | null;
-    target?: { type?: unknown; config?: { provider?: unknown; model?: unknown; cwd?: unknown; modeId?: unknown } | null } | null;
-  };
-  const config = s.target?.type === "new-agent" ? s.target.config : null;
-  const provider = typeof config?.model === "string" ? `${String(config.provider)}/${config.model}` : config?.provider;
-  return (
-    s.id === id &&
-    s.name === made.name &&
-    s.prompt === made.prompt &&
-    typeof s.createdAt === "string" &&
-    Date.parse(s.createdAt) >= made.from &&
-    s.cadence?.type === "cron" &&
-    s.cadence.expression === made.cron &&
-    (s.cadence.timezone ?? null) === made.timeZone &&
-    config?.cwd === made.root &&
-    provider === made.provider &&
-    config?.modeId === made.mode
-  );
-}
-
-/**
- * After a create call that failed in a way Paseo may still have made the schedule (no answer in
- * time, no usable ID, an error exit): finds that schedule and deletes it, so none escapes the list
- * and the cap. A candidate must be missing from the plugin's list, not completed, and match Paseo's
- * list in name, cadence and target; `inspect` must then show the same prompt, working directory, mode and a
- * creation time no earlier than the request. Never throws.
- */
-async function cleanUp(cli: CliDeps, made: Made): Promise<LeftBehind> {
-  const listed = await runPaseo(["schedule", "ls", "--json"], cli.env, cli.limits);
-  if (!listed.ok) return { kind: "unread", command: "ls", why: listed.why };
-  if (!Array.isArray(listed.output)) return { kind: "unread", command: "ls", why: { kind: "unexpected-output" } };
-  const cadence = cronCadence(made.cron, made.timeZone);
-  const recorded = new Set(cli.store.agentSchedules().map((entry) => entry.id));
-  const candidates = listed.output
-    .filter((row): row is { id: string } => {
-      const r = row as { id?: unknown; name?: unknown; cadence?: unknown; target?: unknown; status?: unknown } | null;
-      return (
-        typeof r?.id === "string" &&
-        SCHEDULE_ID.test(r.id) &&
-        !recorded.has(r.id) &&
-        r.status !== "completed" &&
-        r.name === made.name &&
-        r.cadence === cadence &&
-        r.target === `new-agent:${made.provider}`
-      );
-    })
-    .map((row) => row.id)
-    .slice(0, CLEAN_UP_CANDIDATES);
-  const result: LeftBehind = { kind: "checked", deleted: [], notDeleted: [], unchecked: [], failure: null };
-  for (const id of candidates) {
-    const inspected = await runPaseo(["schedule", "inspect", id, "--json"], cli.env, cli.limits);
-    if (!inspected.ok) {
-      result.unchecked.push(id);
-      result.failure ??= { command: "inspect", why: inspected.why };
-      continue;
-    }
-    // A schedule recorded meanwhile is the plugin's own; never deleted here.
-    if (!isMade(inspected.output, id, made) || cli.store.agentSchedules().some((entry) => entry.id === id)) continue;
-    const deleted = await runPaseo(["schedule", "delete", id, "--json"], cli.env, cli.limits);
-    if (deleted.ok) result.deleted.push(id);
-    else {
-      result.notDeleted.push(id);
-      result.failure ??= { command: "delete", why: deleted.why };
-    }
-  }
-  return result;
 }
 
 /** One push to the owner about the new schedule; never retried, never throws. */

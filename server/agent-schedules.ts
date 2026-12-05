@@ -65,6 +65,14 @@ export interface CliDeps {
   limits: CliLimits;
 }
 
+/**
+ * Whether an agent schedule, or a pending clean-up standing for one, still counts toward its
+ * project's cap: until it expired, with a minute's grace for Paseo's later clock.
+ */
+export function stillCounts(expiresAt: string, now: Date): boolean {
+  return Date.parse(expiresAt) + 60_000 > now.getTime();
+}
+
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 const CRON_CADENCE = /^cron:(.+?)(?: \(([^()]+)\))?$/;
