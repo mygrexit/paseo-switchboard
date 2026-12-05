@@ -3,10 +3,10 @@
 // can make, naming the project it was signed for: a random value and the requested expiry signed with
 // the secret over that project. It belongs to the project its mark names. This module alone builds and
 // reads the mark. The cap, `GET /schedules`, deletes, the settings screen and stage 1 read the list
-// each time. Only schedule IDs reach the CLI, and never anything an agent sent. Deletes are writes,
-// in `server/writes.ts`.
+// each time (`server/reads.ts`). Only schedule IDs reach the CLI, and never anything an agent sent.
+// Deletes are writes, in `server/writes.ts`.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { runPaseo, type CliFailure, type CliLimits } from "./cli";
+import type { CliLimits } from "./cli";
 import { oneLine, type ListedForAgent } from "./texts";
 
 /** A Paseo schedule ID as the plugin passes it: no path or option characters. */
@@ -138,53 +138,13 @@ export function scheduleRow(schedule: AgentSchedule): ListedForAgent {
   };
 }
 
-const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
-
-const CRON_CADENCE = /^cron:(.+?)(?: \(([^()]+)\))?$/;
-
-function listedRow(value: unknown): ListedSchedule | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const row = value as Record<string, unknown>;
-  if (typeof row.id !== "string" || !SCHEDULE_ID.test(row.id)) return null;
-  const cron = CRON_CADENCE.exec(text(row.cadence) ?? "");
-  return {
-    id: row.id,
-    name: text(row.name),
-    cron: cron?.[1] ?? null,
-    timezone: cron?.[2] ?? null,
-    status: text(row.status),
-    nextRunAt: text(row.nextRunAt),
-  };
-}
-
-export type Listed = { ok: true; rows: ReadonlyMap<string, ListedSchedule> } | { ok: false; why: CliFailure };
-
 /**
- * Paseo's schedules from one `paseo schedule ls --json`, by ID; a row without a schedule ID is left
- * out. Output that is not a list fails. Paseo's list is not paged: one answer holds every schedule.
+ * Whether `scheduleId` is an agent schedule of `projectId` in Paseo's list `rows`: shown with a mark that
+ * names that project and verifies (also once completed, so the run of its last turn is still its own).
  */
-export async function readListed(deps: CliDeps): Promise<Listed> {
-  const result = await runPaseo(["schedule", "ls", "--json"], deps.env, deps.limits);
-  if (!result.ok) return { ok: false, why: result.why };
-  if (!Array.isArray(result.output)) return { ok: false, why: { kind: "unexpected-output" } };
-  const rows = new Map<string, ListedSchedule>();
-  for (const value of result.output) {
-    const row = listedRow(value);
-    if (row !== null) rows.set(row.id, row);
-  }
-  return { ok: true, rows };
-}
-
-/**
- * Whether `scheduleId` is an agent schedule of `projectId`: one `ls` shows it with a mark that names
- * that project and verifies (also once completed, so the run of its last turn is still its own).
- * False when the list cannot be read.
- */
-export async function isAgentSchedule(deps: CliDeps & { secret: Buffer }, scheduleId: string, projectId: string): Promise<boolean> {
-  const listed = await readListed(deps);
-  if (!listed.ok) return false;
-  const row = listed.rows.get(scheduleId);
-  return row !== undefined && agentScheduleOf(deps.secret, row)?.projectId === projectId;
+export function isAgentSchedule(secret: Buffer, rows: ReadonlyMap<string, ListedSchedule>, scheduleId: string, projectId: string): boolean {
+  const row = rows.get(scheduleId);
+  return row !== undefined && agentScheduleOf(secret, row)?.projectId === projectId;
 }
 
 /**

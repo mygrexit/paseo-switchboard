@@ -15,8 +15,11 @@
 //    .setMetadata( or agents.create(, and no CLI argument list that names "schedule" then "create" or "delete".
 //    Arguments that reach the CLI through a variable are not seen.
 // 4. Each CLI command has one function that decides whether it succeeded: runPaseo( is called only in
-//    server/writes.ts and in the body of readListed in server/agent-schedules.ts, the reader of Paseo's schedule
-//    list (from its declaration to the next line that is a closing brace alone). Its definition is not a call.
+//    server/writes.ts and in the body of readListed in server/reads.ts, the reader of Paseo's schedule list (from
+//    its declaration to the next line that is a closing brace alone). Its definition is not a call.
+// 5. Every Paseo read is made in server/reads.ts, which gives each its time limit: elsewhere in server/ and shared/,
+//    no call of .refresh(, agents.list(, projects.list(, providers.snapshot( or settings.read(, and no timeline.
+//    access. A read through a renamed variable is not seen.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
@@ -25,8 +28,9 @@ import { fileURLToPath } from "node:url";
 const root = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL("..", import.meta.url));
 const TEXTS = "server/texts.ts";
 const WRITES = "server/writes.ts";
+const READS = "server/reads.ts";
 /** The one function outside server/writes.ts that runs Paseo's CLI: the schedule list's reader. */
-const LIST_READER = { file: "server/agent-schedules.ts", declaration: /\bfunction\s+readListed\s*\(/ };
+const LIST_READER = { file: READS, declaration: /\bfunction\s+readListed\s*\(/ };
 /** The only modules outside test/ a test may import: the plugin's server entry and the page's pure draft module. */
 const ENTRIES = new Set(["server/plugin", "client/draft"]);
 
@@ -80,6 +84,17 @@ const WRITE_RULES = [
   [/["'`]schedule["'`]\s*,\s*["'`](?:create|delete)["'`]/g, "a CLI schedule create or delete; make it in server/writes.ts"],
 ];
 
+/** Rule 5: the reads of Paseo and of the settings. */
+const READ_WHY = "a Paseo read; make it in server/reads.ts, where it gets its time limit";
+const READ_RULES = [
+  [/\.\s*refresh\s*\(/g, READ_WHY],
+  [/\bagents\s*\.\s*list\s*\(/g, READ_WHY],
+  [/\bprojects\s*\.\s*list\s*\(/g, READ_WHY],
+  [/\bproviders\s*\.\s*snapshot\s*\(/g, READ_WHY],
+  [/\btimeline\s*\./g, READ_WHY],
+  [/\bsettings\s*\.\s*read\s*\(/g, READ_WHY],
+];
+
 /** Rule 4: a call of the CLI, not its definition. */
 const CLI_CALL = /(?<!\bfunction\s+)\brunPaseo\s*\(/g;
 const CLI_CALL_WHY = "runs Paseo's CLI; call runPaseo only in server/writes.ts and in readListed, where each command's success is decided";
@@ -107,7 +122,12 @@ for (const file of filesIn("test")) {
 
 for (const file of [...filesIn("server"), ...filesIn("shared")]) {
   const text = codeLines(file).join("\n");
-  const rules = [...(file === TEXTS ? [] : TEXT_RULES), ...ERROR_RULES, ...(file === WRITES ? [] : WRITE_RULES)];
+  const rules = [
+    ...(file === TEXTS ? [] : TEXT_RULES),
+    ...ERROR_RULES,
+    ...(file === WRITES ? [] : WRITE_RULES),
+    ...(file === READS ? [] : READ_RULES),
+  ];
   for (const [pattern, why] of rules) {
     for (const line of linesOf(text, pattern)) failures.push(`${file}:${line}: ${why}`);
   }

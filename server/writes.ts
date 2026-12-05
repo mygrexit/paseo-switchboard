@@ -1,7 +1,8 @@
 // Every write of the plugin: each call that changes Paseo or reaches the owner (GLOSSARY "Write").
 // `npm run check:rules` keeps them out of every other module, and keeps Paseo's CLI here and in the
-// schedule list's reader (`readListed`): each CLI command has one function that decides whether it
-// succeeded. Each write function calls its decision itself, immediately before its Paseo or CLI call,
+// schedule list's reader (`readListed` in `server/reads.ts`): each CLI command has one function that
+// decides whether it succeeded. The reads the decisions make, the workspace protection's agent list
+// included, go through `server/reads.ts`. Each write function calls its decision itself, immediately before its Paseo or CLI call,
 // and nothing else is awaited between the decision's first read and the write; a caller hands in the
 // request, never a decision. The decision is the one the flow's first decision used, called in full:
 // stage 1's `decideRun`, and per route the decisions of `server/request-decision.ts`. When it refuses,
@@ -49,7 +50,6 @@
 //   exists; no rule the owner can change makes it wrong to tell.
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import type { PushLanguage } from "../shared/settings";
-import { listOpenAgents, type AgentNow } from "./agents";
 import { SCHEDULE_ID, newMark, scheduleName, type CliDeps } from "./agent-schedules";
 import { runPaseo, type CliFailure } from "./cli";
 import {
@@ -63,6 +63,7 @@ import {
   type Refusal,
   type RequestContext,
 } from "./request-decision";
+import type { AgentNow, Reads } from "./reads";
 import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
 import { THREAD_KEY, sealThread, type ThreadRecord } from "./thread";
 import {
@@ -89,6 +90,8 @@ type PaseoApi = PluginHookContext["paseo"];
 export interface RunWriteDeps extends RunDecisionDeps {
   notifications: PluginNotifications;
   now: () => Date;
+  /** Time limit for one Paseo call; a write over it counts as failed. */
+  paseoCallMs: number;
 }
 
 /** What became of a run at its run record. */
@@ -186,7 +189,7 @@ export async function archiveRunWorkspace(
   if (workspaceId === null) return { kind: "none" };
   const runId = event.agent.id;
   try {
-    const open = await listOpenAgents(paseo, true, deps.paseoCallMs);
+    const open = await deps.reads(paseo).openAgents(true);
     if (open.some((e) => e.agent.workspaceId === workspaceId && e.agent.id !== runId)) return { kind: "kept-shared", workspaceId };
   } catch {
     return { kind: "kept-unknown", workspaceId };
@@ -459,11 +462,11 @@ export async function deleteOwnSchedule(ctx: RequestContext, id: string): Promis
 
 /**
  * The owner's delete on the settings screen: only an agent schedule of any project, whether or not
- * stage 3 is on for it, as Paseo's list shows it now, reaches the CLI. `cli` gives each CLI call what
- * is left of the screen's one time limit when it starts.
+ * stage 3 is on for it, as Paseo's list shows it now, reaches the CLI. `reads` and `cli` give each
+ * read and the CLI call what is left of the screen's one time limit when it starts.
  */
-export async function deleteOwnerSchedule(secret: Buffer, cli: () => CliDeps, id: string) {
-  const decided = await decideOwnerDelete(secret, cli, id);
+export async function deleteOwnerSchedule(secret: Buffer, reads: Reads, cli: () => CliDeps, id: string) {
+  const decided = await decideOwnerDelete(secret, reads, id);
   if (!decided.ok) return decided;
   return { ok: true as const, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }

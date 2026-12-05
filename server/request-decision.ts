@@ -13,38 +13,28 @@
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import { pairRule, sameProjectAllowed, stage3Rules, type AgentScheduleRules, type PairRule, type PushLanguage, type Settings } from "../shared/settings";
-import {
-  agentScheduleOf,
-  agentSchedulesOf,
-  canMark,
-  everyAgentSchedule,
-  readListed,
-  type AgentSchedule,
-  type CliDeps,
-  type UnclearCreates,
-} from "./agent-schedules";
-import { agentNow, type AgentNow } from "./agents";
+import { agentScheduleOf, agentSchedulesOf, canMark, everyAgentSchedule, type AgentSchedule, type CliDeps, type UnclearCreates } from "./agent-schedules";
 import type { Counted } from "./rate";
+import type { AgentNow, Reads } from "./reads";
 import type { RequestLimits, Sender } from "./requests";
 import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
 import type { CliFailure } from "./cli";
 import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, verifyThread, type ThreadRecord } from "./thread";
 import { RESPONSES, detailText, type DecisionReason, type Response, type WriteKind } from "./texts";
-import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
 
 /**
  * What every decision and write of one request needs, built once the sender is identified and the
- * request counted. It is what a read of Paseo's schedule list needs too (`readListed`).
+ * request counted. Its CLI settings are the writes' (`server/writes.ts`).
  */
 export interface RequestContext extends CliDeps {
   /** The agent the request comes from, as identified; every decision looks it up again. */
   sender: Sender;
-  /** The Paseo API the request is decided with. */
+  /** The Paseo API the request's writes use. */
   paseo: PaseoApi;
-  /** The settings as saved, under the time limit for one Paseo call; null when not valid. May reject. */
-  settings(): Promise<Settings | null>;
+  /** Every read of the request's decisions, under the plugin's limits. */
+  reads: Reads;
   /** Whether the plugin has begun to stop. */
   stopped(): boolean;
   /** This request in its project's rate window, counted at its arrival. */
@@ -90,7 +80,7 @@ async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state
   const { sender } = ctx;
   let now: AgentNow;
   try {
-    now = await agentNow(ctx.paseo, sender.agentId, ctx.limits.paseoCallMs);
+    now = await ctx.reads.agent(sender.agentId);
   } catch (error) {
     return refuse("lookup-failed", RESPONSES.notFound, detailText.error(error));
   }
@@ -104,7 +94,7 @@ async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state
 async function recipientNow(ctx: RequestContext, agentId: string, project: string): Promise<Refusal | null> {
   let now: AgentNow;
   try {
-    now = await agentNow(ctx.paseo, agentId, ctx.limits.paseoCallMs);
+    now = await ctx.reads.agent(agentId);
   } catch (error) {
     return refuse("lookup-failed", RESPONSES.notFound, detailText.error(error));
   }
@@ -117,7 +107,7 @@ async function recipientNow(ctx: RequestContext, agentId: string, project: strin
 async function settingsRead(ctx: RequestContext): Promise<Settings | Refusal> {
   let settings: Settings | null;
   try {
-    settings = await ctx.settings();
+    settings = await ctx.reads.savedSettings();
   } catch {
     settings = null;
   }
@@ -154,7 +144,7 @@ export function admitStage3(settings: Settings, projectId: string, counted: Coun
 /** Paseo's project list; null when it cannot be read in time or is not a list. */
 async function projectsNow(ctx: RequestContext) {
   try {
-    const { projects } = await within(ctx.paseo.projects.list(), ctx.limits.paseoCallMs);
+    const projects = await ctx.reads.projects();
     if (!Array.isArray(projects)) return refuse("projects-unread");
     return projects;
   } catch (error) {
@@ -263,7 +253,7 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
 
   let origin: AgentNow;
   try {
-    origin = await agentNow(ctx.paseo, record.fromAgent, ctx.limits.paseoCallMs);
+    origin = await ctx.reads.agent(record.fromAgent);
   } catch (error) {
     return refusedOn(refuse("lookup-failed", RESPONSES.notFound, detailText.error(error)));
   }
@@ -321,7 +311,7 @@ export async function decideSchedule(ctx: RequestContext, fields: Record<string,
   if (!check.ok) return badBody(refuse(check.reason, check.response));
 
   // Paseo's list for the cap. A list that cannot be read refuses (fail closed).
-  const listed = await readListed(ctx);
+  const listed = await ctx.reads.scheduleList();
   if (!listed.ok) return refused(refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why)));
 
   // The project and its root come from the sender's placement, never from the body.
@@ -366,7 +356,7 @@ export type DeleteDecision = { ok: true; schedule: AgentSchedule } | Refusal;
 export async function decideDelete(ctx: RequestContext, id: string): Promise<DeleteDecision> {
   const no = before("delete-schedule");
   if (ctx.stopped()) return no(refuse("plugin-stopped"));
-  const listed = await readListed(ctx);
+  const listed = await ctx.reads.scheduleList();
   if (!listed.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why));
   const own = await senderNow(ctx);
   if (isRefusal(own)) return no(own);
@@ -383,14 +373,14 @@ export async function decideDelete(ctx: RequestContext, id: string): Promise<Del
  * The owner's delete on the settings screen: one `ls`, then the schedule: only one whose mark, signed
  * with `secret`, verifies for the project it names, whichever that is, and that Paseo has not
  * completed. It reads neither Paseo's project list nor the settings: the owner's own action needs no
- * other rule. `cli` gives each CLI call its limits when it starts.
+ * other rule.
  */
 export async function decideOwnerDelete(
   secret: Buffer,
-  cli: () => CliDeps,
+  reads: Reads,
   id: string,
 ): Promise<{ ok: true; schedule: AgentSchedule } | { ok: false; why: "unlisted"; failure: CliFailure } | { ok: false; why: "unknown" }> {
-  const listed = await readListed(cli());
+  const listed = await reads.scheduleList();
   if (!listed.ok) return { ok: false, why: "unlisted", failure: listed.why };
   const schedule = everyAgentSchedule(secret, listed.rows).find((s) => s.listed.id === id);
   return schedule === undefined ? { ok: false, why: "unknown" } : { ok: true, schedule };

@@ -3,15 +3,9 @@
 // a time limit and a bounded output buffer. The environment is the plugin's own without
 // `PASEO_AGENT_ID`, so the CLI can never fall back to an agent target.
 import { execFile } from "node:child_process";
+import type { Limits } from "./limits";
 
-export interface CliLimits {
-  /** Time limit for one CLI call; the call is killed after it. */
-  cliMs: number;
-  /** The most output read from one CLI call, per stream; more fails the call. */
-  cliMaxBufferBytes: number;
-}
-
-export const DEFAULT_CLI_LIMITS: CliLimits = { cliMs: 30_000, cliMaxBufferBytes: 1024 * 1024 };
+export type CliLimits = Pick<Limits, "cliMs" | "cliMaxBufferBytes">;
 
 /** What a CLI call gave: its parsed JSON output, or why it failed in words safe for the log. */
 export type CliResult = { ok: true; output: unknown } | { ok: false; why: CliFailure };

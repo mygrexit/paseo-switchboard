@@ -2,12 +2,12 @@
 // checked in order and the first match decides. It is the one decision of every stage-1 write: the
 // run record, the push, the archive of the run and the archive of its workspace each call it in full,
 // immediately before their Paseo call (`server/writes.ts`).
-import type { PluginHookContext, PluginHookEvents, PluginSettings } from "@getpaseo/plugin/server";
-import { enabledSchedule, stage3Rules, type settingsDefinition } from "../shared/settings";
+import type { PluginHookContext, PluginHookEvents } from "@getpaseo/plugin/server";
+import { enabledSchedule, stage3Rules } from "../shared/settings";
+import { isAgentSchedule } from "./agent-schedules";
 import { isSilent, reportLine } from "./answer";
+import type { AgentNow, FirstTurn, Reads } from "./reads";
 import { pushText } from "./texts";
-import { readFirstTurn, type FirstTurn } from "./timeline";
-import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
 export type TurnAfter = PluginHookEvents["agent.turn.after"];
@@ -66,14 +66,10 @@ export type RunDecision =
 export type RunStage = "first" | "marked" | { archived: Extract<RunDecision, { row: "archive" }> };
 
 export interface RunDecisionDeps {
-  settings: PluginSettings<typeof settingsDefinition.schema>;
-  /**
-   * Whether a schedule is an agent schedule of a project: one `paseo schedule ls` shows it with a mark
-   * that names that project and verifies. False when the list cannot be read.
-   */
-  isAgentSchedule(scheduleId: string, projectId: string): Promise<boolean>;
-  /** Time limit for one Paseo call; a call over it counts as failed. */
-  paseoCallMs: number;
+  /** Stage 1's reads with `paseo`: each, Paseo's schedule list too, under the time limit for one Paseo call. */
+  reads(paseo: PaseoApi): Reads;
+  /** The secret schedule marks are signed with; null without the private store (no agent schedule then). */
+  secret: Buffer | null;
 }
 
 function hasRunRecord(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
@@ -82,49 +78,46 @@ function hasRunRecord(metadata: Readonly<Record<string, unknown>> | undefined): 
 
 /**
  * Rows 1 to 6 for the run as it is now: every call reads the agent, the settings and (but for an
- * archived run, see `RunStage`) the timeline again, one after the other, each under the time limit
- * for one Paseo call; for a schedule the owner did not list, while stage 3 is on for the run's
- * project, Paseo's schedule list as well, after the settings.
+ * archived run, see `RunStage`) the timeline again, one after the other; for a schedule the owner did
+ * not list, while stage 3 is on for the run's project, Paseo's schedule list as well, after the
+ * settings. An agent Paseo answers for with another ID counts as gone.
  */
 export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: PaseoApi, stage: RunStage): Promise<RunDecision> {
-  const limited = <T>(promise: Promise<T>): Promise<T> => within(promise, deps.paseoCallMs);
+  const reads = deps.reads(paseo);
   const nothing = (reason: NothingReason): RunDecision => ({ row: "nothing", reason });
   // Row 1: background agents and subagents are not runs.
   if (event.agent.background || event.agent.parentAgentId !== null) return nothing("background-or-subagent");
-  const agent = paseo.agents.ref(event.agent.id);
-  let refreshed: Awaited<ReturnType<typeof agent.refresh>>;
+  let now: AgentNow;
   try {
-    refreshed = await limited(agent.refresh());
+    now = await reads.agent(event.agent.id);
   } catch (error) {
     return { row: "unread", reason: "agent-unreadable", error };
   }
-  if (!refreshed) return nothing("agent-gone");
-  const snapshot = refreshed.agent;
+  if (now.state === "unknown") return nothing("agent-gone");
+  const snapshot = now.agent;
   if (snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined) return nothing("background-or-subagent");
 
   // Row 2: only runs of enabled schedules.
   const scheduleId = snapshot.labels[SCHEDULE_LABEL];
   if (scheduleId === undefined) return nothing("no-schedule-label");
-  let settings: Awaited<ReturnType<typeof deps.settings.read>>;
-  try {
-    settings = await limited(deps.settings.read());
-  } catch (error) {
-    return { row: "unread", reason: "settings-unreadable", error };
-  }
-  if (settings.status !== "ready") return nothing("settings-invalid");
+  const settings = await reads.settings();
+  if (settings.state === "unread") return { row: "unread", reason: "settings-unreadable", error: settings.error };
+  if (settings.state === "invalid") return nothing("settings-invalid");
   // A schedule the owner did not list is enabled as an agent schedule of the run's project, only while
   // stage 3 is on for that project and Paseo's list, read for this case only, shows it with its mark.
-  const projectId = refreshed.project?.projectKey;
+  const projectId = now.project?.id;
+  const secret = deps.secret;
   const agentSchedule =
     enabledSchedule(settings.values, scheduleId) === null &&
-    typeof projectId === "string" &&
+    projectId !== undefined &&
     stage3Rules(settings.values, projectId) !== null &&
-    (await deps.isAgentSchedule(scheduleId, projectId));
+    secret !== null &&
+    (await agentScheduleListed(reads, secret, scheduleId, projectId));
   const schedule = enabledSchedule(settings.values, scheduleId, agentSchedule ? new Set([scheduleId]) : undefined);
   if (!schedule) return nothing("schedule-not-enabled");
 
   // Row 3: every run is handled at most once.
-  if (stage === "first" && (hasRunRecord(event.agent.metadata) || hasRunRecord(snapshot.metadata))) return nothing("already-handled");
+  if (stage === "first" && (hasRunRecord(event.agent.metadata) || hasRunRecord(now.metadata))) return nothing("already-handled");
 
   // Row 4: anything but a plain, finished first turn is left to the owner.
   const skip = (reason: SkipReason): RunDecision => ({ row: "skip", scheduleId, reason });
@@ -134,14 +127,20 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
     return skip(kind === "failed" ? "outcome-failed" : kind === "canceled" ? "outcome-canceled" : "outcome-not-completed");
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
-  if (typeof stage === "string" && snapshot.archivedAt) return skip("archived");
-  const turn = typeof stage === "string" ? await readFirstTurn(agent, event.turnId, deps.paseoCallMs) : stage.archived.turn;
+  if (typeof stage === "string" && now.state === "archived") return skip("archived");
+  const turn = typeof stage === "string" ? await reads.firstTurn(event.agent.id, event.turnId) : stage.archived.turn;
   if (turn.kind === "unreadable") return skip("timeline-unreadable");
   if (turn.kind === "more-than-one-turn") return skip("more-than-one-turn");
   if (turn.answer === null) return skip("no-assistant-text");
 
   // Rows 5 and 6.
   if (isSilent(turn.answer)) return { row: "archive", scheduleId, workspaceId: snapshot.workspaceId ?? null, turn };
-  const push = schedule.push ? pushText(settings.values.pushLanguage, refreshed.project?.projectName ?? null, reportLine(turn.answer)) : null;
+  const push = schedule.push ? pushText(settings.values.pushLanguage, now.project?.name ?? null, reportLine(turn.answer)) : null;
   return { row: "report", scheduleId, push };
+}
+
+/** Whether one `paseo schedule ls` shows `scheduleId` as an agent schedule of `projectId`; false when the list cannot be read. */
+async function agentScheduleListed(reads: Reads, secret: Buffer, scheduleId: string, projectId: string): Promise<boolean> {
+  const listed = await reads.scheduleList();
+  return listed.ok && isAgentSchedule(secret, listed.rows, scheduleId, projectId);
 }
