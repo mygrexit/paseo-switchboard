@@ -1,14 +1,33 @@
 # Switchboard for Paseo
 
-A [Paseo](https://github.com/getpaseo/paseo) plugin for two gaps in running many agents across
-projects.
+> Community plugin, not affiliated with or endorsed by Paseo.
+>
+> **Note:** This plugin was developed with the help of AI coding agents, carefully and to the best of my
+> knowledge. It has not had an independent review or security audit. Read the code before you rely on
+> it, above all before you turn on stages 2 and 3, which open a network listener and let agents act
+> across projects.
+
+Switchboard is a [Paseo](https://github.com/getpaseo/paseo) plugin that does three things for you:
+
+1. **It cleans up after your scheduled agents.** A run that has nothing to report disappears on its
+   own. A run that does have something stays open and sends a short push to your phone.
+2. **It lets an agent ask another project for help** — only between projects you allowed, without you
+   passing the message on.
+3. **It lets an agent set up a recurring check in its own project**, within limits you set.
+
+Only the first is on by default; the second and third stay off until you turn them on.
+
+**Example.** An hourly schedule checks a mailbox. Most hours it answers `silent`: Switchboard archives
+the run, and your chat list stays empty. One hour it finds a reply with a deadline and answers
+`1 deadline`: the run stays open and you get a push titled with the project's name, reading
+"1 new suggestion · Deadline". Tapping it opens that run's chat.
 
 ## The problem
 
-**Scheduled runs pile up.** A Paseo schedule starts a new agent for every run, for example a status
-check every hour. Most runs have nothing to say, yet each one leaves an open chat and workspace behind
-that you have to open and archive by hand. The few runs that do matter get lost among them, and Paseo's
-own "agent finished" notification is either on for every run or off for all of them.
+**Scheduled runs pile up.** A Paseo schedule starts a new agent for every run. Most runs have nothing to
+say, yet each one leaves an open chat and workspace behind that you have to open and archive by hand.
+The few runs that do matter get lost among them, and Paseo's own "agent finished" notification is either
+on for every run or off for all of them.
 
 **Projects cannot ask each other.** Paseo's tool channel for agents uses one token for all agents and
 knows no project boundaries, so on a host where projects must stay apart it is best kept closed. An
@@ -16,17 +35,35 @@ agent in one project that needs something from another project then has to go th
 agent that wants a recurring check in its own project (watch a deadline, poll a mailbox) cannot set up a
 schedule, because Paseo's schedule tools for agents use that same channel.
 
-## What Switchboard does
+## Who it is for
 
-It works in three stages; the second and third are off until you turn them on:
+- **Anyone with scheduled agents.** If you run Paseo schedules for status reports, monitors or digests,
+  stage 1 alone keeps your chat list to the runs that need you and pushes only those. It needs no
+  network listener, no extra service and no container setup.
+- **Hosts that keep projects apart.** If your agents run isolated per project (separate containers or
+  users) and Paseo's agent tool channel is therefore closed, stage 2 gives them a controlled way to ask
+  another project: you allow each pair of projects, choose the provider, model and mode of the agent it
+  starts (plan mode by default), and every message is framed as data from that project, never as an
+  instruction from you. It needs
+  [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the
+  only way to the listener.
+- **Agents that should watch something on their own.** Stage 3 lets agents of projects you pick set up
+  a recurring check in their own project, inside guard rails: a cap, a minimum interval, a mandatory
+  expiry, approved models and modes, and a push to you for every new schedule.
 
-1. **Tidy up scheduled runs.** For each schedule you enable, it reads the first answer of every run. A
-   run that answers `silent` is archived, with its workspace when no other agent is in it. Every other
-   run stays open for you to read and, if push is on for its schedule, sends you a short push.
-2. **Messages between projects.** An agent can send a message to another project
-   under rules you set per pair of projects, and the agent started for it can reply.
-3. **Schedules created by agents** (switched per project). An agent can create, list and delete
-   schedules for its own project within limits you set.
+If your agents share one user and Paseo's agent tools are open to them, those tools already cover much
+of what stages 2 and 3 do; stage 1 is useful either way.
+
+## The three stages in short
+
+1. **Tidy up scheduled runs** (stage 1). For each schedule you enable, Switchboard reads the first
+   answer of every run. A run that answers `silent` is archived, with its workspace when no other agent
+   is in it. Every other run stays open and, if push is on for its schedule, sends you a short push.
+2. **Messages between projects** (stage 2). An agent sends a message to another project by name; if you
+   allowed that pair, Switchboard starts a fresh agent there with the message, and that agent can reply
+   into the chat that asked.
+3. **Schedules created by agents** (stage 3, switched per project). An agent can create, list and
+   delete schedules for its own project within the limits you set.
 
 Requires Paseo 0.18.2 or later. Plugin id `switchboard`, npm package `paseo-switchboard`.
 
