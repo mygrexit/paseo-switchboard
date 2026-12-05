@@ -26,7 +26,7 @@ export interface PluginDeps {
   env?: NodeJS.ProcessEnv;
   /** The user the private folder must belong to; replaceable for tests. */
   uid?: number;
-  /** Listener timeouts and the time limit for Paseo calls (stage 1 and requests); replaceable for tests. */
+  /** Listener timeouts and the time limit for Paseo calls (stage 1, requests and the stage-2 settings read); replaceable for tests. */
   limits?: Partial<Stage2Limits & RpcLimits>;
 }
 

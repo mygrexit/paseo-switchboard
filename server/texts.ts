@@ -131,6 +131,7 @@ export const stage2Text = {
   applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${brief(error)}`,
   tokenSet: `${PREFIX} a new service token was set`,
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
+  settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
 };
 
 /** Why the private folder or one of its files is refused: paths and a uid, never a file's content. */

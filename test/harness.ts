@@ -118,7 +118,9 @@ export function createHost() {
   let storedSettings: unknown = {};
   let settingsRevision = 1;
   const settingsListeners = new Set<(state: unknown) => unknown>();
-  /** While set, the named calls never settle. */
+  /** Settings reads held by `hang.settingsRead`; each settles with the document stored when released. */
+  const heldSettingsReads: Array<() => void> = [];
+  /** While set, the named calls never settle (held settings reads settle on `releaseSettingsReads`). */
   const hang = {
     settingsRead: false,
     refresh: false,
@@ -477,7 +479,7 @@ export function createHost() {
       return {
         async read() {
           if (fail.settingsRead) throw new Error("settings read failed");
-          if (hang.settingsRead) return new Promise<never>(() => {});
+          if (hang.settingsRead) return new Promise((resolve) => heldSettingsReads.push(() => resolve(settingsState())));
           return settingsState();
         },
         // As Paseo: no call on registration, one call per stored document.
@@ -550,6 +552,10 @@ export function createHost() {
       if (settingsDefinition === null) return;
       const state = settingsState();
       await Promise.allSettled([...settingsListeners].map(async (listener) => listener(structuredClone(state))));
+    },
+    /** Lets every settings read held by `hang.settingsRead` settle late, with the document stored now. */
+    releaseSettingsReads(): void {
+      for (const release of heldSettingsReads.splice(0)) release();
     },
     settingsSubscribers: () => settingsListeners.size,
     settingsDefinition: () => settingsDefinition,
