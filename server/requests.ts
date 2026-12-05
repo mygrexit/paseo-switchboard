@@ -21,6 +21,7 @@ import {
   RESPONSES,
   detailText,
   log,
+  requestError,
   requestText,
   stage2Text,
   type DecisionReason,
@@ -149,7 +150,9 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     },
     async (agentId) => {
       const paseo = deps.paseo();
-      const found = paseo === null ? null : await within(paseo.agents.ref(agentId).refresh(), deps.limits.paseoCallMs);
+      // Without the Paseo API the plugin cannot tell: a failed lookup, never a recipient that is gone.
+      if (paseo === null) throw requestError.noPaseoApi();
+      const found = await within(paseo.agents.ref(agentId).refresh(), deps.limits.paseoCallMs);
       // Paseo also resolves ID prefixes; only the exact agent counts.
       if (!found || found.agent.id !== agentId) return "unknown";
       return found.agent.archivedAt != null ? "archived" : "open";

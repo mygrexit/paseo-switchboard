@@ -162,6 +162,7 @@ export const requestError = {
   clientClosed: () => new RequestError("CLIENT_CLOSED", "the client closed the request before its end"),
   noAgentId: () => new RequestError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
   timeLimit: (ms: number) => new RequestError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
+  noPaseoApi: () => new RequestError("NO_PASEO_API", "the plugin has no Paseo API to look the agent up"),
 };
 
 const where = (target: { address: string; port: number }) =>
