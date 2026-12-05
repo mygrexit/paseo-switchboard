@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
+  Loading,
   SettingsAction,
   SettingsCard,
   SettingsInput,
@@ -12,7 +13,8 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { scheduleNotesRpc, seenSchedulesRpc } from "../shared/rpc";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
-import { SaveCard, SettingsPage, usePage } from "./save";
+import { SettingsPage, usePage } from "./save";
+import { StatusSection } from "./status-section";
 import { Stage2Settings } from "./stage2-settings";
 
 const ARCHIVE_NOTE =
@@ -231,7 +233,7 @@ function Schedules() {
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(settingsDefinition);
   const textStyle = useMemo(() => ({ color: theme.colors.foreground }), [theme]);
-  if (settings.status === "loading") return <Text style={textStyle}>Loading settings…</Text>;
+  if (settings.status === "loading") return <Loading />;
   if (settings.status !== "ready") {
     return (
       <SettingsSection title="Switchboard">
@@ -245,9 +247,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
   }
   return (
     <SettingsPage settings={settings} theme={theme}>
-      <SettingsSection title="Status">
-        <SaveCard />
-      </SettingsSection>
+      <StatusSection />
       <Schedules />
       <Stage2Settings />
     </SettingsPage>
