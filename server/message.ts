@@ -3,12 +3,11 @@
 // rule's provider, model and mode, check where Paseo placed it, write the thread record sealed for
 // that agent, and only then send it the framed text. Nothing in the request affects the agent's
 // configuration.
-import { randomBytes } from "node:crypto";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, type Settings } from "../shared/settings";
 import type { Sender } from "./requests";
 import { THREAD_KEY, sealThread } from "./thread";
-import { RESPONSES, detailText, log, messageText, requestText, type DecisionReason, type Response } from "./texts";
+import { RESPONSES, detailText, log, messageText, nonceFor, requestText, type DecisionReason, type Response } from "./texts";
 
 type PaseoApi = PluginHookContext["paseo"];
 
@@ -40,14 +39,6 @@ const refused = (reason: DecisionReason, targetProject: string | null = null, de
   reason,
   detail,
 });
-
-/** A nonce the text does not contain, so the text cannot close the block it sits in. */
-function nonceFor(text: string): string {
-  for (;;) {
-    const nonce = randomBytes(16).toString("hex");
-    if (!text.includes(nonce)) return nonce;
-  }
-}
 
 /** The ID of the agent `create` answered with; throws when the answer has none. */
 function idOf(created: unknown): string {

@@ -9,6 +9,7 @@ import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { newMessage } from "./message";
 import { createRateWindow } from "./rate";
+import { reply } from "./reply";
 import { createSerialQueue } from "./serial";
 import type { PrivateStore } from "./store";
 import {
@@ -52,11 +53,13 @@ interface RequestDeps {
   limits: RequestLimits;
 }
 
-type Route = "message";
+type Route = "message" | "reply";
 
 /** The routes: exactly these method and path pairs, nothing else. */
 function routeOf(method: string | undefined, url: string | undefined): Route | null {
-  if (method === "POST" && url === "/message") return "message";
+  if (method !== "POST") return null;
+  if (url === "/message") return "message";
+  if (url === "/reply") return "reply";
   return null;
 }
 
@@ -148,12 +151,12 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     return queue.run(sender.projectId, () => decideFor(time, paseo, sender, route, body.bytes));
   }
 
-  /** Checks 6 to 9 and the action, for a request of an identified sender. */
+  /** Checks 6 to 9 and the action, for a request of an identified sender; runs in its project's queue. */
   async function decideFor(time: string, paseo: PaseoApi, sender: Sender, route: Route, bytes: Buffer): Promise<Decision> {
     // Check 8 is decided below, but every request that passed checks 3 to 5 counts, refused or not.
     const counted = rate.count(sender.projectId, deps.now().getTime());
 
-    const subject: RequestSubject = { route, targetProject: null, textBytes: null };
+    const subject: RequestSubject = { route, targetProject: null, thread: null, textBytes: null };
     const decided = (response: Response, reason: DecisionReason | null, detail: string | null = null): Decision => ({
       response,
       line: requestText.identified(time, sender, subject, response.status, reason, detail),
@@ -168,6 +171,21 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
     // Check 8: the sending project's rate limit.
     if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
+    if (route === "reply") {
+      const outcome = await reply(
+        {
+          paseo,
+          secret: deps.store.secret,
+          settings: settings.values,
+          now: deps.now(),
+          within: (promise) => within(promise, deps.limits.paseoCallMs),
+        },
+        sender,
+        parsed.text,
+      );
+      subject.thread = outcome.thread;
+      return decided(outcome.response, outcome.reason, outcome.detail);
+    }
     const outcome = await newMessage(
       {
         paseo,
