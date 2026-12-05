@@ -1,9 +1,9 @@
 // The badge: spec #1 "Badge" and "Settings document", ticket #4. `agent.open.before` sets
-// SWITCHBOARD_BADGE = HMAC-SHA256(secret, installationId + ":" + agentId), hex, only while stage 2
-// is on, and never waits for anything.
+// SWITCHBOARD_BADGE = HMAC-SHA256 with the secret over `["badge", <agent ID>]` (JSON), hex (GLOSSARY
+// "Badge", ticket #132), only while stage 2 is on, and never waits for anything.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHost } from "./harness";
 import { BADGE_VARIABLE, assertNoSecrets, badgeOf, dataDir, openRequest, start, stored, waitFor } from "./stage2";
@@ -32,7 +32,7 @@ test("with stage 2 off, agent.open.before leaves env unchanged", async (t) => {
   assert.deepEqual(opened, request);
 });
 
-test("with stage 2 on, each agent gets HMAC-SHA256(secret, installationId:agentId) as SWITCHBOARD_BADGE", async (t) => {
+test("with stage 2 on, each agent gets HMAC-SHA256(secret, [\"badge\", agentId]) as SWITCHBOARD_BADGE", async (t) => {
   const { host } = start(t, ON);
   await badgeAppears(host);
   const one = await host.open(openRequest("agent-1"));
@@ -40,6 +40,16 @@ test("with stage 2 on, each agent gets HMAC-SHA256(secret, installationId:agentI
   assert.equal(one.env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
   assert.equal(two.env[BADGE_VARIABLE], badgeOf(host, "agent-2"));
   assert.notEqual(one.env[BADGE_VARIABLE], two.env[BADGE_VARIABLE]);
+});
+
+test("worked example: with the secret 00 01 … 1f, agent-1's badge is the HMAC over [\"badge\",\"agent-1\"]", async (t) => {
+  const host = createHost();
+  mkdirSync(dataDir(host), { recursive: true, mode: 0o700 });
+  writeFileSync(join(dataDir(host), "secret"), Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString("hex"), { mode: 0o600 });
+  start(t, ON, {}, host);
+  await badgeAppears(host);
+  // Computed outside the plugin: printf '["badge","agent-1"]' | openssl dgst -sha256 -mac HMAC -macopt hexkey:0001…1f
+  assert.equal((await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE], "4c550ee62c87e8176e340a16c7eac67f1962a69a5278545402e4a1a25a5f6c10");
 });
 
 test("the badge is added to env; the rest of the request stays as it was", async (t) => {

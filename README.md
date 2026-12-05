@@ -188,14 +188,15 @@ while stage 2 is off, so agent schedules can always be deleted and old settings 
 ## Updating
 
 Schedules created with an earlier version's mark are no agent schedules after the update; delete them by hand
-in Paseo.
+in Paseo. Agents opened before the update carry an earlier version's badge and are refused until Paseo opens
+them again and they get a new one.
 
 ## What is stored
 
-The secret, an installation ID and the hash of the service token, in
-`$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no prompt
-is kept. Files an earlier version kept there (`agent-schedules.json`, `pending-cleanups.json`) are not
-used; you may delete them by hand.
+The secret and the hash of the service token, in `$PASEO_HOME/plugin-data/switchboard`. The token itself
+is never stored, shown or logged, and no prompt is kept. Files an earlier version kept there
+(`installation-id`, `agent-schedules.json`, `pending-cleanups.json`) are not used; you may delete them by
+hand.
 
 ## Development
 

@@ -258,7 +258,7 @@ test("a create under way when the plugin stops: after the restart the schedule P
 
   const host = createHost();
   mkdirSync(dataDir(host), { recursive: true });
-  for (const file of ["secret", "installation-id"]) copyFileSync(join(dataDir(first.host), file), join(dataDir(host), file));
+  copyFileSync(join(dataDir(first.host), "secret"), join(dataDir(host), "secret"));
   const again = await ready(t, over, { limits: { cliMs: 4000 }, env: first.env }, host);
   first.cli.answer("create", { kind: "paseo" });
   const second = await again.create({ ...VALID, cron: "0 18 * * *" });
@@ -299,7 +299,7 @@ test("GET /schedules shows the name without the mark and the expiry from the mar
 
   const host = createHost();
   mkdirSync(dataDir(host), { recursive: true });
-  for (const file of ["secret", "installation-id"]) copyFileSync(join(dataDir(first.host), file), join(dataDir(host), file));
+  copyFileSync(join(dataDir(first.host), "secret"), join(dataDir(host), "secret"));
   const again = await ready(t, {}, { env: first.env }, host);
   assert.deepEqual(JSON.parse((await again.list()).body), { schedules: expected });
 });
@@ -332,7 +332,7 @@ test("stage 1: a run of an agent schedule placed in another project than the mar
 test("stage 3 writes nothing into the private folder; files an earlier version kept there are neither read nor changed", async (t) => {
   const host = createHost();
   mkdirSync(dataDir(host), { recursive: true });
-  const old = { "agent-schedules.json": "not a list\n", "pending-cleanups.json": '[{"id":"x"}]\n' };
+  const old = { "agent-schedules.json": "not a list\n", "installation-id": "not an installation ID\n", "pending-cleanups.json": '[{"id":"x"}]\n' };
   for (const [file, content] of Object.entries(old)) writeFileSync(join(dataDir(host), file), content, { mode: 0o600 });
   const { create, list, remove } = await ready(t, {}, {}, host);
   assert.equal((await create()).status, 202, "stage 2 is on: the old files were not read");

@@ -1,13 +1,13 @@
 // The plugin's private folder, `$PASEO_HOME/plugin-data/switchboard` (Paseo has no data-folder
-// API). It holds the secret, the installation ID and the SHA-256 hash of the service token,
-// nothing else; stage 3 keeps nothing here (ticket #115), and the files earlier versions kept for it
-// (`agent-schedules.json`, `pending-cleanups.json`) are neither read nor deleted. The folder is 0700
+// API). It holds the secret and the SHA-256 hash of the service token, nothing else; stage 3 keeps
+// nothing here (ticket #115), and the files earlier versions kept (`installation-id`,
+// `agent-schedules.json`, `pending-cleanups.json`) are neither read nor deleted. The folder is 0700
 // and every file 0600, written through a temporary file and a rename. A symlinked folder or file, or
 // one of another user, is refused rather than used.
 //
 // Everything here is synchronous: the folder is opened once when the plugin starts, so that the
 // `agent.open.before` hook can compute badges without waiting for anything.
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -28,10 +28,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { storeError } from "./texts";
 
 const SECRET_FILE = "secret";
-const INSTALLATION_FILE = "installation-id";
 const TOKEN_HASH_FILE = "token-sha256";
 const HEX_32 = /^[0-9a-f]{64}$/;
-const INSTALLATION_ID = /^[0-9a-f-]{36}$/;
 
 /** Paseo's home: `PASEO_HOME`, else `~/.paseo`, with `~` expanded, as Paseo resolves it. */
 export function paseoHome(env: NodeJS.ProcessEnv): string {
@@ -48,7 +46,6 @@ export function privateDir(env: NodeJS.ProcessEnv): string {
 export interface PrivateStore {
   /** 32 random bytes; the key for badges and thread records. Never logged. */
   readonly secret: Buffer;
-  readonly installationId: string;
   /** The stored SHA-256 of the service token, or null when none is set. */
   tokenHash(): Buffer | null;
   /** Stores the hash of a new service token, replacing the old one. */
@@ -119,20 +116,18 @@ function readOrCreate(path: string, uid: number | undefined, valid: RegExp, crea
 }
 
 /**
- * Opens the private folder, creating it and its secret and installation ID on first start. Throws
- * an error of `storeError` (or a file-system error) when the folder cannot be used safely.
+ * Opens the private folder, creating it and its secret on first start. Throws an error of
+ * `storeError` (or a file-system error) when the folder cannot be used safely.
  */
 export function openPrivateStore(dir: string, uid: number | undefined): PrivateStore {
   ensurePrivateDir(dir, uid);
   const secret = Buffer.from(readOrCreate(join(dir, SECRET_FILE), uid, HEX_32, () => randomBytes(32).toString("hex")), "hex");
-  const installationId = readOrCreate(join(dir, INSTALLATION_FILE), uid, INSTALLATION_ID, () => randomUUID());
   const tokenPath = join(dir, TOKEN_HASH_FILE);
   const storedHash = readPrivate(tokenPath, uid);
   if (storedHash !== null && !HEX_32.test(storedHash)) throw storeError.malformed(tokenPath);
   let tokenHash = storedHash === null ? null : Buffer.from(storedHash, "hex");
   return {
     secret,
-    installationId,
     tokenHash: () => tokenHash,
     setTokenHash(hash) {
       ensurePrivateDir(dir, uid);
