@@ -17,7 +17,7 @@ test("a silent run of an enabled schedule is archived with its workspace", async
   assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"]);
 });
 
-for (const says of ["silent", "Silent.", "SILENT", "silent\r", "silent\r\n", "\n\n  \nsilent", "  silent  "]) {
+for (const says of ["silent", "Silent.", "SILENT", "sIlEnT.", "silent\r", "silent\r\n", "silent\r\nmore", "\n\n  \nsilent", "  silent  ", "\t\v\fsilent.\f\v\t \r"]) {
   test(`the first answer ${JSON.stringify(says)} counts as silent and the run is archived`, async (t) => {
     const host = start(t);
     const run = addRun(host, { says });
@@ -27,13 +27,43 @@ for (const says of ["silent", "Silent.", "SILENT", "silent\r", "silent\r\n", "\n
   });
 }
 
-for (const says of ["**silent**", "`silent`", "silently", "silent – but", "silent..", "_silent_", "not silent", "3 deadline", "Found two new items."]) {
+for (const says of ["**silent**", "`silent`", "silently", "silent – but", "silent..", "_silent_", "not silent", "3 deadline", "Found two new items.", "silent\rmore", `silent${String.fromCodePoint(0x85)}`, `${String.fromCodePoint(0x17f)}ilent`]) {
   test(`row 6 (blocker): the first answer ${JSON.stringify(says)} is a report, marked and never archived`, async (t) => {
     const host = start(t);
     const run = addRun(host, { says });
     await host.fire("agent.turn.after", turnAfter(run));
     assert.deepEqual(archivedAgents(host), []);
     assert.deepEqual(archivedWorkspaces(host), []);
+    assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  });
+}
+
+// Only ASCII whitespace surrounds `silent` (#64): space, tab, CR, VT and FF. Any other character,
+// visible or not, is content, so the answer is a report.
+const NOT_ASCII_SPACE: Array<[string, string]> = [
+  ["U+FEFF", String.fromCodePoint(0xfeff)],
+  ["NBSP", String.fromCodePoint(0x00a0)],
+  ["U+3000", String.fromCodePoint(0x3000)],
+];
+for (const [name, char] of NOT_ASCII_SPACE) {
+  for (const [where, says] of [["before", `${char}silent`], ["after", `silent${char}`]] as const) {
+    test(`row 6 (blocker): ${name} ${where} \`silent\` makes a report with a generic push`, async (t) => {
+      const host = start(t);
+      const run = addRun(host, { says });
+      await host.fire("agent.turn.after", turnAfter(run));
+      assert.deepEqual(archivedAgents(host), []);
+      assert.deepEqual(archivedWorkspaces(host), []);
+      assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+      assert.deepEqual(host.notifications, [
+        { title: "Alpha", body: "New report", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
+      ]);
+    });
+  }
+  test(`row 6 (blocker): a line of ${name} only is not empty, so \`silent\` below it makes a report`, async (t) => {
+    const host = start(t);
+    const run = addRun(host, { says: `${char}\nsilent` });
+    await host.fire("agent.turn.after", turnAfter(run));
+    assert.deepEqual(archivedAgents(host), []);
     assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
   });
 }
@@ -398,4 +428,12 @@ test("the last assistant text of the first turn decides", async (t) => {
   await host.fire("agent.turn.after", turnAfter(early));
   assert.deepEqual(archivedAgents(host), ["run-late"]);
   assert.deepEqual(marker(host, "run-early"), { outcome: "reported", at: NOW });
+});
+
+test("row 6 (blocker): a last assistant text of NBSP only is not empty, so it decides and the run is a report", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { timeline: [prompt("Report.", "t1"), answer("silent", "t1"), answer(String.fromCodePoint(0x00a0), "t1")] });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), []);
+  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
 });
