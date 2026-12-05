@@ -1,0 +1,200 @@
+// The schedule broker (spec #1 "Stage 3: schedules created by agents"): checks every guard rail,
+// creates the schedule through Paseo's CLI in the sender's own project, records it as an agent
+// schedule, and tells the owner. Nothing in the request chooses the project or the working
+// directory, and the prompt reaches the CLI only as the last argument, after `--`.
+import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
+import { pairApproved, type AgentScheduleRules, type Settings } from "../shared/settings";
+import { runPaseo, type CliLimits } from "./cli";
+import { parseCron, spacing, validTimeZone } from "./cron";
+import type { Sender } from "./requests";
+import { SCHEDULE_ID, type PrivateStore } from "./store";
+import {
+  RESPONSES,
+  SCHEDULE_NAME_LIMIT,
+  detailText,
+  scheduleName,
+  schedulePushText,
+  type DecisionReason,
+  type PushResult,
+  type Response,
+} from "./texts";
+
+type PaseoApi = PluginHookContext["paseo"];
+
+/** The longest prompt: 4096 UTF-8 bytes, as a message's text. */
+export const PROMPT_CAP = 4096;
+
+const SECOND = 1000;
+const DAY = 24 * 60 * 60 * SECOND;
+
+export interface ScheduleDeps {
+  paseo: PaseoApi;
+  store: PrivateStore;
+  settings: Settings;
+  notifications: PluginNotifications;
+  now: Date;
+  /** The plugin's environment; the CLI gets it without `PASEO_AGENT_ID`. */
+  env: NodeJS.ProcessEnv;
+  cliLimits: CliLimits;
+  /** Runs a Paseo call under the time limit for lookups. */
+  within<T>(promise: Promise<T>): Promise<T>;
+}
+
+export interface ScheduleOutcome {
+  response: Response;
+  /** The created schedule's ID; null when none was created and kept. */
+  schedule: string | null;
+  /** The prompt's length in UTF-8 bytes; null when there is no prompt. */
+  promptBytes: number | null;
+  reason: DecisionReason | null;
+  detail: string | null;
+}
+
+/**
+ * Paseo's duration grammar (`CLI/utils/duration.ts`): whole seconds, or units `s`, `m`, `h`, `d` in
+ * any sequence. Read here so the plugin checks the expiry itself and hands Paseo seconds; null when
+ * the value is not one, or zero.
+ */
+function durationMs(value: unknown): number | null {
+  if (typeof value !== "string" || value.length > 40) return null;
+  let seconds = 0;
+  if (/^\d{1,10}$/.test(value)) {
+    seconds = Number(value);
+  } else {
+    if (!/^(?:\d{1,7}[smhd])+$/.test(value)) return null;
+    const unit = { s: 1, m: 60, h: 3600, d: 86400 } as const;
+    for (const [, amount, u] of value.matchAll(/(\d+)([smhd])/g)) seconds += Number(amount) * unit[u as keyof typeof unit];
+  }
+  return seconds > 0 ? seconds * SECOND : null;
+}
+
+/** An optional string field: absent and null mean none; anything but a string is refused. */
+function optionalText(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  return typeof value === "string" ? value : undefined;
+}
+
+/** Whether a recorded agent schedule still counts toward its project's cap: until it expired, with a minute's grace for Paseo's later clock. */
+function counts(expiresAt: string, now: Date): boolean {
+  return Date.parse(expiresAt) + 60 * SECOND > now.getTime();
+}
+
+export async function newSchedule(
+  deps: ScheduleDeps,
+  sender: Sender,
+  rules: AgentScheduleRules,
+  fields: Record<string, unknown>,
+): Promise<ScheduleOutcome> {
+  let promptBytes: number | null = null;
+  const refused = (reason: DecisionReason, detail: string | null = null, response: Response = RESPONSES.notFound): ScheduleOutcome => ({
+    response,
+    schedule: null,
+    promptBytes,
+    reason,
+    detail,
+  });
+
+  // The prompt: a string is check 6, its length the spec's guard rail.
+  const prompt = fields.prompt;
+  if (typeof prompt !== "string") return refused("bad-body", null, RESPONSES.badRequest);
+  promptBytes = Buffer.byteLength(prompt, "utf8");
+  if (promptBytes > PROMPT_CAP) return refused("prompt-too-large");
+  // Paseo refuses an empty prompt; no argument can carry a NUL byte.
+  if (prompt.trim() === "" || prompt.includes("\0")) return refused("bad-prompt");
+
+  const name = optionalText(fields.name);
+  if (name === undefined || (name !== null && (name.length > SCHEDULE_NAME_LIMIT || name.includes("\0")))) return refused("bad-name");
+
+  // Provider and mode: exactly a pair the owner approved for this project. No default.
+  const { provider, mode } = fields;
+  if (typeof provider !== "string" || typeof mode !== "string" || !pairApproved(rules, provider, mode)) return refused("pair-not-approved");
+
+  // The expiry: mandatory, at most the project's maximum.
+  if (fields.expiresIn === undefined || fields.expiresIn === null) return refused("no-expiry");
+  const expiryMs = durationMs(fields.expiresIn);
+  if (expiryMs === null) return refused("no-expiry");
+  if (expiryMs > rules.maxExpiryDays * DAY) return refused("expiry-too-long");
+
+  // The cadence: Paseo's cron grammar, an optional time zone, and no two runs closer than the minimum.
+  const timeZone = optionalText(fields.timezone);
+  if (timeZone === undefined || (timeZone !== null && !validTimeZone(timeZone))) return refused("bad-time-zone");
+  const cron = typeof fields.cron === "string" ? parseCron(fields.cron) : null;
+  if (cron === null) return refused("bad-cron");
+  const from = deps.now.getTime();
+  // The CLI sets the expiry on its own clock, up to one CLI time limit later; the scan covers that too.
+  const until = from + expiryMs + deps.cliLimits.cliMs;
+  const runs = spacing(cron, timeZone ?? undefined, from, until, rules.minIntervalMinutes * 60 * SECOND);
+  if (runs === "too-close") return refused("interval-too-short");
+  if (runs === "never") return refused("never-runs");
+
+  // The cap: agent schedules of this project that have not expired. Runs in the project's queue, so
+  // two requests cannot both take the last place.
+  const current = deps.store.agentSchedules().filter((s) => s.projectId === sender.projectId && counts(s.expiresAt, deps.now));
+  if (current.length >= rules.cap) return refused("over-cap", null, RESPONSES.tooMany);
+
+  // The project and its root come from the sender's placement, never from the body.
+  const { projects } = await deps.within(deps.paseo.projects.list());
+  const project = projects.find((p) => p.projectId === sender.projectId);
+  const root = project?.projectRootPath;
+  if (typeof root !== "string" || !root.startsWith("/")) return refused("no-root-path");
+
+  const expiresIn = `${Math.round(expiryMs / SECOND)}s`;
+  const args = [
+    "schedule",
+    "create",
+    "--cwd",
+    root,
+    "--cron",
+    cron.expression,
+    ...(timeZone === null ? [] : ["--timezone", timeZone]),
+    "--provider",
+    provider,
+    "--mode",
+    mode,
+    "--expires-in",
+    expiresIn,
+    "--no-archive-on-finish",
+    "--name",
+    scheduleName(name, cron.expression),
+    "--json",
+    "--",
+    prompt,
+  ];
+  const created = await runPaseo(args, deps.env, deps.cliLimits);
+  if (!created.ok) return refused("cli-failed", detailText.cli("create", created.why));
+  const id = (created.output as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !SCHEDULE_ID.test(id)) return refused("cli-failed", detailText.noScheduleId);
+
+  try {
+    deps.store.addAgentSchedule({
+      id,
+      projectId: sender.projectId,
+      createdBy: sender.agentId,
+      created: deps.now.toISOString(),
+      expiresAt: new Date(from + expiryMs).toISOString(),
+    });
+  } catch (error) {
+    // A schedule the plugin cannot record is one it could never list, delete or tidy up.
+    const deleted = await runPaseo(["schedule", "delete", id, "--json"], deps.env, deps.cliLimits);
+    return refused("record-failed", detailText.unrecorded(id, error, deleted.ok ? null : deleted.why));
+  }
+
+  const push = await tellOwner(deps, sender, id);
+  return { response: RESPONSES.scheduled(id), schedule: id, promptBytes, reason: null, detail: detailText.push(push) };
+}
+
+/** One push to the owner about the new schedule; never retried, never throws. */
+async function tellOwner(deps: ScheduleDeps, sender: Sender, id: string): Promise<PushResult> {
+  try {
+    const result = await deps.within(
+      deps.notifications.send({
+        ...schedulePushText(deps.settings.pushLanguage, sender.projectName),
+        key: `switchboard:schedule:${id}`,
+        data: { kind: "agent-schedule" },
+      }),
+    );
+    return { kind: result.status };
+  } catch (error) {
+    return { kind: "failed", error };
+  }
+}

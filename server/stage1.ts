@@ -36,6 +36,8 @@ interface Stage1Deps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
   notifications: PluginNotifications;
   now: () => Date;
+  /** The IDs of the recorded agent schedules: enabled with push on unless the owner lists them. */
+  agentScheduleIds: () => ReadonlySet<string>;
 }
 
 function hasMarker(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
@@ -57,7 +59,7 @@ export function createStage1(deps: Stage1Deps) {
     if (scheduleId === undefined) return { row: "nothing" };
     const settings = await deps.settings.read();
     if (settings.status !== "ready") return { row: "nothing" };
-    const schedule = enabledSchedule(settings.values, scheduleId);
+    const schedule = enabledSchedule(settings.values, scheduleId, deps.agentScheduleIds());
     if (!schedule) return { row: "nothing" };
 
     // Row 3: every run is handled at most once.

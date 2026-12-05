@@ -36,9 +36,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const now = deps.now ?? (() => new Date());
   const store = openStore(deps);
   const settings = server.registerSettings(settingsDefinition);
-  const stage1 = createStage1({ settings, notifications: server.notifications, now });
+  const stage1 = createStage1({
+    settings,
+    notifications: server.notifications,
+    now,
+    agentScheduleIds: () => new Set(store?.agentSchedules().map((s) => s.id)),
+  });
   const limits = { ...DEFAULT_LISTENER_LIMITS, ...DEFAULT_REQUEST_LIMITS, ...deps.limits };
-  const stage2 = createStage2({ store, settings, now, limits });
+  const stage2 = createStage2({ store, settings, now, limits, notifications: server.notifications, env: deps.env ?? process.env });
 
   const removers = [
     server.addHook("agent.turn.after", (event, { paseo }) => {

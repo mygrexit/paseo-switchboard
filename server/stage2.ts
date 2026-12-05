@@ -1,6 +1,6 @@
 // Stage 2: badges for agents and the listener, switched by the settings document. The state kept
 // is what the last applied settings say, the Paseo API handed to a hook or RPC, and the listener.
-import type { PluginHookContext, PluginHookRequests, PluginSettings } from "@getpaseo/plugin/server";
+import type { PluginHookContext, PluginHookRequests, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
 import type { settingsDefinition } from "../shared/settings";
 import { BADGE_VARIABLE, badgeFor } from "./badge";
 import { createListener, listenTarget, type ListenTarget, type ListenerLimits } from "./listener";
@@ -18,6 +18,9 @@ interface Stage2Deps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
   now: () => Date;
   limits: Stage2Limits;
+  notifications: PluginNotifications;
+  /** The plugin's environment, for Paseo's CLI (stage 3). */
+  env: NodeJS.ProcessEnv;
 }
 
 export function createStage2(deps: Stage2Deps) {
@@ -31,7 +34,18 @@ export function createStage2(deps: Stage2Deps) {
   const listener =
     store === null
       ? null
-      : createListener(deps.limits, createRequestHandler({ store, settings: deps.settings, paseo: () => paseo, now: deps.now, limits: deps.limits }));
+      : createListener(
+          deps.limits,
+          createRequestHandler({
+            store,
+            settings: deps.settings,
+            paseo: () => paseo,
+            now: deps.now,
+            limits: deps.limits,
+            notifications: deps.notifications,
+            env: deps.env,
+          }),
+        );
 
   /** What the saved settings ask for: badges on or off, and where to listen. */
   async function wanted(): Promise<{ enabled: boolean; target: ListenTarget | null }> {

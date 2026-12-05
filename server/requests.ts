@@ -2,14 +2,15 @@
 // checks 1, 3, 4 and 5), then apply the rules of the route, then act. Every request is answered
 // from `RESPONSES` and logged in one line from `requestText`; an exception anywhere is a 404.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { PluginHookContext } from "@getpaseo/plugin/server";
-import type { PluginSettings } from "@getpaseo/plugin/server";
-import type { settingsDefinition } from "../shared/settings";
+import type { PluginHookContext, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
+import { agentScheduleRules, type settingsDefinition } from "../shared/settings";
 import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
+import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
 import { newMessage } from "./message";
 import { createRateWindow } from "./rate";
 import { reply } from "./reply";
+import { newSchedule } from "./schedules";
 import { createSerialQueue } from "./serial";
 import type { PrivateStore } from "./store";
 import {
@@ -32,14 +33,14 @@ export interface Sender {
   projectName: string;
 }
 
-export interface RequestLimits {
+export interface RequestLimits extends CliLimits {
   /** Time limit for one Paseo call while a request is decided; a call over it fails closed. */
   paseoCallMs: number;
   /** Time limit for creating an agent; an agent that appears later is archived. */
   paseoCreateMs: number;
 }
 
-export const DEFAULT_REQUEST_LIMITS: RequestLimits = { paseoCallMs: 10_000, paseoCreateMs: 30_000 };
+export const DEFAULT_REQUEST_LIMITS: RequestLimits = { paseoCallMs: 10_000, paseoCreateMs: 30_000, ...DEFAULT_CLI_LIMITS };
 
 /** The longest message text: 4096 UTF-8 bytes. */
 export const TEXT_CAP = 4096;
@@ -51,15 +52,19 @@ interface RequestDeps {
   paseo(): PaseoApi | null;
   now(): Date;
   limits: RequestLimits;
+  notifications: PluginNotifications;
+  /** The plugin's environment, for Paseo's CLI. */
+  env: NodeJS.ProcessEnv;
 }
 
-type Route = "message" | "reply";
+type Route = "message" | "reply" | "schedule";
 
 /** The routes: exactly these method and path pairs, nothing else. */
 function routeOf(method: string | undefined, url: string | undefined): Route | null {
   if (method !== "POST") return null;
   if (url === "/message") return "message";
   if (url === "/reply") return "reply";
+  if (url === "/schedules") return "schedule";
   return null;
 }
 
@@ -87,20 +92,15 @@ function bearer(req: IncomingMessage): string | null {
 
 type Identified = { sender: Sender } | { refused: RefusalReason };
 
-/** The body of an identified request: its JSON object and text, or why it cannot be used. */
-type Parsed = { fields: Record<string, unknown>; text: string } | { refused: "bad-body" };
-
-/** Check 6: a JSON object whose `text` is a string. Any other field is left to the route. */
-function parse(bytes: Buffer): Parsed {
+/** Check 6, first half: the body is a JSON object, or null. Its fields are left to the route. */
+function parseObject(bytes: Buffer): Record<string, unknown> | null {
   let value: unknown;
   try {
     value = JSON.parse(bytes.toString("utf8"));
   } catch {
-    return { refused: "bad-body" };
+    return null;
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return { refused: "bad-body" };
-  const fields = value as Record<string, unknown>;
-  return typeof fields.text === "string" ? { fields, text: fields.text } : { refused: "bad-body" };
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 interface Decision {
@@ -156,15 +156,17 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     // Check 8 is decided below, but every request that passed checks 3 to 5 counts, refused or not.
     const counted = rate.count(sender.projectId, deps.now().getTime());
 
-    const subject: RequestSubject = { route, targetProject: null, thread: null, textBytes: null };
+    const subject: RequestSubject = { route, targetProject: null, thread: null, schedule: null, textBytes: null };
     const decided = (response: Response, reason: DecisionReason | null, detail: string | null = null): Decision => ({
       response,
       line: requestText.identified(time, sender, subject, response.status, reason, detail),
     });
+    if (route === "schedule") return decideSchedule(paseo, sender, bytes, counted, subject, decided);
     // Checks 6 and 7: the body and the text.
-    const parsed = parse(bytes);
-    if ("refused" in parsed) return decided(RESPONSES.badRequest, parsed.refused);
-    subject.textBytes = Buffer.byteLength(parsed.text, "utf8");
+    const fields = parseObject(bytes);
+    if (fields === null || typeof fields.text !== "string") return decided(RESPONSES.badRequest, "bad-body");
+    const text = fields.text;
+    subject.textBytes = Buffer.byteLength(text, "utf8");
     if (subject.textBytes > TEXT_CAP) return decided(RESPONSES.tooLarge, "text-too-large");
 
     const settings = await within(deps.settings.read(), deps.limits.paseoCallMs);
@@ -181,7 +183,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
           within: (promise) => within(promise, deps.limits.paseoCallMs),
         },
         sender,
-        parsed.text,
+        text,
       );
       subject.thread = outcome.thread;
       return decided(outcome.response, outcome.reason, outcome.detail);
@@ -196,10 +198,49 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
         withinCreate: (promise) => within(promise, deps.limits.paseoCreateMs),
       },
       sender,
-      parsed.fields.to,
-      parsed.text,
+      fields.to,
+      text,
     );
     subject.targetProject = outcome.targetProject;
+    return decided(outcome.response, outcome.reason, outcome.detail);
+  }
+
+  /**
+   * POST /schedules (stage 3). With stage 2 or the sending project's stage-3 switch off, every
+   * stage-3 path is a 404 whatever the body; then the rate limit, the body and the broker.
+   */
+  async function decideSchedule(
+    paseo: PaseoApi,
+    sender: Sender,
+    bytes: Buffer,
+    counted: number,
+    subject: RequestSubject,
+    decided: (response: Response, reason: DecisionReason | null, detail?: string | null) => Decision,
+  ): Promise<Decision> {
+    const settings = await within(deps.settings.read(), deps.limits.paseoCallMs);
+    if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
+    const rules = settings.values.stage2Enabled ? agentScheduleRules(settings.values, sender.projectId) : null;
+    if (rules === null) return decided(RESPONSES.notFound, "stage3-off");
+    if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
+    const fields = parseObject(bytes);
+    if (fields === null) return decided(RESPONSES.badRequest, "bad-body");
+    const outcome = await newSchedule(
+      {
+        paseo,
+        store: deps.store,
+        settings: settings.values,
+        notifications: deps.notifications,
+        now: deps.now(),
+        env: deps.env,
+        cliLimits: deps.limits,
+        within: (promise) => within(promise, deps.limits.paseoCallMs),
+      },
+      sender,
+      rules,
+      fields,
+    );
+    subject.schedule = outcome.schedule;
+    subject.textBytes = outcome.promptBytes;
     return decided(outcome.response, outcome.reason, outcome.detail);
   }
 

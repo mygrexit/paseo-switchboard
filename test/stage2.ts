@@ -107,8 +107,9 @@ function secretsOf(host: Host, tokens: string[], exchanges: Exchange[]): Array<{
     credential("presented badge", headers["x-switchboard-badge"]);
     const authorization = headers.authorization;
     credential("presented token", /^\S+ +(.*)$/.exec(authorization ?? "")?.[1] ?? authorization);
-    const text = textOf(body);
-    if (text !== null && text.trim().length >= SWEEP_MIN.text) found.push({ kind: "message text", value: text });
+    for (const [kind, text] of textsOf(body)) {
+      if (text.trim().length >= SWEEP_MIN.text) found.push({ kind, value: text });
+    }
   }
   // Without a private folder there is no secret and no badge.
   if (existsSync(join(dataDir(host), "secret")) && existsSync(join(dataDir(host), "installation-id"))) {
@@ -118,14 +119,18 @@ function secretsOf(host: Host, tokens: string[], exchanges: Exchange[]): Array<{
   return found;
 }
 
-/** The `text` field of a JSON request body, if any. */
-function textOf(body: string | undefined): string | null {
+/** The message text and the schedule prompt of a JSON request body, where present. */
+function textsOf(body: string | undefined): Array<[string, string]> {
+  let fields: { text?: unknown; prompt?: unknown } | null;
   try {
-    const text = (JSON.parse(body ?? "") as { text?: unknown } | null)?.text;
-    return typeof text === "string" ? text : null;
+    fields = JSON.parse(body ?? "") as { text?: unknown; prompt?: unknown } | null;
   } catch {
-    return null;
+    return [];
   }
+  const found: Array<[string, string]> = [];
+  if (typeof fields?.text === "string") found.push(["message text", fields.text]);
+  if (typeof fields?.prompt === "string") found.push(["schedule prompt", fields.prompt]);
+  return found;
 }
 
 /** The end-of-test sweep over console output and response bodies. */

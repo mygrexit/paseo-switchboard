@@ -27,6 +27,36 @@ export type PairRule = z.output<typeof pairSchema>;
 /** The highest request rate limit the settings accept, per sending project and hour. */
 export const RATE_LIMIT_MAX = 1000;
 
+/** The bounds of a project's stage-3 rules; the settings screen checks them before saving. */
+export const AGENT_SCHEDULE_BOUNDS = {
+  cap: { min: 1, max: 20 },
+  minIntervalMinutes: { min: 5, max: 7 * 24 * 60 },
+  maxExpiryDays: { min: 1, max: 90 },
+} as const;
+
+/** One provider/mode pair the owner approved for agent schedules: `provider` is "provider/model". */
+export const approvedSchema = z.object({
+  provider: z.string().trim().max(200),
+  mode: z.string().trim().max(200),
+});
+export type ApprovedPair = z.output<typeof approvedSchema>;
+
+const bounded = (bounds: { min: number; max: number }, fallback: number) =>
+  z.number().int().min(bounds.min).max(bounds.max).default(fallback);
+
+/** A project's stage-3 rules. Off, cap 3, 30 minutes, 30 days and nothing approved by default. */
+export const agentScheduleRulesSchema = z.object({
+  enabled: z.boolean().default(false),
+  cap: bounded(AGENT_SCHEDULE_BOUNDS.cap, 3),
+  minIntervalMinutes: bounded(AGENT_SCHEDULE_BOUNDS.minIntervalMinutes, 30),
+  maxExpiryDays: bounded(AGENT_SCHEDULE_BOUNDS.maxExpiryDays, 30),
+  allowed: z.array(approvedSchema).max(50).default([]),
+});
+export type AgentScheduleRules = z.output<typeof agentScheduleRulesSchema>;
+
+/** The rules of a project without an entry: stage 3 off with the spec's defaults. */
+export const AGENT_SCHEDULE_DEFAULTS: AgentScheduleRules = agentScheduleRulesSchema.parse({});
+
 /**
  * The host settings document. Paseo sends it to every connected client, so it never holds a
  * secret.
@@ -56,6 +86,18 @@ export const settingsSchema = z.object({
   pairs: z.array(pairSchema).max(500).default([]),
   /** Stage 2: requests per sending project within any hour; every identified request counts. */
   rateLimitPerHour: z.number().int().min(1).max(RATE_LIMIT_MAX).default(6),
+  /**
+   * Stage 3: per project ID, whether and under which guard rails its agents may create schedules for
+   * it. All off by default. An entry that does not parse counts as off and never invalidates the
+   * whole document.
+   */
+  agentSchedules: z
+    .record(
+      z.string().max(200),
+      agentScheduleRulesSchema.catch(() => ({ ...AGENT_SCHEDULE_DEFAULTS, allowed: [] })),
+    )
+    .refine((map) => Object.keys(map).length <= 500, "too many projects")
+    .default({}),
 });
 export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;
@@ -67,10 +109,42 @@ export const settingsDefinition = defineSettings({
   schema: settingsSchema,
 });
 
-/** The entry that enables `scheduleId`, if any. An empty or blank ID enables nothing. */
-export function enabledSchedule(settings: Settings, scheduleId: string): ScheduleEntry | null {
+/**
+ * The entry that enables `scheduleId`, if any. An empty or blank ID enables nothing. The owner's own
+ * entry wins, so an agent schedule's push is switched off by listing it with push off; an agent
+ * schedule without an entry of the owner is enabled with push on.
+ */
+export function enabledSchedule(
+  settings: Settings,
+  scheduleId: string,
+  agentScheduleIds: ReadonlySet<string> = new Set(),
+): ScheduleEntry | null {
   if (scheduleId.trim() === "") return null;
-  return settings.schedules.find((s) => s.scheduleId === scheduleId) ?? null;
+  const own = settings.schedules.find((s) => s.scheduleId === scheduleId);
+  if (own) return own;
+  return agentScheduleIds.has(scheduleId) ? { scheduleId, push: true } : null;
+}
+
+/** A project's stage-3 rules while its switch is on, else null. Only the value `true` turns it on. */
+export function agentScheduleRules(settings: Settings, projectId: string): AgentScheduleRules | null {
+  if (projectId === "" || !Object.hasOwn(settings.agentSchedules, projectId)) return null;
+  const rules = settings.agentSchedules[projectId]!;
+  return rules.enabled === true ? rules : null;
+}
+
+/** "provider/model": a provider name, a slash and a model, no whitespace, nothing that reads as an option. */
+const PROVIDER_MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[^\s/-]\S*$/;
+/** A mode ID: no whitespace, nothing that reads as an option. */
+const MODE_ID = /^[A-Za-z0-9]\S*$/;
+
+/** Whether an approved pair is complete. An incomplete one approves nothing. */
+export function approvedPairComplete(pair: ApprovedPair): boolean {
+  return PROVIDER_MODEL.test(pair.provider) && MODE_ID.test(pair.mode);
+}
+
+/** Whether `provider` and `mode` are exactly a complete pair on the approved list. There is no default mode. */
+export function pairApproved(rules: AgentScheduleRules, provider: string, mode: string): boolean {
+  return rules.allowed.some((pair) => approvedPairComplete(pair) && pair.provider === provider && pair.mode === mode);
 }
 
 /** Whether the owner switched on messages within `projectId`. Off unless set to exactly `true`. */
