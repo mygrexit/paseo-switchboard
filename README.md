@@ -1,13 +1,31 @@
 # Switchboard for Paseo
 
-A [Paseo](https://github.com/getpaseo/paseo) plugin in three stages:
+A [Paseo](https://github.com/getpaseo/paseo) plugin for two gaps in running many agents across
+projects.
+
+## The problem
+
+**Scheduled runs pile up.** A Paseo schedule starts a new agent for every run, for example a status
+check every hour. Most runs have nothing to say, yet each one leaves an open chat and workspace behind
+that you have to open and archive by hand. The few runs that do matter get lost among them, and Paseo's
+own "agent finished" notification is either on for every run or off for all of them.
+
+**Projects cannot ask each other.** Paseo's tool channel for agents uses one token for all agents and
+knows no project boundaries, so on a host where projects must stay apart it is best kept closed. An
+agent in one project that needs something from another project then has to go through you, and an
+agent that wants a recurring check in its own project (watch a deadline, poll a mailbox) cannot set up a
+schedule, because Paseo's schedule tools for agents use that same channel.
+
+## What Switchboard does
+
+It works in three stages; the second and third are off until you turn them on:
 
 1. **Tidy up scheduled runs.** For each schedule you enable, it reads the first answer of every run. A
    run that answers `silent` is archived, with its workspace when no other agent is in it. Every other
    run stays open for you to read and, if push is on for its schedule, sends you a short push.
-2. **Messages between projects** (off by default). An agent can send a message to another project
+2. **Messages between projects.** An agent can send a message to another project
    under rules you set per pair of projects, and the agent started for it can reply.
-3. **Schedules created by agents** (off by default, per project). An agent can create, list and delete
+3. **Schedules created by agents** (switched per project). An agent can create, list and delete
    schedules for its own project within limits you set.
 
 Requires Paseo 0.18.2 or later. Plugin id `switchboard`, npm package `paseo-switchboard`.
