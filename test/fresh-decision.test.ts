@@ -5,7 +5,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginDeps } from "../server/plugin";
-import type { FakeProject, Host } from "./harness";
+import { answer, prompt, type FakeProject, type Host } from "./harness";
 import { addRun, archivedWorkspaces, duringMarkerWrite, start as startStage1, turnAfter } from "./runs";
 import { TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
 import { ALPHA, VALID, alphaWith, callsOf, creates, identityRefusal, ready as readyStage3, recordedIds } from "./stage3";
@@ -43,7 +43,37 @@ test("a schedule disabled while a silent run is archived: its workspace is not a
   };
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedWorkspaces(host), [], "workspace archived although the schedule was no longer enabled");
-  assert.ok(host.logs.some((line) => line.includes("workspace not archived") &&line.includes("(schedule-not-enabled)")), host.logs.join("\n"));
+  assert.ok(host.logs.some((line) => line.includes("workspace not archived") && line.includes("(schedule-not-enabled)")), host.logs.join("\n"));
+});
+
+// Paseo reloads an archived agent in history mode for a timeline read and rebuilds its timeline from
+// the provider's history: turn IDs may differ, and the provider may not replay it at all. The run's
+// timeline, read before its archive, stands for the decision before the workspace archive.
+test("a silent run whose timeline Paseo rebuilds after its archive: its workspace is still archived", async (t) => {
+  const rebuilt: Array<[string, (host: ReturnType<typeof startStage1>) => void]> = [
+    ["with another turn ID", (host) => void (host.agents.get("run-1")!.timeline = [prompt("Write the status report.", "t9"), answer("silent", "t9")])],
+    ["not at all: the read fails", (host) => void (host.agents.get("run-1")!.timeline = "unreadable")],
+  ];
+  for (const [what, rebuild] of rebuilt) {
+    await t.test(what, async (t) => {
+      const host = startStage1(t);
+      const run = addRun(host);
+      const ref = host.paseo.agents.ref;
+      host.paseo.agents.ref = (id: string) => {
+        const handle = ref(id);
+        const archive = handle.archive;
+        handle.archive = async () => {
+          const archived = await archive();
+          rebuild(host);
+          return archived;
+        };
+        return handle;
+      };
+      await host.fire("agent.turn.after", turnAfter(run));
+      assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"], host.logs.join("\n"));
+      assert.equal(host.ops("agent.timeline").length, 2, "the timeline is read before the marker and before the run's archive only");
+    });
+  }
 });
 
 // ---- stage 2 ----

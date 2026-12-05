@@ -6,7 +6,7 @@ import type { PluginHookContext, PluginHookEvents, PluginSettings } from "@getpa
 import { enabledSchedule, type settingsDefinition } from "../shared/settings";
 import { isSilent, reportLine } from "./answer";
 import { pushText } from "./texts";
-import { readFirstTurn } from "./timeline";
+import { readFirstTurn, type FirstTurn } from "./timeline";
 import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
@@ -50,15 +50,20 @@ export type RunDecision =
   /** The state is unknown, so nothing is done; `error` is what the read threw. */
   | { row: "unread"; reason: UnreadReason; error: unknown }
   | { row: "skip"; scheduleId: string; reason: SkipReason }
-  | { row: "archive"; scheduleId: string; workspaceId: string | null }
+  /** `turn` is the timeline read the row was decided on. */
+  | { row: "archive"; scheduleId: string; workspaceId: string | null; turn: FirstTurn }
   | { row: "report"; scheduleId: string; push: { title: string; body: string } | null };
 
 /**
  * Where the run stands when it is decided: `first` before the marker; `marked` after this handler
  * wrote the marker itself, so row 3 is left out; `archived` after this handler archived the run
- * itself as well, so row 4's check for an archived agent is left out too.
+ * itself on the last check's decision, so row 4's check for an archived agent is left out too, and the
+ * timeline is not read again: the last check's read stands for it. A closed, archived run's timeline
+ * cannot change, and Paseo answers a timeline read of an archived agent by reloading it in history
+ * mode and rebuilding the timeline from the provider's history, with turn IDs that may differ, or not
+ * at all.
  */
-export type RunStage = "first" | "marked" | "archived";
+export type RunStage = "first" | "marked" | { archived: Extract<RunDecision, { row: "archive" }> };
 
 export interface RunDecisionDeps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
@@ -73,8 +78,9 @@ function hasMarker(metadata: Readonly<Record<string, unknown>> | undefined): boo
 }
 
 /**
- * Rows 1 to 6 for the run as it is now: every call reads the agent, the settings and the timeline
- * again, one after the other, each under the time limit for one Paseo call.
+ * Rows 1 to 6 for the run as it is now: every call reads the agent, the settings and (but for an
+ * archived run, see `RunStage`) the timeline again, one after the other, each under the time limit
+ * for one Paseo call.
  */
 export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: PaseoApi, stage: RunStage): Promise<RunDecision> {
   const limited = <T>(promise: Promise<T>): Promise<T> => within(promise, deps.paseoCallMs);
@@ -116,14 +122,14 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
     return skip(kind === "failed" ? "outcome-failed" : kind === "canceled" ? "outcome-canceled" : "outcome-not-completed");
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
-  if (stage !== "archived" && snapshot.archivedAt) return skip("archived");
-  const turn = await readFirstTurn(agent, event.turnId, deps.paseoCallMs);
+  if (typeof stage === "string" && snapshot.archivedAt) return skip("archived");
+  const turn = typeof stage === "string" ? await readFirstTurn(agent, event.turnId, deps.paseoCallMs) : stage.archived.turn;
   if (turn.kind === "unreadable") return skip("timeline-unreadable");
   if (turn.kind === "more-than-one-turn") return skip("more-than-one-turn");
   if (turn.answer === null) return skip("no-assistant-text");
 
   // Rows 5 and 6.
-  if (isSilent(turn.answer)) return { row: "archive", scheduleId, workspaceId: snapshot.workspaceId ?? null };
+  if (isSilent(turn.answer)) return { row: "archive", scheduleId, workspaceId: snapshot.workspaceId ?? null, turn };
   const push = schedule.push ? pushText(settings.values.pushLanguage, refreshed.project?.projectName ?? null, reportLine(turn.answer)) : null;
   return { row: "report", scheduleId, push };
 }

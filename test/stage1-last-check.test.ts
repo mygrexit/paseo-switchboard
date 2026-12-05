@@ -114,7 +114,7 @@ test("the last check comes after the marker write, and its timeline read is the 
   const run = addRun(host);
   await host.fire("agent.turn.after", turnAfter(run));
   const ops = host.calls.filter((c) => c.id === "run-1").map((c) => c.op);
-  // The run is decided a third time before its workspace is archived.
+  // Before its workspace is archived, the run is read again, its timeline not.
   assert.deepEqual(ops, [
     "agent.refresh",
     "agent.timeline",
@@ -123,7 +123,6 @@ test("the last check comes after the marker write, and its timeline read is the 
     "agent.timeline",
     "agent.archive",
     "agent.refresh",
-    "agent.timeline",
   ]);
 });
 

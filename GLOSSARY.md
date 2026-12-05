@@ -41,8 +41,10 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   timeline read again), is still a report of the same schedule with `push` on; otherwise there is none,
   and the log line says why.
 - **Workspace protection**: a silent run's workspace is archived only when the run, decided again after
-  its archive (agent, settings and timeline read again), is still "archive, for the same schedule", and
-  then no other non-archived agent (background agents included) is in it.
+  its archive, is still "archive, for the same schedule", and then no other non-archived agent
+  (background agents included) is in it. That decision reads the agent and the settings again; for the
+  timeline it keeps the last check's read: an archived run's timeline cannot change, and Paseo answers a
+  timeline read of an archived agent by rebuilding it from the provider's history.
 
 ## Stage 2 and 3: messages and agent schedules
 

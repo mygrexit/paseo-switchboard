@@ -158,7 +158,8 @@ Right before each step after the mark (the push for a report, the archive of a s
 of that run's workspace), Switchboard checks the run once more, in three reads one after the other: the
 run itself (waiting on no permission, and not archived unless Switchboard just archived it), the
 settings (its schedule still enabled, for a push with push on) and the run's timeline (its only turn
-still answers as before). If a read shows something else than the first look did, or Paseo does not
+still answers as before). Before the workspace, the timeline is not read again: the run is archived by
+then, its timeline cannot change, and Paseo would rebuild it from the provider's history. If a read shows something else than the first look did, or Paseo does not
 answer one within 10 seconds, that step is not taken: no push is sent, or the run or its workspace
 stays open; the run stays marked, and the log says why.
 
