@@ -85,7 +85,10 @@ function routeOf(method: string | undefined, url: string | undefined): { route: 
   return null;
 }
 
-class TimeLimit extends Error {}
+/** A Paseo call over its time limit; a log line names it by its code. */
+class TimeLimit extends Error {
+  readonly code = "TIME_LIMIT";
+}
 
 function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;

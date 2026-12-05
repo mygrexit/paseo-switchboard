@@ -1,5 +1,7 @@
 // Every log line the plugin writes is built here. Lines carry IDs, fixed words and shortened
-// Paseo error messages, never answer text, message text or a secret.
+// Paseo error messages, never answer text, message text or a secret. A line about a stage-2 or
+// stage-3 request carries no error message at all, only `failureOf`: Paseo may repeat a request's
+// text in its errors.
 
 import { randomBytes } from "node:crypto";
 import type { PushLanguage } from "../shared/settings";
@@ -14,6 +16,20 @@ function brief(error: unknown): string {
   const message = error instanceof Error ? error.message : "unknown error";
   const line = message.split("\n", 1)[0] ?? "";
   return line.length > ERROR_LIMIT ? `${line.slice(0, ERROR_LIMIT)}…` : line;
+}
+
+/** An error code or class name a request's log line may carry. */
+const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * An error as a request's log line carries it: a fixed word with the error's code, or else its class
+ * name, when that is a plain word or a whole number. Never its message.
+ */
+function failureOf(error: unknown): string {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  if ((typeof code === "string" && PLAIN_WORD.test(code)) || Number.isSafeInteger(code)) return `error (${String(code)})`;
+  const name = error instanceof Error ? error.name : null;
+  return name !== null && PLAIN_WORD.test(name) ? `error (${name})` : "error";
 }
 
 /** How a silent run's workspace fared. */
@@ -47,7 +63,7 @@ export type PushResult =
   | { kind: "rate_limited" }
   | { kind: "failed"; error: unknown };
 
-function pushResultText(result: PushResult): string {
+function pushResultText(result: PushResult, describe: (error: unknown) => string = brief): string {
   switch (result.kind) {
     case "off":
       return "push off";
@@ -58,7 +74,7 @@ function pushResultText(result: PushResult): string {
     case "rate_limited":
       return "push rate limited by Paseo, not retried";
     case "failed":
-      return `push failed, not retried: ${brief(result.error)}`;
+      return `push failed, not retried: ${describe(result.error)}`;
   }
 }
 
@@ -225,12 +241,12 @@ export const requestText = {
     `${subjectText(subject)}, ` +
     `text ${subject.textBytes === null ? "none" : `${subject.textBytes} bytes`}: ${status}` +
     `${reason === null ? "" : ` (${reason})`}${detail === null ? "" : `; ${detail}`}`,
-  failed: (time: string, error: unknown) => `${PREFIX} ${time} request failed, answered 404: ${brief(error)}`,
+  failed: (time: string, error: unknown) => `${PREFIX} ${time} request failed, answered 404: ${failureOf(error)}`,
   /** An agent whose creation outlasted the time limit, archived once it appeared. */
   lateAgent: (agentId: string, error: unknown | null) =>
     error === null
       ? `${PREFIX} agent ${agentId} was created for a message after the time limit and was archived`
-      : `${PREFIX} agent ${agentId} was created for a message after the time limit and could not be archived: ${brief(error)}`,
+      : `${PREFIX} agent ${agentId} was created for a message after the time limit and could not be archived: ${failureOf(error)}`,
 };
 
 /** What the clean-up after a failed create found: Paseo's list unread, or the candidates it checked. */
@@ -245,11 +261,11 @@ export type LeftBehind =
       failure: { command: "inspect" | "delete"; why: CliFailure } | null;
     };
 
-/** Details of a refused message for its one log line: shortened Paseo errors, agent IDs. */
+/** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
 export const detailText = {
-  error: (error: unknown) => brief(error),
+  error: (error: unknown) => failureOf(error),
   archived: (agentId: string) => `agent ${agentId} archived`,
-  notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${brief(error)}`,
+  notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A reply whose original chat is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
     `reply discarded, the original chat ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
@@ -261,9 +277,9 @@ export const detailText = {
       ? null
       : failed === null
         ? `dropped ${ids.join(", ")} as gone or completed`
-        : `could not drop ${ids.join(", ")} (gone or completed): ${brief(failed)}`,
+        : `could not drop ${ids.join(", ")} (gone or completed): ${failureOf(failed)}`,
   /** A schedule Paseo deleted whose entry could not be removed; the next read drops it. */
-  notRemoved: (scheduleId: string, error: unknown) => `schedule ${scheduleId} deleted, its entry not removed: ${brief(error)}`,
+  notRemoved: (scheduleId: string, error: unknown) => `schedule ${scheduleId} deleted, its entry not removed: ${failureOf(error)}`,
   /** A create whose answer carries no usable schedule ID: the schedule may exist without a record. */
   noScheduleId: "paseo schedule create answered without a usable schedule ID",
   /** What the clean-up after a failed create found and did: IDs and counts only. */
@@ -280,10 +296,10 @@ export const detailText = {
   },
   /** A created schedule that could not be recorded, and what became of it. */
   unrecorded: (scheduleId: string, error: unknown, deleted: CliFailure | null) =>
-    `${brief(error)}; schedule ${scheduleId} ` +
+    `not recorded, ${failureOf(error)}; schedule ${scheduleId} ` +
     (deleted === null ? "deleted again" : `could not be deleted, delete it by hand: ${cliFailureText(deleted)}`),
   /** The owner's push about a new agent schedule. */
-  push: (result: PushResult) => pushResultText(result),
+  push: (result: PushResult) => pushResultText(result, failureOf),
 };
 
 function cliFailureText(why: CliFailure): string {

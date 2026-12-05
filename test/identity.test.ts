@@ -165,7 +165,7 @@ test("when Paseo fails to look up the agent, the answer is 404, it is logged, an
   host.fail.refresh = true;
   const failed = await post();
   assert.equal(failed.status, 404);
-  assert.ok(host.logs.some((line) => line.includes("refresh failed")), "the failure is logged");
+  assert.ok(host.logs.some((line) => line.includes("request failed, answered 404")), "the failure is logged");
   host.fail.refresh = false;
   assert.equal((await post()).status, 404);
   assert.equal(identifiedLines(host).length, 1);

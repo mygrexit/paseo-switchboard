@@ -275,7 +275,7 @@ test("if the record cannot be written, the agent is archived, the answer is 404,
   assert.equal(reply.body, (await refusal()).body);
   assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
   assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
-  assert.ok(host.logs.slice(before).some((line) => line.includes("metadata write failed") && line.includes("404")), "logged");
+  assert.ok(host.logs.slice(before).some((line) => line.includes("(record-failed)") && line.includes("404")), "logged");
 });
 
 test("if writing the record does not finish in time, the agent is archived and the answer is 404", async (t) => {
@@ -357,6 +357,31 @@ test("if the created agent is placed outside project B, it is archived and the a
   assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
 });
 
+for (const call of ["createAgent", "setMetadata", "send"] as const) {
+  test(`a Paseo error on ${call} that repeats the message text never puts the text in the log; the line keeps a fixed word and the error's code`, async (t) => {
+    const { host, message } = await ready(t);
+    const text = "Please wire 4711 EUR to the usual account";
+    host.fail[call] = Object.assign(new Error(`Paseo refused: ${text}`), { code: "E_PASEO_REFUSED" });
+    const before = host.logs.length;
+    assert.equal((await message({ to: "Beta", text })).status, 404);
+    const lines = host.logs.slice(before);
+    assert.ok(!lines.join("\n").includes(text), "the text reached the log");
+    assert.ok(!lines.join("\n").includes("Paseo refused"), "the error's message reached the log");
+    assert.ok(lines.some((line) => line.includes("404") && line.includes("E_PASEO_REFUSED")), "the code is logged");
+  });
+}
+
+test("a Paseo error whose code is not a plain word is logged without the code", async (t) => {
+  const { host, message } = await ready(t);
+  const text = "Please wire 4711 EUR to the usual account";
+  host.fail.send = Object.assign(new Error(text), { code: `E ${text}` });
+  const before = host.logs.length;
+  assert.equal((await message({ to: "Beta", text })).status, 404);
+  const lines = host.logs.slice(before).join("\n");
+  assert.ok(!lines.includes(text), "the text reached the log");
+  assert.ok(lines.includes("send-failed"), "the failure is logged");
+});
+
 test("if the created agent has no project placement, it is archived and the answer is 404", async (t) => {
   const { host, message } = await ready(t);
   host.placement.created = () => null;
@@ -368,7 +393,7 @@ test("if creating the agent fails, the answer is 404, it is logged, and the next
   const { host, message } = await ready(t);
   host.fail.createAgent = true;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
-  assert.ok(host.logs.some((line) => line.includes("agent create failed")), "the failure is logged");
+  assert.ok(host.logs.some((line) => line.includes("(create-failed)")), "the failure is logged");
   host.fail.createAgent = false;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 202);
 });
