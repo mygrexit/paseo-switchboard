@@ -1,10 +1,12 @@
 // Every write of the plugin: each call that changes Paseo or reaches the owner (GLOSSARY "Write").
-// `npm run check:rules` keeps them out of every other module. Each write function calls its decision
-// itself, immediately before its Paseo or CLI call, and nothing else is awaited between the
-// decision's first read and the write; a caller hands in the request, never a decision. The decision
-// is the one the flow's first decision used, called in full: stage 1's `decideRun`, and per route the
-// decisions of `server/request-decision.ts`. When it refuses, the flow's existing behaviour holds: a
-// run is kept, a request gets its refusal by rule, and the log line carries the reason word.
+// `npm run check:rules` keeps them out of every other module, and keeps Paseo's CLI here and in the
+// schedule list's reader (`readListed`): each CLI command has one function that decides whether it
+// succeeded. Each write function calls its decision itself, immediately before its Paseo or CLI call,
+// and nothing else is awaited between the decision's first read and the write; a caller hands in the
+// request, never a decision. The decision is the one the flow's first decision used, called in full:
+// stage 1's `decideRun`, and per route the decisions of `server/request-decision.ts`. When it refuses,
+// the flow's existing behaviour holds: a run is kept, a request gets its refusal by rule, and the log
+// line carries the reason word.
 //
 // The writes and what decides each:
 //
@@ -34,7 +36,7 @@
 // Stage 3 (`decideSchedule`, `decideDelete`, `decideOwnerDelete`; reads: Paseo's schedule list, and
 // for an agent's request the project list, the sender and the settings last):
 // - `paseo schedule create` (`createSchedule`): `decideSchedule`; the name's signed mark is built
-//   between the decision and the create without anything awaited;
+//   between the decision and the create without anything awaited; it alone reads Paseo's answer;
 // - `paseo schedule delete` of an agent's own schedule (`deleteOwnSchedule`): `decideDelete`;
 // - `paseo schedule delete` from the settings screen (`deleteOwnerSchedule`): `decideOwnerDelete`,
 //   the list only; the owner's own action needs no other rule.
@@ -45,23 +47,22 @@
 //   what this request did, and only makes the agent unable to act;
 // - the owner's push about a new agent schedule (`tellOwnerOfSchedule`): it reports a schedule that
 //   exists; no rule the owner can change makes it wrong to tell.
-import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
-import type { PairRule, PushLanguage } from "../shared/settings";
+import type { PushLanguage } from "../shared/settings";
 import { listOpenAgents, type AgentNow } from "./agents";
-import { SCHEDULE_ID, newMark, scheduleName, type CliDeps, type Stage3Deps } from "./agent-schedules";
-import { runPaseo, type CliFailure, type CliResult } from "./cli";
+import { SCHEDULE_ID, newMark, scheduleName, type CliDeps } from "./agent-schedules";
+import { runPaseo, type CliFailure } from "./cli";
 import {
   decideDelete,
   decideMessage,
   decideOwnerDelete,
   decideReply,
   decideSchedule,
-  type DecisionContext,
-  type MessageRequest,
+  refuse,
+  type MadeAgent,
   type Refusal,
+  type RequestContext,
 } from "./request-decision";
-import type { Sender } from "./requests";
 import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
 import { THREAD_KEY, sealThread, type ThreadRecord } from "./thread";
 import {
@@ -77,9 +78,7 @@ import {
   schedulePushText,
   type DecisionReason,
   type PushResult,
-  type Response,
   type WorkspaceResult,
-  type WriteKind,
 } from "./texts";
 import { within } from "./within";
 
@@ -203,34 +202,10 @@ export async function archiveRunWorkspace(
 
 // ---- stage 2 ----
 
-/** A request's write refused, for its answer and log line. */
-export interface WriteRefused {
-  ok: false;
-  reason: DecisionReason;
-  response: Response;
-  detail: string | null;
-}
-
-/**
- * A decision's refusal at `write`: its reason and answer, and in the log what the decision found and
- * which write it did not reach (not for a refused body).
- */
-function refusedAt(refusal: Refusal, write: WriteKind): WriteRefused {
-  const detail = detailText.joined([refusal.detail ?? null, refusal.body ? null : detailText.refusedAt(write)]);
-  return { ok: false, reason: refusal.reason, response: refusal.response, detail };
-}
-
-const failed = (reason: DecisionReason, detail: string | null): WriteRefused => ({ ok: false, reason, response: RESPONSES.notFound, detail });
+const failed = (reason: DecisionReason, detail: string | null): Refusal => refuse(reason, RESPONSES.notFound, detail);
 
 /** The label on every agent a message started; its value is the sending project's ID. */
 export const FROM_PROJECT_LABEL = "switchboard.from-project";
-
-/** An agent a message created: its ID, and the target project and rule its create was decided on. */
-export interface MadeAgent {
-  agentId: string;
-  targetProject: string;
-  rule: PairRule;
-}
 
 /** The ID of the agent `create` answered with; throws when the answer has none. */
 function idOf(created: unknown): string {
@@ -240,27 +215,26 @@ function idOf(created: unknown): string {
 }
 
 /**
- * Creates the agent for a message: idle, without a prompt, in the target project's root with the
- * pair rule's provider, model and mode. Neither the record nor the text is part of the create call:
- * the record's MAC binds the new agent's ID, known only after, and the text goes only to an agent
- * placed in the target project. An agent that appears after the time limit is archived.
+ * Creates the agent for a message to `to`: idle, without a prompt, in the target project's root with
+ * the pair rule's provider, model and mode. Neither the record nor the text is part of the create
+ * call: the record's MAC binds the new agent's ID, known only after, and the text goes only to an
+ * agent placed in the target project. An agent that appears after the time limit is archived.
  */
 export async function createMessageAgent(
-  ctx: DecisionContext,
-  request: MessageRequest,
-  paseoCreateMs: number,
-): Promise<{ ok: true; made: MadeAgent } | (WriteRefused & { targetProject: string | null })> {
-  const decided = await decideMessage(ctx, request, null);
-  if (!decided.ok) return { ...refusedAt(decided, "create-agent"), targetProject: decided.targetProject };
+  ctx: RequestContext,
+  to: unknown,
+): Promise<({ ok: true; made: MadeAgent } | Refusal) & { targetProject: string | null }> {
+  const decided = await decideMessage(ctx, to, { write: "create-agent" });
+  if (!decided.ok) return decided;
   const { targetProject, rule } = decided;
   const creating = ctx.paseo.agents.create({
     cwd: decided.root,
     config: { provider: `${rule.provider}/${rule.model}`, modeId: rule.mode },
-    title: messageText.title(request.sender.projectName),
-    labels: { [FROM_PROJECT_LABEL]: request.sender.projectId },
+    title: messageText.title(ctx.sender.projectName),
+    labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId },
   });
   try {
-    return { ok: true, made: { agentId: idOf(await within(creating, paseoCreateMs)), targetProject, rule } };
+    return { ok: true, made: { agentId: idOf(await within(creating, ctx.limits.paseoCreateMs)), targetProject, rule }, targetProject };
   } catch (error) {
     archiveWhenLate(ctx, creating, idOf, requestText.lateAgent);
     return { ...failed("create-failed", detailText.error(error)), targetProject };
@@ -274,7 +248,7 @@ export async function createMessageAgent(
  * rejects: an unhandled rejection would end the daemon's plugin process.
  */
 function archiveWhenLate<T>(
-  ctx: DecisionContext,
+  ctx: RequestContext,
   call: Promise<T>,
   agentOf: (completed: T) => string,
   line: (agentId: string, error: unknown | null) => string,
@@ -283,7 +257,7 @@ function archiveWhenLate<T>(
     .then(async (completed) => {
       const agentId = agentOf(completed);
       try {
-        await within(ctx.paseo.agents.ref(agentId).archive(), ctx.paseoCallMs);
+        await within(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs);
         log(line(agentId, null));
       } catch (archiveError) {
         log(line(agentId, archiveError));
@@ -292,37 +266,20 @@ function archiveWhenLate<T>(
     .catch(() => undefined);
 }
 
-/**
- * The message decided again for the agent it created: placed in the target project, target and rule
- * unchanged. Accepted, its decision time.
- */
-async function decideForMade(
-  ctx: DecisionContext,
-  request: MessageRequest,
-  made: MadeAgent,
-  write: WriteKind,
-): Promise<WriteRefused | { ok: true; decisionTime: Date }> {
-  const decided = await decideMessage(ctx, request, made.agentId);
-  if (!decided.ok) return refusedAt(decided, write);
-  if (decided.targetProject !== made.targetProject) return refusedAt({ ok: false, reason: "target-changed", response: RESPONSES.notFound }, write);
-  if (!isDeepStrictEqual(decided.rule, made.rule)) return refusedAt({ ok: false, reason: "rule-changed", response: RESPONSES.notFound }, write);
-  return { ok: true, decisionTime: decided.decisionTime };
-}
-
 /** Writes the thread record, sealed for the agent the message created, into its metadata. */
-export async function writeThreadRecord(ctx: DecisionContext, request: MessageRequest, made: MadeAgent, secret: Buffer): Promise<WriteRefused | null> {
-  const decided = await decideForMade(ctx, request, made, "write-record");
+export async function writeThreadRecord(ctx: RequestContext, to: unknown, made: MadeAgent): Promise<Refusal | null> {
+  const decided = await decideMessage(ctx, to, { write: "write-record", made });
   if (!decided.ok) return decided;
-  const record = sealThread(secret, made.agentId, {
+  const record = sealThread(ctx.secret, made.agentId, {
     v: 1,
-    fromAgent: request.sender.agentId,
-    fromProject: request.sender.projectId,
+    fromAgent: ctx.sender.agentId,
+    fromProject: ctx.sender.projectId,
     toProject: made.targetProject,
     created: decided.decisionTime.toISOString(),
     replies: 0,
   });
   try {
-    await within(ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.paseoCallMs);
+    await within(ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }), ctx.limits.paseoCallMs);
     return null;
   } catch (error) {
     // Without its record the agent could never reply; it is not kept.
@@ -335,14 +292,14 @@ export async function writeThreadRecord(ctx: DecisionContext, request: MessageRe
  * agent ID, which never touches a pending permission. A send that completes after its time limit may
  * have reached the agent the caller then discards: it is archived again.
  */
-export async function sendMessage(ctx: DecisionContext, request: MessageRequest, made: MadeAgent, text: string): Promise<WriteRefused | null> {
-  const decided = await decideForMade(ctx, request, made, "send-message");
+export async function sendMessage(ctx: RequestContext, to: unknown, made: MadeAgent, text: string): Promise<Refusal | null> {
+  const decided = await decideMessage(ctx, to, { write: "send-message", made });
   if (!decided.ok) return decided;
   const { agentId } = made;
   let sending: Promise<unknown> | undefined;
   try {
-    sending = ctx.paseo.agents.ref(agentId).send(messageText.prompt(request.sender.projectName, nonceFor(text), text), { activeTurnBehavior: "queue" });
-    await within(sending, ctx.paseoCallMs);
+    sending = ctx.paseo.agents.ref(agentId).send(messageText.prompt(ctx.sender.projectName, nonceFor(text), text), { activeTurnBehavior: "queue" });
+    await within(sending, ctx.limits.paseoCallMs);
     return null;
   } catch (error) {
     if (sending !== undefined) archiveWhenLate(ctx, sending, () => agentId, requestText.lateSend);
@@ -355,18 +312,18 @@ export async function sendMessage(ctx: DecisionContext, request: MessageRequest,
  * An agent that holds its thread record loses it first: Paseo may open an archived agent again (a
  * send that completes after its time limit), and without the record it can never reply.
  */
-export async function discardMessageAgent(ctx: DecisionContext, agentId: string, recorded: boolean): Promise<string | null> {
+export async function discardMessageAgent(ctx: RequestContext, agentId: string, recorded: boolean): Promise<string | null> {
   let removal: string | null = null;
   if (recorded) {
     try {
-      await within(ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.paseoCallMs);
+      await within(ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.limits.paseoCallMs);
     } catch (error) {
       // The archive below still runs.
       removal = detailText.recordNotRemoved(agentId, error);
     }
   }
   try {
-    await within(ctx.paseo.agents.ref(agentId).archive(), ctx.paseoCallMs);
+    await within(ctx.paseo.agents.ref(agentId).archive(), ctx.limits.paseoCallMs);
     return detailText.joined([removal, detailText.archived(agentId)]);
   } catch (error) {
     return detailText.joined([removal, detailText.notArchived(agentId, error)]);
@@ -378,70 +335,74 @@ export async function discardMessageAgent(ctx: DecisionContext, agentId: string,
  * anything is sent: a failure after the count costs a reply but can never let a sixth one through.
  */
 export async function countReply(
-  ctx: DecisionContext,
-  sender: Sender,
-  secret: Buffer,
-): Promise<{ ok: true; counted: ThreadRecord; origin: AgentNow } | (WriteRefused & { thread: string | null })> {
-  const decided = await decideReply(ctx, sender, secret, null);
-  if (!decided.ok) return { ...refusedAt(decided, "count-reply"), thread: decided.thread };
-  const thread = sender.agentId;
-  const counted = sealThread(secret, thread, { ...decided.record, replies: decided.record.replies + 1 });
+  ctx: RequestContext,
+): Promise<({ ok: true; counted: ThreadRecord; origin: AgentNow } | Refusal) & { thread: string | null }> {
+  const decided = await decideReply(ctx, null);
+  if (!decided.ok) return decided;
+  const thread = ctx.sender.agentId;
+  const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1 });
   try {
-    await within(ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.paseoCallMs);
+    await within(ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs);
   } catch (error) {
     return { ...failed("record-failed", detailText.error(error)), thread };
   }
-  return { ok: true, counted, origin: decided.origin };
+  return { ok: true, counted, origin: decided.origin, thread };
 }
-
-export type ReplySent = { kind: "sent" } | { kind: "discarded"; origin: "archived" | "unknown" } | ({ kind: "refused" } & WriteRefused);
 
 /**
  * Sends a counted reply into the thread's origin agent, through Paseo's queue for non-agent
  * senders, which waits for the running turn to end and never touches an open permission. An origin
- * agent archived or gone meanwhile gets nothing: the reply is dropped.
+ * agent archived or gone meanwhile gets nothing: the reply is dropped (`dropped` says why).
  */
-export async function sendReply(ctx: DecisionContext, sender: Sender, secret: Buffer, counted: ThreadRecord, text: string): Promise<ReplySent> {
-  const decided = await decideReply(ctx, sender, secret, counted);
-  if (!decided.ok) return { kind: "refused", ...refusedAt(decided, "send-reply") };
-  if (decided.origin.state !== "open") return { kind: "discarded", origin: decided.origin.state };
+export async function sendReply(
+  ctx: RequestContext,
+  counted: ThreadRecord,
+  text: string,
+): Promise<{ ok: true; dropped: "archived" | "unknown" | null } | Refusal> {
+  const decided = await decideReply(ctx, counted);
+  if (!decided.ok) return decided;
+  if (decided.origin.state !== "open") return { ok: true, dropped: decided.origin.state };
   try {
     await within(
       ctx.paseo.agents
         .ref(counted.fromAgent)
-        .send(replyText.prompt(sender.projectName, sender.agentId, nonceFor(text), text), { activeTurnBehavior: "queue" }),
-      ctx.paseoCallMs,
+        .send(replyText.prompt(ctx.sender.projectName, ctx.sender.agentId, nonceFor(text), text), { activeTurnBehavior: "queue" }),
+      ctx.limits.paseoCallMs,
     );
-    return { kind: "sent" };
+    return { ok: true, dropped: null };
   } catch (error) {
     // The reply stays counted: it may have reached Paseo's queue before the error.
-    return { kind: "refused", ...failed("send-failed", detailText.error(error)) };
+    return failed("send-failed", detailText.error(error));
   }
 }
 
 // ---- stage 3 ----
 
-export type ScheduleCreated =
-  | (WriteRefused & { promptBytes: number | null })
-  | {
-      ok: true;
-      promptBytes: number;
-      /** The random value of the create's mark, by which Paseo's list shows its schedule. */
-      random: string;
-      result: CliResult;
-      language: PushLanguage;
-    };
+/**
+ * A schedule create: refused by its decision, or decided and run, with what Paseo's answer means. The
+ * prompt's length once the body was checked, either way.
+ */
+export type ScheduleCreated = (
+  | Refusal
+  /** Paseo answered with the new schedule's ID. */
+  | { ok: true; outcome: "created"; id: string; language: PushLanguage }
+  /** Paseo may have made the schedule, also later: `random` is the value of the create's mark. */
+  | { ok: true; outcome: "unclear"; random: string; failure: string }
+  /** No CLI ran, so Paseo makes nothing. */
+  | { ok: true; outcome: "not-started"; failure: string }
+) & { promptBytes: number | null };
 
 /**
- * Runs `paseo schedule create` in the sender's own project root. The name ends in a new mark, signed
+ * Runs `paseo schedule create` in the sender's own project root, and decides from its answer whether
+ * it created a schedule: only an answer with a schedule ID counts. The name ends in a new mark, signed
  * for the sender's project with the requested expiry; it is built between the decision and the create
  * without anything awaited. The prompt reaches the CLI only as the last argument, after `--`.
  */
-export async function createSchedule(ctx: DecisionContext, deps: Stage3Deps, sender: Sender, fields: Record<string, unknown>): Promise<ScheduleCreated> {
-  const decided = await decideSchedule(ctx, deps, sender, fields);
-  if (!decided.ok) return { ...refusedAt(decided, "create-schedule"), promptBytes: decided.promptBytes };
-  const { checked, root, decisionTime } = decided;
-  const { mark, random } = newMark(deps.secret, sender.projectId, new Date(decisionTime.getTime() + checked.expiryMs));
+export async function createSchedule(ctx: RequestContext, fields: Record<string, unknown>): Promise<ScheduleCreated> {
+  const decided = await decideSchedule(ctx, fields);
+  if (!decided.ok) return decided;
+  const { checked, root, decisionTime, promptBytes } = decided;
+  const { mark, random } = newMark(ctx.secret, ctx.sender.projectId, new Date(decisionTime.getTime() + checked.expiryMs));
   const args = [
     "schedule",
     "create",
@@ -463,8 +424,15 @@ export async function createSchedule(ctx: DecisionContext, deps: Stage3Deps, sen
     "--",
     checked.prompt,
   ];
-  const result = await runPaseo(args, deps.env, deps.limits);
-  return { ok: true, promptBytes: decided.promptBytes, random, result, language: decided.language };
+  const result = await runPaseo(args, ctx.env, ctx.limits);
+  if (!result.ok) {
+    const failure = detailText.cli("create", result.why);
+    if (result.why.kind === "not-started") return { ok: true, outcome: "not-started", failure, promptBytes };
+    return { ok: true, outcome: "unclear", random, failure, promptBytes };
+  }
+  const id = (result.output as { id?: unknown } | null)?.id;
+  if (typeof id !== "string" || !SCHEDULE_ID.test(id)) return { ok: true, outcome: "unclear", random, failure: detailText.noScheduleId, promptBytes };
+  return { ok: true, outcome: "created", id, language: decided.language, promptBytes };
 }
 
 export type Deleted = { ok: true } | { ok: false; why: CliFailure };
@@ -483,20 +451,10 @@ async function deleteInPaseo(cli: CliDeps, id: string): Promise<Deleted> {
 }
 
 /** `DELETE /schedules/<id>`: only an agent schedule of the sender's project, as Paseo's list shows it now, reaches the CLI. */
-export async function deleteOwnSchedule(
-  ctx: DecisionContext,
-  deps: Stage3Deps,
-  sender: Sender,
-  id: string,
-): Promise<WriteRefused | { ok: true; deleted: Deleted }> {
-  const decided = await decideDelete(ctx, deps, sender, id);
-  if (!decided.ok) {
-    // An ID that is no agent schedule of the project needs no word on which write it missed.
-    if (decided.reason === "unknown-schedule") return failed("unknown-schedule", null);
-    if (decided.reason === "cli-failed") return failed("cli-failed", decided.detail ?? null);
-    return refusedAt(decided, "delete-schedule");
-  }
-  return { ok: true, deleted: await deleteInPaseo(deps, decided.schedule.listed.id) };
+export async function deleteOwnSchedule(ctx: RequestContext, id: string): Promise<Refusal | { ok: true; deleted: Deleted }> {
+  const decided = await decideDelete(ctx, id);
+  if (!decided.ok) return decided;
+  return { ok: true, deleted: await deleteInPaseo(ctx, decided.schedule.listed.id) };
 }
 
 /**
@@ -510,18 +468,12 @@ export async function deleteOwnerSchedule(secret: Buffer, cli: () => CliDeps, id
   return { ok: true as const, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }
 
-/** One push to the owner about a new agent schedule; never retried, never throws. */
-export async function tellOwnerOfSchedule(
-  notifications: PluginNotifications,
-  paseoCallMs: number,
-  language: PushLanguage,
-  sender: Sender,
-  id: string,
-): Promise<PushResult> {
+/** One push to the owner about the agent schedule `id` the request created; never retried, never throws. */
+export async function tellOwnerOfSchedule(ctx: RequestContext, language: PushLanguage, id: string): Promise<PushResult> {
   try {
     const result = await within(
-      notifications.send({ ...schedulePushText(language, sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),
-      paseoCallMs,
+      ctx.notifications.send({ ...schedulePushText(language, ctx.sender.projectName), key: `switchboard:schedule:${id}`, data: { kind: "agent-schedule" } }),
+      ctx.limits.paseoCallMs,
     );
     return { kind: result.status };
   } catch (error) {

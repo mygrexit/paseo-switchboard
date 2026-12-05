@@ -1,6 +1,6 @@
 // CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only, and
 // the settings page through its pure draft module `client/draft` only; log lines and errors are built in
-// `server/texts.ts` only; every write is made in `server/writes.ts`.
+// `server/texts.ts` only; every write is made in `server/writes.ts`; `runPaseo` runs only there and in `readListed`.
 // The script runs as a child process against a fixture tree; a test may not import it (that is the rule).
 import { test } from "node:test";
 import assert from "node:assert/strict";
