@@ -116,7 +116,8 @@ export function initialDoc(port: number): Doc {
     pushLanguage: "en",
     pairs: [pair("alpha", "beta"), pair("beta", "alpha"), pair("alpha", "gamma"), pair("alpha", "alpha")],
     allowSameProject: {},
-    agentSchedules: { [PROJECTS.alpha.id]: scheduleRules(), [PROJECTS.beta.id]: scheduleRules() },
+    // Beta starts at the smallest cap, so that requests often meet it.
+    agentSchedules: { [PROJECTS.alpha.id]: scheduleRules(), [PROJECTS.beta.id]: { ...scheduleRules(), cap: 1 } },
   };
 }
 
