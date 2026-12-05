@@ -124,6 +124,18 @@ export function createHost() {
     };
   }
 
+  // As Paseo's agent fetch: the trimmed ID, else a unique ID prefix. An empty or ambiguous ID
+  // makes the call fail; no match is null.
+  function resolveAgent(id: string): FakeAgent | undefined {
+    const key = id.trim();
+    if (key === "") throw new Error("Agent ID is empty");
+    const exact = agents.get(key);
+    if (exact) return exact;
+    const matches = [...agents.values()].filter((a) => a.id.startsWith(key));
+    if (matches.length > 1) throw new Error(`Agent ID ${key} is ambiguous`);
+    return matches[0];
+  }
+
   function placement(a: FakeAgent) {
     const ws = a.workspaceId ? workspaces.get(a.workspaceId) : undefined;
     if (!ws) return null;
@@ -156,7 +168,7 @@ export function createHost() {
             calls.push({ op: "agent.refresh", id });
             if (fail.refresh) throw new Error("refresh failed");
             if (hang.refresh) return new Promise<never>(() => {});
-            const a = agents.get(id);
+            const a = resolveAgent(id);
             return a ? { agent: snapshot(a), project: placement(a) } : null;
           },
           async setMetadata(patch: Record<string, Json>) {
