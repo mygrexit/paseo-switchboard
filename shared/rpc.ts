@@ -26,7 +26,7 @@ export const setTokenRpc = defineRpc({
 });
 
 /** Why the stage-2 listener is not listening; `missing`, `address` and `port` are the listener's `TargetProblem`. */
-export const NOT_LISTENING_REASONS = [
+const NOT_LISTENING_REASONS = [
   "store-refused",
   "settings-unread",
   "settings-invalid",

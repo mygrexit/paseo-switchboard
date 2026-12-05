@@ -4,6 +4,7 @@ import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSecti
 import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { RATE_LIMIT_MAX, settingsDefinition, type Settings } from "../shared/settings";
 import { AgentSchedulesSettings } from "./agent-schedules-settings";
+import { ListenerStatus } from "./listener-status";
 import { PairsSettings } from "./pairs-settings";
 
 type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
@@ -175,6 +176,7 @@ export function Stage2Settings({ settings }: { settings: Ready }) {
           <SettingsAction label="Use this address and port" actionLabel="Save" disabled={settings.saving} onPress={saveTarget} />
           {formError ? <SettingsRow label="Not saved" error={formError} /> : null}
         </SettingsCard>
+        <ListenerStatus revision={settings.revision} />
         <SettingsCard>
           <SettingsInput
             label="Requests per hour"
