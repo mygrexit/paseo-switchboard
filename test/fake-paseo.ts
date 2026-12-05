@@ -12,9 +12,10 @@ import { join } from "node:path";
 export type CliAnswer =
   /**
    * As Paseo: `create` adds a schedule and prints its row with a new ID, `ls` prints every row,
-   * `delete` removes the schedule (an unknown ID too) and prints `{ id, status: "deleted" }`.
+   * `delete` removes the schedule (an unknown ID too) and prints `{ id, status: "deleted" }`. With
+   * `delayMs`, the answer comes that much later, from the schedules as they were when the call began.
    */
-  | { kind: "paseo" }
+  | { kind: "paseo"; delayMs?: number }
   /** Prints `stdout` and `stderr` as given and exits with `code`. */
   | { kind: "exit"; code: number; stdout?: string; stderr?: string }
   /** Never answers and never exits by itself. */
@@ -120,7 +121,8 @@ if (answer.kind === "hang") {
   else if (then === "exit") process.stderr.write(JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "x" } }), () => process.exit(1));
   else process.stdout.write(JSON.stringify(row, null, 2) + "\n");
 } else if (sub === "ls") {
-  process.stdout.write(JSON.stringify(schedules.map(pick), null, 2) + "\n");
+  const out = JSON.stringify(schedules.map(pick), null, 2) + "\n";
+  setTimeout(() => process.stdout.write(out), answer.delayMs || 0);
 } else if (sub === "inspect") {
   const found = schedules.find((s) => s.id === argv[2]);
   if (!found) {

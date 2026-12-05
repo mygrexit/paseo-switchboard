@@ -22,7 +22,9 @@ export type CliFailure =
   | { kind: "timed-out"; ms: number }
   | { kind: "too-much-output" }
   | { kind: "exit"; code: number | null; signal: string | null; error: string | null }
-  | { kind: "not-json" };
+  | { kind: "not-json" }
+  /** JSON, but not in the shape the command gives. */
+  | { kind: "unexpected-output" };
 
 /** Paseo's error code from `{"error":{"code":…}}`, if the output carries one in the expected shape. */
 function errorCode(output: string): string | null {

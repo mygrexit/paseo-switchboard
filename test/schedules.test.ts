@@ -146,12 +146,11 @@ test("a body that is no JSON object gets 400, and so does a prompt that is not a
   }
 });
 
-test("an identified agent with stage 3 on gets 404 and no CLI call for any other method or path under /schedules", async (t) => {
+test("an identified agent with stage 3 on gets 404 and no CLI call for any method or path under /schedules that creates, lists or deletes nothing", async (t) => {
   const { port, headers, cli } = await ready(t);
   const body = JSON.stringify(VALID);
   const requests: Array<{ method: string; path: string }> = [
-    // Listing and deleting come with the next ticket; updating never does.
-    { method: "GET", path: "/schedules" },
+    // GET /schedules lists and DELETE /schedules/<id> deletes (list-delete.test.ts); nothing updates.
     { method: "PUT", path: "/schedules" },
     { method: "PATCH", path: "/schedules" },
     { method: "DELETE", path: "/schedules" },

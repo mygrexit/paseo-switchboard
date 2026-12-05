@@ -170,12 +170,23 @@ test("an RPC call hands the plugin the Paseo API too", async (t) => {
   assert.equal((await send(port)).status, 404);
 });
 
-test("only POST /message, POST /reply and POST /schedules are routed; every other method and path gets the same 404", async (t) => {
+test("only POST /message, POST /reply, POST /schedules, GET /schedules and DELETE /schedules/<id> are routed; every other method and path gets the same 404", async (t) => {
   const port = await freePort();
   const { host } = start(t);
   await host.setSettings(on(port));
   await host.open(openRequest("agent-1"));
+  const routed = await Promise.all([
+    send(port, { path: "/message" }),
+    send(port, { path: "/reply" }),
+    send(port, { path: "/schedules" }),
+    send(port, { method: "GET", path: "/schedules" }),
+    send(port, { method: "DELETE", path: "/schedules/a0000001" }),
+  ]);
   const replies = await Promise.all([
+    send(port, { method: "DELETE", path: "/schedules/a0000001/" }),
+    send(port, { method: "DELETE", path: "/schedules/%61000001" }),
+    send(port, { method: "GET", path: "/schedules/a0000001" }),
+    send(port, { method: "PUT", path: "/schedules/a0000001" }),
     send(port, { method: "GET", path: "/message" }),
     send(port, { method: "PUT", path: "/message" }),
     send(port, { method: "DELETE", path: "/message" }),
@@ -189,20 +200,20 @@ test("only POST /message, POST /reply and POST /schedules are routed; every othe
     send(port, { path: "/reply?thread=x" }),
     send(port, { path: "/replies" }),
     send(port, { path: "/REPLY" }),
-    send(port, { method: "GET", path: "/schedules" }),
     send(port, { method: "PUT", path: "/schedules" }),
     send(port, { method: "PATCH", path: "/schedules" }),
     send(port, { method: "DELETE", path: "/schedules" }),
     send(port, { path: "/schedules/" }),
     send(port, { path: "/schedules?x=1" }),
+    send(port, { method: "GET", path: "/schedules?x=1" }),
     send(port, { path: "/schedule" }),
     send(port, { path: "/SCHEDULES" }),
-    send(port, { path: "/message" }),
-    send(port, { path: "/reply" }),
-    send(port, { path: "/schedules" }),
   ]);
-  for (const reply of replies) assert.equal(reply.status, 404);
-  for (const reply of replies) assert.equal(reply.body, replies[0]!.body);
+  for (const reply of [...routed, ...replies]) assert.equal(reply.status, 404);
+  for (const reply of [...routed, ...replies]) assert.equal(reply.body, replies[0]!.body);
+  // Without a token every request is refused; the log tells a route from no route.
+  assert.equal(host.logs.filter((l) => l.includes("request refused (no-route)")).length, replies.length);
+  assert.equal(host.logs.filter((l) => l.includes("request refused (service-token)")).length, routed.length);
 });
 
 test("with the private folder refused, stage 2 on opens no port", async (t) => {

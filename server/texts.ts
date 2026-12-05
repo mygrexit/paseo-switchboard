@@ -179,17 +179,21 @@ export type DecisionReason =
   | "expiry-too-long"
   | "pair-not-approved"
   | "over-cap"
-  | "cli-failed";
+  | "cli-failed"
+  | "unknown-schedule";
 
 /** What an identified request was about, for its log line. */
 export interface RequestSubject {
-  route: "message" | "reply" | "schedule";
+  /** `schedule` creates one, `list` lists them, `delete` deletes one. */
+  route: "message" | "reply" | "schedule" | "list" | "delete";
   /** A message's target project ID; null while unknown. Never the name the agent sent. */
   targetProject: string | null;
   /** A reply's thread; null while no valid thread record was found. */
   thread: string | null;
-  /** A created schedule's ID; null while none was created. */
+  /** A created schedule's ID, null while none was created; the ID in the path of a delete. */
   schedule: string | null;
+  /** How many schedules a list answered with; null when it answered with none. */
+  listed: number | null;
   /** The length of the text, or of a schedule's prompt, in UTF-8 bytes; null when there is none. */
   textBytes: number | null;
 }
@@ -197,6 +201,8 @@ export interface RequestSubject {
 function subjectText(subject: RequestSubject): string {
   if (subject.route === "reply") return `reply on ${subject.thread === null ? "no valid thread" : `thread ${subject.thread}`}`;
   if (subject.route === "schedule") return `schedule ${subject.schedule === null ? "not created" : subject.schedule}`;
+  if (subject.route === "list") return `list of schedules${subject.listed === null ? "" : `, ${subject.listed} listed`}`;
+  if (subject.route === "delete") return `delete of schedule ${subject.schedule}`;
   return `message to ${subject.targetProject === null ? "no known project" : `project ${subject.targetProject}`}`;
 }
 
@@ -236,7 +242,16 @@ export const detailText = {
   discarded: (agentId: string, why: "archived" | "unknown") =>
     `reply discarded, the original chat ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
   /** A failed `paseo schedule …` call: what failed, never the CLI's message, which can repeat the prompt. */
-  cli: (command: "create" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
+  cli: (command: "create" | "ls" | "inspect" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
+  /** Entries dropped from the plugin's list because Paseo no longer lists their schedule or lists it as completed. */
+  dropped: (ids: readonly string[], failed: unknown) =>
+    ids.length === 0
+      ? null
+      : failed === null
+        ? `dropped ${ids.join(", ")} as gone or completed`
+        : `could not drop ${ids.join(", ")} (gone or completed): ${brief(failed)}`,
+  /** A schedule Paseo deleted whose entry could not be removed; the next read drops it. */
+  notRemoved: (scheduleId: string, error: unknown) => `schedule ${scheduleId} deleted, its entry not removed: ${brief(error)}`,
   /** A create whose answer carries no usable schedule ID: the schedule may exist without a record. */
   noScheduleId: "paseo schedule create answered without a usable schedule ID; check `paseo schedule ls` for a schedule left behind",
   /** A created schedule that could not be recorded, and what became of it. */
@@ -257,12 +272,24 @@ function cliFailureText(why: CliFailure): string {
       return "wrote more output than allowed and was stopped";
     case "not-json":
       return "answered with output that is not JSON";
+    case "unexpected-output":
+      return "answered with output of an unexpected shape";
     case "exit":
       return (
         `failed (${why.code === null ? `signal ${why.signal ?? "unknown"}` : `exit ${why.code}`}` +
         `${why.error === null ? "" : `, ${why.error}`})`
       );
   }
+}
+
+/** One agent schedule as `GET /schedules` lists it. */
+export interface ListedForAgent {
+  id: string;
+  name: string | null;
+  cron: string | null;
+  timezone: string | null;
+  nextRunAt: string | null;
+  expiresAt: string;
 }
 
 /** A response: status and body. */
@@ -287,6 +314,10 @@ export const RESPONSES = {
   replied: { status: 202, body: "{}" },
   /** A schedule was created and recorded. */
   scheduled: (schedule: string): Response => ({ status: 202, body: JSON.stringify({ schedule }) }),
+  /** The sender project's agent schedules. Built from fixed fields only, so no prompt can be among them. */
+  listed: (schedules: ListedForAgent[]): Response => ({ status: 200, body: JSON.stringify({ schedules }) }),
+  /** A schedule was deleted. */
+  deleted: { status: 202, body: "{}" },
 } as const;
 
 /** The title of the owner's push about a new agent schedule when the project name is blank. */

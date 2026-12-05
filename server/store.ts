@@ -74,6 +74,11 @@ export interface PrivateStore {
   agentSchedules(): readonly AgentScheduleEntry[];
   /** Records one more agent schedule; throws when the list cannot be written, and then records nothing. */
   addAgentSchedule(entry: AgentScheduleEntry): void;
+  /**
+   * Removes the agent schedules with these IDs, keeping every other entry, also one recorded since the
+   * caller read the list. Throws when the list cannot be written, and then removes nothing.
+   */
+  removeAgentSchedules(ids: ReadonlySet<string>): void;
 }
 
 /** Thrown for any folder or file the plugin refuses; the message names no secret. */
@@ -173,6 +178,13 @@ export function openPrivateStore(dir: string, uid: number | undefined): PrivateS
       ensurePrivateDir(dir, uid);
       writePrivate(schedulesPath, `${JSON.stringify(next, null, 2)}\n`);
       // Only what is on disk counts as recorded.
+      schedules = next;
+    },
+    removeAgentSchedules(ids) {
+      const next = Object.freeze(schedules.filter((entry) => !ids.has(entry.id)));
+      if (next.length === schedules.length) return;
+      ensurePrivateDir(dir, uid);
+      writePrivate(schedulesPath, `${JSON.stringify(next, null, 2)}\n`);
       schedules = next;
     },
   };
