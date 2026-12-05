@@ -307,17 +307,19 @@ stage 3 is on for their project: for a run of a schedule you did not enable, Swi
 list once and checks the schedule's mark against the run's project. If the list cannot be read, the run
 is left alone. Each project's dialog lists its agent schedules, as Paseo's list shows them now, with
 name, cron, next run and expiry, and switches push off per schedule (it then appears under **Enabled
-schedules** with push off). Its **Delete** button reads the list again and deletes only an agent
-schedule, with the same CLI call. Each call the page
+schedules** with push off). The page checks each mark against every project it knows of: those
+Paseo lists and those the settings name. So the agent schedules of a project whose stage 3 is off, or
+whose stage-3 rules were removed, are listed too, marked "stage 3 off"; their runs are left alone.
+**Delete** reads the list again and deletes only an agent schedule, with the same CLI call, also
+one of those. Each call the page
 makes to the plugin has a 20-second time limit for all the Paseo and CLI calls it needs together, below
 Paseo's 30 seconds for a plugin request.
 
 A project Paseo no longer lists that still has settings (pair rules from or to it, its switch for
 messages within it, its rules for schedules by agents) appears under **Removed projects**. Its
 **Remove** deletes these settings in one save, but no schedule in Paseo: the agent schedules of
-projects Paseo no longer lists stay below, to be deleted one by one. Delete them before you remove the
-project: the page shows agent schedules only of projects the settings have rules for, so afterwards
-they stay in Paseo, unseen by Switchboard, until they expire. While Paseo's project list cannot
+projects Paseo no longer lists stay below, to be deleted one by one. Once neither Paseo nor the
+settings name a project, the page has no project to check a mark against. While Paseo's project list cannot
 be read, the page says so and offers no **Remove**. **Projects** and **Removed projects** stay on the
 page while stage 2 is off, so agent schedules can always be deleted and old settings cleaned up.
 

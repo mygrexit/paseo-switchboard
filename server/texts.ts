@@ -538,6 +538,7 @@ export const rpcText = {
   agentsUnlisted: "The agents could not be listed",
   listsUnread: "Paseo's projects and providers could not be read",
   settingsUnread: "The settings could not be read; see the plugin log",
+  projectsUnread: "The settings or Paseo's projects could not be read; see the plugin log",
   rulesUnchecked: "The pair rules could not be checked: the settings or Paseo's projects and providers could not be read",
   storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
   tokenNotStored: "The service token could not be stored; see the plugin log",

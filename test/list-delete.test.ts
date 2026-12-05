@@ -387,6 +387,7 @@ test("the settings screen's RPC lists every project's agent schedules with Paseo
         expiresAt: "2026-12-12T10:00:00.000Z",
         projectId: ALPHA.projectId,
         status: "active",
+        stage3On: true,
       },
       {
         id: "a0000002",
@@ -397,6 +398,7 @@ test("the settings screen's RPC lists every project's agent schedules with Paseo
         expiresAt: "2026-12-12T10:00:00.000Z",
         projectId: BETA.projectId,
         status: "paused",
+        stage3On: true,
       },
     ],
     usable: true,
@@ -427,8 +429,45 @@ test("the settings screen lists the agent schedules of a project whose stage 3 i
     listed.schedules.map((s: { id: string; projectId: string }) => [s.id, s.projectId]),
     [["a0000001", ALPHA.projectId]],
   );
+});
+
+test("a project removed from the stage-3 settings, its marked schedule still in Paseo's list: the page lists it as off and can delete it", async (t) => {
+  const { host, create, settle, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
   await settle({ agentSchedules: {} });
-  assert.deepEqual((await host.rpc(LIST_RPC, {})).schedules, [], "without its rules, no project to verify the mark for");
+  const listed = await host.rpc(LIST_RPC, {});
+  assert.deepEqual(
+    listed.schedules.map((s: { id: string; projectId: string; stage3On: boolean }) => [s.id, s.projectId, s.stage3On]),
+    [["a0000001", ALPHA.projectId, false]],
+  );
+  assert.deepEqual(await host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
+  assert.deepEqual(inPaseo(cli), []);
+});
+
+test("a project Paseo no longer lists, with settings left but no stage-3 rules: its marked schedule is listed as off and can be deleted", async (t) => {
+  const { host, create, settle, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  await settle({ agentSchedules: {}, allowSameProject: { [ALPHA.projectId]: true } });
+  host.projects.delete(ALPHA.projectId);
+  const listed = await host.rpc(LIST_RPC, {});
+  assert.deepEqual(
+    listed.schedules.map((s: { id: string; projectId: string; stage3On: boolean }) => [s.id, s.projectId, s.stage3On]),
+    [["a0000001", ALPHA.projectId, false]],
+  );
+  assert.deepEqual(await host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
+  assert.deepEqual(inPaseo(cli), []);
+});
+
+test("when Paseo's project list cannot be read, the settings screen fails and its delete deletes nothing", async (t) => {
+  const { host, create, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  host.paseo.projects.list = async () => {
+    throw new Error("unreadable");
+  };
+  await assert.rejects(host.rpc(LIST_RPC, {}), (error: Error) => error.message === "The settings or Paseo's projects could not be read; see the plugin log");
+  await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => error.message === "The settings or Paseo's projects could not be read; see the plugin log");
+  assert.deepEqual(callsOf(cli, "delete"), []);
+  assert.deepEqual(inPaseo(cli), ["a0000001"]);
 });
 
 /**

@@ -16,8 +16,7 @@ const REMOVED_INFO =
 
 const REMOVE_HINT =
   "Remove deletes the project's pair rules from and to it, its switch for messages within it and its rules for " +
-  "schedules by agents, in one save. It does not delete schedules in Paseo: delete its agent schedules first, one by " +
-  "one. Without its rules, Switchboard no longer shows them; they stay in Paseo until they expire.";
+  "schedules by agents, in one save. It does not delete schedules in Paseo.";
 
 /** A project ID as a label; an empty one is named as such. */
 const idLabel = (id: string) => (id === "" ? "(empty project ID)" : id);

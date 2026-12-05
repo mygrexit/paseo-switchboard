@@ -2,6 +2,7 @@ import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
   agentScheduleRules,
+  projectsWithSettings,
   RATE_LIMIT_MAX,
   sameProjectAllowed,
   type AgentScheduleRules,
@@ -159,15 +160,6 @@ export function changedFields(draft: Draft, values: Settings): Field[] {
     .sort((a, b) => (a.of.projectId < b.of.projectId ? -1 : a.of.projectId > b.of.projectId ? 1 : LIMITS.indexOf(a.of.limit) - LIMITS.indexOf(b.of.limit)))
     .map((f) => f.field);
   return [...listener, ...limits];
-}
-
-/** The project IDs the settings hold anything for: a pair rule from or to it, an own-project entry, a stage-3 entry. */
-function projectsWithSettings(values: Settings): Set<string> {
-  return new Set([
-    ...values.pairs.flatMap((rule) => [rule.fromProject, rule.toProject]),
-    ...Object.keys(values.allowSameProject),
-    ...Object.keys(values.agentSchedules),
-  ]);
 }
 
 /**

@@ -133,6 +133,15 @@ export function agentScheduleRules(settings: Settings, projectId: string): Agent
   return rules.enabled === true ? rules : null;
 }
 
+/** The project IDs the settings hold anything for: a pair rule from or to it, an own-project entry, a stage-3 entry. */
+export function projectsWithSettings(values: Settings): Set<string> {
+  return new Set([
+    ...values.pairs.flatMap((rule) => [rule.fromProject, rule.toProject]),
+    ...Object.keys(values.allowSameProject),
+    ...Object.keys(values.agentSchedules),
+  ]);
+}
+
 /** A project's stage-3 rules while stage 3 is on for it: stage 2 on and the project's switch on; else null. */
 export function stage3Rules(settings: Settings, projectId: string): AgentScheduleRules | null {
   return settings.stage2Enabled ? agentScheduleRules(settings, projectId) : null;

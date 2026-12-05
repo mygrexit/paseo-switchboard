@@ -1,4 +1,4 @@
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginHookContext, PluginServerContext } from "@getpaseo/plugin/server";
 import {
   agentSchedulesRpc,
   deleteAgentScheduleRpc,
@@ -10,7 +10,7 @@ import {
   setTokenRpc,
   tokenStatusRpc,
 } from "../shared/rpc";
-import { settingsDefinition } from "../shared/settings";
+import { projectsWithSettings, settingsDefinition, stage3Rules } from "../shared/settings";
 import { agentSchedulesOf, isAgentSchedule, readListed, scheduleRow } from "./agent-schedules";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
@@ -154,29 +154,39 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return state.status === "ready" ? state.values : null;
   };
 
+  /**
+   * The projects an agent schedule can belong to, as the settings page knows them: those Paseo lists and
+   * those the settings name, whether or not stage 3 is on for them; with the settings. Null, logged under
+   * `rpc`, when either read fails or the settings are not valid.
+   */
+  const knownProjects = async (paseo: PluginHookContext["paseo"], rpc: string, ms: number) => {
+    try {
+      const [{ projects }, values] = await Promise.all([within(paseo.projects.list(), ms), settingsNow(ms)]);
+      if (values === null) return null;
+      return { values, projectIds: [...new Set([...projects.map((p) => p.projectId), ...projectsWithSettings(values)])] };
+    } catch (error) {
+      log(rpcText.failed(rpc, error));
+      return null;
+    }
+  };
+
   server.handle(agentSchedulesRpc, async (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
     if (store === null) return { schedules: [], usable: false, listed: false };
     const time = rpcTime();
-    // The projects a schedule can belong to: those the settings have stage-3 rules for.
-    let values;
-    try {
-      values = await settingsNow(time.paseoMs());
-    } catch (error) {
-      log(rpcText.failed(agentSchedulesRpc.name, error));
-      values = null;
-    }
-    if (values === null) throw new Error(rpcText.settingsUnread);
+    const known = await knownProjects(paseo, agentSchedulesRpc.name, time.paseoMs());
+    if (known === null) throw new Error(rpcText.projectsUnread);
     const read = await readListed(time.cli());
     if (!read.ok) {
       log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
       return { schedules: [], usable: true, listed: false };
     }
-    const schedules = Object.keys(values.agentSchedules).flatMap((projectId) =>
+    const schedules = known.projectIds.flatMap((projectId) =>
       agentSchedulesOf(store.secret, read.rows, projectId).map((schedule) => ({
         ...scheduleRow(schedule),
         projectId,
         status: schedule.listed.status,
+        stage3On: stage3Rules(known.values, projectId) !== null,
       })),
     );
     return { schedules, usable: true, listed: true };
@@ -187,10 +197,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (store === null) throw new Error(rpcText.storeUnusable);
     const time = rpcTime();
     // Only an agent schedule Paseo's list shows with a valid mark reaches the CLI.
-    const outcome = await deleteOwnerSchedule(store.secret, time.cli, () => settingsNow(time.paseoMs()), id);
+    const projects = async () => (await knownProjects(paseo, deleteAgentScheduleRpc.name, time.paseoMs()))?.projectIds ?? null;
+    const outcome = await deleteOwnerSchedule(store.secret, time.cli, projects, id);
     if (!outcome.ok) {
       if (outcome.why === "unlisted") log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "ls", outcome.failure));
-      if (outcome.why === "settings-unread") throw new Error(rpcText.settingsUnread);
+      if (outcome.why === "projects-unread") throw new Error(rpcText.projectsUnread);
       throw new Error(outcome.why === "unknown" ? rpcText.notAnAgentSchedule : rpcText.scheduleNotDeleted);
     }
     if (!outcome.deleted.ok) {
