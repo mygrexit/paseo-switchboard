@@ -75,3 +75,59 @@ test("when the agents cannot be listed, the settings screen gets an error and th
   host.fail.listAgents = false;
   assert.deepEqual(await host.rpc("switchboard.seen-schedules", {}), { scheduleIds: [] });
 });
+
+test("the settings screen gets Paseo's projects (ID, name, root) and enabled providers with their models and modes", async (t) => {
+  const host = start(t);
+  host.projects.set("prj_bbbbbbbbbbbbbbbb", { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" });
+  host.projects.set("prj_aaaaaaaaaaaaaaaa", { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" });
+  host.providers.push(
+    {
+      provider: "claude",
+      label: "Claude",
+      models: [
+        { id: "opus", label: "Opus", isDefault: true },
+        { id: "sonnet", label: "Sonnet" },
+      ],
+      modes: [
+        { id: "plan", label: "Plan" },
+        { id: "acceptEdits", label: "Accept edits" },
+      ],
+      defaultModeId: "acceptEdits",
+    },
+    { provider: "off", label: "Switched off", enabled: false, models: [{ id: "m", label: "M" }], modes: [] },
+    { provider: "bare" },
+  );
+  const lists = await host.rpc("switchboard.lists", {});
+  assert.deepEqual(lists, {
+    projects: [
+      { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" },
+      { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" },
+    ],
+    providers: [
+      {
+        provider: "claude",
+        label: "Claude",
+        models: [
+          { id: "opus", label: "Opus", isDefault: true },
+          { id: "sonnet", label: "Sonnet", isDefault: false },
+        ],
+        modes: [
+          { id: "plan", label: "Plan" },
+          { id: "acceptEdits", label: "Accept edits" },
+        ],
+      },
+      { provider: "bare", label: "bare", models: [], modes: [] },
+    ],
+  });
+});
+
+test("when Paseo's lists cannot be read, the settings screen gets a fixed error and the plugin keeps running", async (t) => {
+  const host = start(t);
+  host.fail.providers = true;
+  await assert.rejects(host.rpc("switchboard.lists", {}), (error: Error) => error.message === "Paseo's projects and providers could not be read");
+  host.fail.providers = false;
+  host.fail.listProjects = true;
+  await assert.rejects(host.rpc("switchboard.lists", {}), /could not be read/);
+  host.fail.listProjects = false;
+  assert.deepEqual(await host.rpc("switchboard.lists", {}), { projects: [], providers: [] });
+});

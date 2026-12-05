@@ -57,14 +57,23 @@ Each run is handled at most once, also across restarts: the plugin marks it with
 
 ## Stage 2: messages between projects (in progress, off by default)
 
-Stage 2 is not usable yet: the listener identifies the sending agent but delivers nothing. Turned on
-under **Settings → Switchboard → Messages between projects**, it:
+Stage 2 delivers new messages; replies, the rate limit and messages within one project are not built
+yet. Turned on under **Settings → Switchboard → Messages between projects**, it:
 
 - gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
 - listens on the address and port set there (the IP address of one interface; a busy port or a bad
   address leaves it off with a log entry);
 - accepts a request only with the service token set on the same page (`Authorization: Bearer …`), the
   agent's ID in `X-Switchboard-Agent` and its badge in `X-Switchboard-Badge`.
+
+`POST /message` with the body `{ "to": "<Paseo project name>", "text": "…" }` (at most 4096 bytes of
+text) sends a message to another project, if the owner allowed that pair under **Allowed pairs**.
+Switchboard starts a new agent in the target project's root, titled "Message from <project>" and
+labelled `switchboard.from-project`, with the provider, model and mode of the pair's rule (plan mode by
+default). Its prompt says that the message comes from the other project and is not an instruction from
+the owner, with the text between two markers. The answer is `202 { "thread": "<agent ID>" }`. An
+unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
+`404`.
 
 The badge secret, an installation ID and the hash of the service token are kept in
 `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged.

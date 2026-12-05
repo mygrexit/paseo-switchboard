@@ -1,8 +1,9 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
+import { listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
+import { readLists } from "./lists";
 import { DEFAULT_LISTENER_LIMITS } from "./listener";
 import { DEFAULT_REQUEST_LIMITS } from "./requests";
 import { SCHEDULE_LABEL, createStage1 } from "./stage1";
@@ -66,6 +67,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (id !== undefined && id.trim() !== "" && agent.background !== true) ids.add(id);
     }
     return { scheduleIds: [...ids].sort() };
+  });
+
+  server.handle(listsRpc, async (_input, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    try {
+      return await readLists(paseo);
+    } catch (error) {
+      log(rpcText.failed(listsRpc.name, error));
+      throw new Error(rpcText.listsUnread);
+    }
   });
 
   server.handle(tokenStatusRpc, (_input, { paseo }) => {

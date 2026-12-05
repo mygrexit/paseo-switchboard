@@ -10,6 +10,21 @@ export const scheduleSchema = z.object({
 export type ScheduleEntry = z.output<typeof scheduleSchema>;
 
 /**
+ * One allowed pair "from project → to project", by Paseo project ID, with the provider, model and
+ * mode of the agent a message starts. Kept loose here so that an incomplete rule only allows nothing
+ * and never invalidates the whole document; `pairRule` decides which rules count.
+ */
+export const pairSchema = z.object({
+  fromProject: z.string().trim().max(200),
+  toProject: z.string().trim().max(200),
+  provider: z.string().trim().max(200),
+  model: z.string().trim().max(200),
+  /** The mode of the started agent; plan mode by default. */
+  mode: z.string().trim().max(200).default("plan"),
+});
+export type PairRule = z.output<typeof pairSchema>;
+
+/**
  * The host settings document. Paseo sends it to every connected client, so it never holds a
  * secret.
  */
@@ -25,6 +40,8 @@ export const settingsSchema = z.object({
    */
   listenAddress: z.string().trim().max(255).nullable().default(null),
   listenPort: z.number().int().nullable().default(null),
+  /** Stage 2: the allowed pairs. Empty by default, so no project can message another. */
+  pairs: z.array(pairSchema).max(500).default([]),
 });
 export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;
@@ -40,4 +57,18 @@ export const settingsDefinition = defineSettings({
 export function enabledSchedule(settings: Settings, scheduleId: string): ScheduleEntry | null {
   if (scheduleId.trim() === "") return null;
   return settings.schedules.find((s) => s.scheduleId === scheduleId) ?? null;
+}
+
+/**
+ * The one rule that allows `fromProject` → `toProject`, or null. Fails closed: a rule with an empty
+ * field, a provider containing "/" (Paseo reads "provider/model"), two rules for the same pair, or
+ * a pair within one project (switched separately) allow nothing.
+ */
+export function pairRule(settings: Settings, fromProject: string, toProject: string): PairRule | null {
+  if (fromProject === "" || toProject === "" || fromProject === toProject) return null;
+  const rules = settings.pairs.filter((rule) => rule.fromProject === fromProject && rule.toProject === toProject);
+  if (rules.length !== 1) return null;
+  const rule = rules[0]!;
+  if (rule.provider === "" || rule.provider.includes("/") || rule.model === "" || rule.mode === "") return null;
+  return rule;
 }

@@ -3,6 +3,7 @@ import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { settingsDefinition, type Settings } from "../shared/settings";
+import { PairsSettings } from "./pairs-settings";
 
 type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
 
@@ -159,6 +160,7 @@ export function Stage2Settings({ settings }: { settings: Ready }) {
         </SettingsCard>
       </SettingsSection>
       <ServiceToken />
+      <PairsSettings settings={settings} />
     </>
   );
 }
