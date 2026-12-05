@@ -51,9 +51,9 @@ const sameTarget = (a: ListenTarget | null, b: ListenTarget | null) =>
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 
-export function createListener(limits: ListenerLimits, handler: Handler) {
+/** `stopped` is stage 2's stop flag: once it is set, no move opens a listener. */
+export function createListener(limits: ListenerLimits, handler: Handler, stopped: () => boolean) {
   let current: { target: ListenTarget; server: Server } | null = null;
-  let shutDown = false;
 
   function close(server: Server): Promise<void> {
     return new Promise((resolve) => {
@@ -109,15 +109,15 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
   let moving: Promise<ListenerStatus> = Promise.resolve(OFF);
 
   async function move(target: ListenTarget | null): Promise<ListenerStatus> {
-    if (shutDown) return OFF;
+    if (stopped()) return OFF;
     if (sameTarget(current?.target ?? null, target)) return current ? listening(current.target) : OFF;
     await closeCurrent();
     if (target === null) return OFF;
     const opened = await open(target);
     if (!("server" in opened)) return { state: "not-listening", reason: "bind-failed", code: opened.code };
     current = { target, server: opened.server };
-    // A shutdown while this one was opening closes it right away.
-    if (shutDown) {
+    // A stop while this one was opening closes it right away.
+    if (stopped()) {
       await closeCurrent();
       return OFF;
     }
@@ -135,12 +135,11 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
       return moving;
     },
     /**
-     * Closes the listener for good; later moves do nothing. Resolves once no listener is bound: it
-     * waits for a move under way, which waits on nothing outside the process (a close that ends every
-     * connection, a bind to an IP literal).
+     * Closes the listener for good, once the stop flag is set (later moves do nothing). Resolves once
+     * no listener is bound: it waits for a move under way, which waits on nothing outside the process
+     * (a close that ends every connection, a bind to an IP literal).
      */
     async shutdown(): Promise<void> {
-      shutDown = true;
       await moving;
       await closeCurrent();
     },

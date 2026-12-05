@@ -43,26 +43,32 @@ interface Stage2Deps {
 export function createStage2(deps: Stage2Deps) {
   /** Stage 2 as last applied; off until the settings were read, and off for an invalid document. */
   let enabled = false;
+  /**
+   * The plugin's one stop flag, set when its stop begins. The request handler and the listener read
+   * it: no request under way makes a write after it, and no listener is opened after it.
+   */
   let stopped = false;
+  const isStopped = () => stopped;
   let paseo: PaseoApi | null = null;
   let chain: Promise<void> = Promise.resolve();
   /** The listener as last applied; replaced on every apply. */
   let status: ListenerStatus = { state: "off" };
 
   const store = deps.store;
-  const requests =
+  const handle =
     store === null
       ? null
       : createRequestHandler({
           store,
           settings: deps.settings,
           paseo: () => paseo,
+          stopped: isStopped,
           now: deps.now,
           limits: deps.limits,
           notifications: deps.notifications,
           env: deps.env,
         });
-  const listener = requests === null ? null : createListener(deps.limits, requests.handle);
+  const listener = handle === null ? null : createListener(deps.limits, handle, isStopped);
 
   /**
    * What the saved settings ask for: badges on or off, and where to listen; without a target, the
@@ -143,7 +149,6 @@ export function createStage2(deps: Stage2Deps) {
     async close(): Promise<void> {
       stopped = true;
       enabled = false;
-      requests?.stop();
       unsubscribe();
       await listener?.shutdown();
     },

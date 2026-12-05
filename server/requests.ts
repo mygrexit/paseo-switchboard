@@ -56,6 +56,8 @@ interface RequestDeps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
   /** The Paseo API a hook or RPC handed over, or null while there is none. */
   paseo(): PaseoApi | null;
+  /** Stage 2's stop flag: once the plugin begins to stop, no request still under way makes a write. */
+  stopped(): boolean;
   now(): Date;
   limits: RequestLimits;
   notifications: PluginNotifications;
@@ -120,18 +122,11 @@ interface Decision {
 
 type Decided = (response: Response, reason: DecisionReason | null, detail?: string | null) => Decision;
 
-export interface RequestHandler {
-  handle(req: IncomingMessage, res: ServerResponse): void;
-  /** The plugin begins to stop: no request still under way makes a write. */
-  stop(): void;
-}
-
-export function createRequestHandler(deps: RequestDeps): RequestHandler {
+export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
   const rate = createRateWindow();
   const queue = createSerialQueue();
   /** Stage 3's creates with an unclear outcome, in memory only. */
   const stage3: Stage3Deps = { secret: deps.store.secret, env: deps.env, limits: deps.limits, unclear: createUnclearCreates() };
-  let stopped = false;
   /** Checks 3 to 5: service token, badge, and an agent that exists, is not archived and has a project. */
   async function identify(req: IncomingMessage, paseo: PaseoApi): Promise<Identified> {
     const token = bearer(req);
@@ -178,7 +173,7 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
         const state = await within(deps.settings.read(), deps.limits.paseoCallMs);
         return state.status === "ready" ? state.values : null;
       },
-      stopped: () => stopped,
+      stopped: deps.stopped,
       paseoCallMs: deps.limits.paseoCallMs,
       counted,
       now: deps.now(),
@@ -280,7 +275,7 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     res.end(response.body);
   }
 
-  const handle = (req: IncomingMessage, res: ServerResponse): void => {
+  return (req: IncomingMessage, res: ServerResponse): void => {
     void decide(req)
       .then(
         ({ response, line }) => {
@@ -293,12 +288,5 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
         },
       )
       .catch(() => res.destroy());
-  };
-
-  return {
-    handle,
-    stop: () => {
-      stopped = true;
-    },
   };
 }
