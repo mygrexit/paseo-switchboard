@@ -156,7 +156,8 @@ export type DecisionReason =
   | "pair-not-allowed"
   | "no-root-path"
   | "create-failed"
-  | "wrong-placement";
+  | "wrong-placement"
+  | "record-failed";
 
 /** What an identified request was about, for its log line. */
 export interface RequestSubject {

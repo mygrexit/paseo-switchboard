@@ -109,8 +109,8 @@ export function createHost() {
   let storedSettings: unknown = {};
   let settingsRevision = 1;
   const settingsListeners = new Set<(state: unknown) => unknown>();
-  /** While set, `settings.read()` or `refresh()` never settle. */
-  const hang = { settingsRead: false, refresh: false, create: false };
+  /** While set, the named calls never settle. */
+  const hang = { settingsRead: false, refresh: false, create: false, setMetadata: false };
 
   const agents = new Map<string, FakeAgent>();
   const workspaces = new Map<string, FakeWorkspace>();
@@ -215,6 +215,7 @@ export function createHost() {
           async setMetadata(patch: Record<string, Json>) {
             calls.push({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
             if (fail.setMetadata) throw new Error("metadata write failed");
+            if (hang.setMetadata) return new Promise<never>(() => {});
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
             for (const [key, value] of Object.entries(patch)) {

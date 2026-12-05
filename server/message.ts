@@ -1,7 +1,7 @@
 // A new message (spec #1 "Stage 2: new message"): look the target up by its exact Paseo project
 // name, apply the owner's pair rule, start a fresh agent in the target project's root with the rule's
-// provider, model and mode, the framed prompt and the sealed thread record, then check where Paseo
-// placed it. Nothing in the request affects the agent's configuration.
+// provider, model and mode and the framed prompt, check where Paseo placed it, and only then write
+// the thread record sealed for that agent. Nothing in the request affects the agent's configuration.
 import { randomBytes } from "node:crypto";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, type Settings } from "../shared/settings";
@@ -70,20 +70,12 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   if (rule === null) return refused("pair-not-allowed", target.projectId);
   if (!target.projectRootPath) return refused("no-root-path", target.projectId);
 
-  const record = sealThread(deps.secret, {
-    v: 1,
-    fromAgent: sender.agentId,
-    fromProject: sender.projectId,
-    toProject: target.projectId,
-    created: deps.now.toISOString(),
-    replies: 0,
-  });
+  // The record is not part of the create call: its MAC binds the new agent's ID, known only after.
   const creating = deps.paseo.agents.create({
     cwd: target.projectRootPath,
     config: { provider: `${rule.provider}/${rule.model}`, modeId: rule.mode },
     title: messageText.title(sender.projectName),
     labels: { [FROM_PROJECT_LABEL]: sender.projectId },
-    metadata: { [THREAD_KEY]: { ...record } },
     prompt: messageText.prompt(sender.projectName, nonceFor(text), text),
   });
   let agentId: string;
@@ -116,6 +108,21 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   if (!placed) {
     const discarded = await discard(deps, agentId);
     return refused("wrong-placement", target.projectId, placement === null ? discarded : `${placement}; ${discarded}`);
+  }
+
+  const record = sealThread(deps.secret, agentId, {
+    v: 1,
+    fromAgent: sender.agentId,
+    fromProject: sender.projectId,
+    toProject: target.projectId,
+    created: deps.now.toISOString(),
+    replies: 0,
+  });
+  try {
+    await deps.within(deps.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: { ...record } }));
+  } catch (error) {
+    // Without its record the agent could never reply; it is not kept.
+    return refused("record-failed", target.projectId, `${detailText.error(error)}; ${await discard(deps, agentId)}`);
   }
   return { response: RESPONSES.accepted(agentId), targetProject: target.projectId, reason: null, detail: null };
 }

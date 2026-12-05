@@ -54,10 +54,10 @@ test("with A → B allowed, exactly one agent is created in B's project root and
   assert.equal(options.title, "Message from Alpha");
   assert.deepEqual(options.config, { provider: "claude/opus", modeId: "plan" });
   assert.deepEqual(options.labels, { "switchboard.from-project": ALPHA.projectId });
-  assert.ok(options.metadata?.["switchboard/thread"], "the thread record is in the metadata");
   const ids = [...host.agents.keys()].filter((id) => id !== "agent-1" && id !== "agent-2");
   assert.equal(ids.length, 1);
   assert.deepEqual(JSON.parse(reply.body), { thread: ids[0] });
+  assert.ok(host.agents.get(ids[0]!)!.metadata["switchboard/thread"], "the thread record is in the agent's metadata");
   assert.equal(reply.headers["content-type"], "application/json");
 });
 
@@ -115,7 +115,7 @@ test("nothing in the request affects the created agent's configuration", async (
   assert.deepEqual(loadedRest, plainRest);
   // Exactly these options, so the agent gets no more than the rule: no system prompt, tool policy,
   // environment, MCP servers, parent or background flag.
-  assert.deepEqual(Object.keys(plainRest).sort(), ["config", "cwd", "labels", "metadata", "title"]);
+  assert.deepEqual(Object.keys(plainRest).sort(), ["config", "cwd", "labels", "title"]);
 });
 
 test("the sender is the agent whose ID and badge passed: `from` fields in the body are ignored", async (t) => {
@@ -130,8 +130,9 @@ test("the sender is the agent whose ID and badge passed: `from` fields in the bo
   const allowed = await message({ to: "Gamma", text: "hello", from: "agent-1", fromProject: ALPHA.projectId }, "agent-2");
   assert.equal(allowed.status, 202);
   const options = created(host)[0]!;
-  assert.equal(options.metadata["switchboard/thread"].fromAgent, "agent-2");
-  assert.equal(options.metadata["switchboard/thread"].fromProject, BETA.projectId);
+  const record = host.agents.get(JSON.parse(allowed.body).thread)!.metadata["switchboard/thread"] as Record<string, unknown>;
+  assert.equal(record.fromAgent, "agent-2");
+  assert.equal(record.fromProject, BETA.projectId);
   assert.deepEqual(options.labels, { "switchboard.from-project": BETA.projectId });
   assert.equal(options.title, "Message from Beta");
 });
@@ -180,18 +181,75 @@ test("text that imitates the framing or the markers cannot close the block", asy
   assert.equal(lines.slice(start + 1, end).join("\n"), forged, "the whole forged text sits inside the block");
 });
 
+/**
+ * The MAC of a thread record held by `holder`, as GLOSSARY "Thread record" defines it:
+ * HMAC-SHA256(secret, JSON of [v, holder, fromAgent, fromProject, toProject, created, replies]), hex.
+ */
+function threadMac(host: Parameters<typeof stored>[0], holder: string, record: Record<string, any>): string {
+  const input = JSON.stringify([record.v, holder, record.fromAgent, record.fromProject, record.toProject, record.created, record.replies]);
+  return createHmac("sha256", Buffer.from(stored(host).secret, "hex")).update(input).digest("hex");
+}
+
 test("the thread record has the spec's shape and its MAC verifies with the plugin's secret", async (t) => {
   const { host, message } = await ready(t);
   const thread = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
-  const record = created(host)[0]!.metadata["switchboard/thread"];
+  const record = host.agents.get(thread)!.metadata["switchboard/thread"] as Record<string, any>;
   assert.deepEqual(Object.keys(record), ["v", "fromAgent", "fromProject", "toProject", "created", "replies", "mac"]);
   const { mac, ...fields } = record;
   assert.deepEqual(fields, { v: 1, fromAgent: "agent-1", fromProject: ALPHA.projectId, toProject: BETA.projectId, created: NOW, replies: 0 });
-  // GLOSSARY "Thread record": HMAC-SHA256(secret, JSON of [v, fromAgent, fromProject, toProject, created, replies]), hex.
-  const input = JSON.stringify([1, "agent-1", ALPHA.projectId, BETA.projectId, NOW, 0]);
-  assert.equal(mac, createHmac("sha256", Buffer.from(stored(host).secret, "hex")).update(input).digest("hex"));
-  // Paseo keeps it on the created agent.
-  assert.deepEqual(host.agents.get(thread)!.metadata["switchboard/thread"], record);
+  assert.equal(mac, threadMac(host, thread, record));
+});
+
+test("the record's MAC binds the agent it sits on: a copy on another agent does not verify", async (t) => {
+  const { host, message } = await ready(t);
+  const first = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
+  const second = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
+  const one = host.agents.get(first)!.metadata["switchboard/thread"] as Record<string, any>;
+  const two = host.agents.get(second)!.metadata["switchboard/thread"] as Record<string, any>;
+  // Same fields, different holders: different MACs, and each verifies only for its own agent.
+  assert.deepEqual({ ...one, mac: null }, { ...two, mac: null });
+  assert.notEqual(one.mac, two.mac);
+  assert.equal(one.mac, threadMac(host, first, one));
+  assert.notEqual(one.mac, threadMac(host, second, one));
+  assert.notEqual(one.mac, threadMac(host, "agent-2", one));
+});
+
+test("the record is written only after the placement check, never with the create call", async (t) => {
+  const { host, message } = await ready(t);
+  const thread = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
+  assert.equal(created(host)[0]!.metadata, undefined, "no metadata in the create call");
+  const order = host.calls.filter((c) => c.id === thread).map((c) => c.op);
+  assert.deepEqual(order, ["agent.refresh", "agent.setMetadata"]);
+  assert.deepEqual(Object.keys(host.ops("agent.setMetadata")[0]!.arg as object), ["switchboard/thread"]);
+});
+
+test("if the record cannot be written, the agent is archived, the answer is 404, and it is logged", async (t) => {
+  const { host, message, refusal } = await ready(t);
+  host.fail.setMetadata = true;
+  const before = host.logs.length;
+  const reply = await message({ to: "Beta", text: "hello" });
+  assert.equal(reply.status, 404);
+  assert.equal(reply.body, (await refusal()).body);
+  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+  assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
+  assert.ok(host.logs.slice(before).some((line) => line.includes("metadata write failed") && line.includes("404")), "logged");
+});
+
+test("if writing the record does not finish in time, the agent is archived and the answer is 404", async (t) => {
+  const { host, message } = await ready(t, {}, { limits: { paseoCallMs: 50 } });
+  host.hang.setMetadata = true;
+  const reply = await Promise.race([message({ to: "Beta", text: "hello" }), new Promise<"hung">((r) => setTimeout(() => r("hung"), 2000))]);
+  assert.notEqual(reply, "hung");
+  assert.equal((reply as Reply).status, 404);
+  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+});
+
+test("an agent placed outside project B never gets a thread record", async (t) => {
+  const { host, message } = await ready(t);
+  host.placement.created = () => GAMMA;
+  await message({ to: "Beta", text: "hello" });
+  assert.deepEqual(host.ops("agent.setMetadata"), []);
+  assert.equal(host.agents.get("created-1")!.metadata["switchboard/thread"], undefined);
 });
 
 test("each refusal of a message gets the same 404 as the identity refusals, and no agent is created", async (t) => {
