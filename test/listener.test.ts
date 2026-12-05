@@ -6,6 +6,7 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { createHost } from "./harness";
+import { addRun, archivedAgents, turnAfter } from "./runs";
 import { dataDir, freePort, listening, openRequest, send, start, waitFor } from "./stage2";
 
 const on = (port: number, address = "127.0.0.1") => ({ stage2Enabled: true, listenAddress: address, listenPort: port });
@@ -118,6 +119,22 @@ for (const port of [0, -1, 65536, 1.5, null]) {
     assert.ok(host.logs.length > before, "the refusal is logged");
   });
 }
+
+test("a port that is not a whole number only keeps the listener off: the rest of the settings stays valid and stage 1 keeps archiving", async (t) => {
+  const port = await freePort();
+  const settings = { schedules: [{ scheduleId: "sched-1", push: true }], ...on(port), listenPort: port + 0.5 };
+  const { host } = start(t, settings);
+  await host.setSettings(settings);
+  assert.equal(await listening(port), false);
+  assert.ok(
+    host.logs.some((line) => line.includes("the listen port is not a number from 1 to 65535")),
+    "the bad port is logged",
+  );
+  assert.ok(!host.logs.some((line) => line.includes("settings document is invalid")), "the document stays valid");
+  const run = addRun(host, { says: "silent" });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), ["run-1"]);
+});
 
 test("request and header timeouts are set: a client that never finishes its headers is cut off", async (t) => {
   const port = await freePort();

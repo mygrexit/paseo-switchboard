@@ -72,7 +72,7 @@ export const settingsSchema = z.object({
    * listener off (with a log entry) and never invalidates the whole document; the listener checks them.
    */
   listenAddress: z.string().trim().max(255).nullable().default(null),
-  listenPort: z.number().int().nullable().default(null),
+  listenPort: z.number().nullable().default(null),
   /**
    * Stage 2: per project ID, whether a chat may message a chat in its own project (still only under
    * an A → A pair). All off by default. A value other than `true` counts as off and never
