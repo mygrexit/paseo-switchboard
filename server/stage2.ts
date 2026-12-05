@@ -147,7 +147,8 @@ export function createStage2(deps: Stage2Deps) {
     /** The listener status as last applied, from memory only. */
     listenerStatus: (): ListenerStatus => status,
     /**
-     * Stops applying settings and closes the listener for good, without waiting on a change under way.
+     * Stops applying settings and closes the listener for good. Resolves once no listener is bound: it
+     * waits for a listener move under way, not for a settings read under way.
      */
     async close(): Promise<void> {
       stopped = true;
