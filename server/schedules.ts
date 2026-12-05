@@ -5,7 +5,7 @@
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import { pairApproved, type AgentScheduleRules, type Settings } from "../shared/settings";
 import { deleteInPaseo, readCurrent, stillCounts } from "./agent-schedules";
-import { runPaseo, type CliLimits } from "./cli";
+import { asArgument, runPaseo, type CliLimits } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
 import type { EffectGate } from "./gate";
 import { firstLook, forgetPending, keepPending, pendingCount, type Marked } from "./left-behind";
@@ -99,16 +99,20 @@ export async function newSchedule(
   /** Entries dropped from the plugin's list on the way, for the log line. */
   let dropped: string | null = null;
 
-  // The prompt: a string is check 6, its length the spec's guard rail.
-  const prompt = fields.prompt;
-  if (typeof prompt !== "string") return refused("bad-body", null, RESPONSES.badRequest);
+  // The prompt: a string is check 6, its length the spec's guard rail. From here on the prompt and
+  // the name are held as the CLI will receive them: the arguments, the pending clean-up and its MAC
+  // are all built from these two values.
+  if (typeof fields.prompt !== "string") return refused("bad-body", null, RESPONSES.badRequest);
+  const prompt = asArgument(fields.prompt);
   promptBytes = Buffer.byteLength(prompt, "utf8");
   if (promptBytes > PROMPT_CAP) return refused("prompt-too-large");
   // Paseo refuses an empty prompt; no argument can carry a NUL byte.
   if (prompt.trim() === "" || prompt.includes("\0")) return refused("bad-prompt");
 
-  const name = optionalText(fields.name);
-  if (name === undefined || (name !== null && ([...name].length > SCHEDULE_NAME_LIMIT || name.includes("\0")))) return refused("bad-name");
+  const givenName = optionalText(fields.name);
+  if (givenName === undefined) return refused("bad-name");
+  const name = givenName === null ? null : asArgument(givenName);
+  if (name !== null && ([...name].length > SCHEDULE_NAME_LIMIT || name.includes("\0"))) return refused("bad-name");
 
   // Provider and mode: exactly a pair the owner approved for this project. No default.
   const { provider, mode } = fields;

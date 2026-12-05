@@ -9,16 +9,21 @@
 // schedule carries. It is deleted when `inspect` also shows everything else the request sent. One
 // that carries the mark but could not be inspected, could not be deleted or shows something else
 // keeps the entry, so a field Paseo stores differently than it was sent can cost a place under the
-// cap but never frees one. An entry is cleared once its schedule was deleted, or once a list read
-// that began after its due time showed no schedule with its mark; it is dropped once the schedule
-// would have expired. Until then it counts toward the project's cap.
+// cap but never frees one. The two differences known are taken out before the entry is written: a
+// name and a prompt are kept as the CLI receives them (no unpaired surrogate), and the prompt's MAC
+// is over the prompt trimmed, as Paseo stores it. An entry is cleared once its schedule was deleted,
+// or once a list read that began after its due time showed no schedule with its mark; it is dropped
+// once the schedule would have expired. Until then it counts toward the project's cap.
 import { createHmac, randomBytes } from "node:crypto";
 import { deleteInPaseo, stillCounts, type CliDeps } from "./agent-schedules";
 import { runPaseo, type CliFailure } from "./cli";
 import { SCHEDULE_ID, type PendingCleanUp } from "./store";
 import { carriesMark, scheduleName, type LeftBehind, type PendingLooked } from "./texts";
 
-/** What a request is about to ask Paseo to create. */
+/**
+ * What a request is about to ask Paseo to create. The name and the prompt are the values the CLI's
+ * arguments are built from, already in the form the CLI receives them (`asArgument`).
+ */
 export interface Making {
   projectId: string;
   /** The name the agent gave, if any. */

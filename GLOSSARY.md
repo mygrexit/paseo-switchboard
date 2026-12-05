@@ -142,7 +142,10 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   recorded and never one without that mark, whatever its other fields. It is deleted when `inspect`
   also shows the rest of the request: name, prompt, cadence, working directory, provider, mode and a
   creation time no earlier than the request. One that carries the mark but shows something else is not
-  deleted and keeps its pending clean-up.
+  deleted and keeps its pending clean-up. So that a schedule Paseo made from the request does not show
+  something else, the request's name and prompt are taken as the CLI receives them before anything is
+  built from them: an unpaired surrogate in either is U+FFFD in the arguments and in what the pending
+  clean-up keeps alike.
 - **Pending clean-up**: what every create gets for its project in `pending-cleanups.json` in the
   private folder before `paseo schedule create` runs: the mark, what else recognises the schedule (the
   prompt only as the HMAC, with the badge secret, of the prompt as Paseo stores it, trimmed at both

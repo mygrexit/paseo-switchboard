@@ -42,6 +42,16 @@ function cliEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return rest;
 }
 
+/**
+ * A text in the form the CLI receives it as an argument. Node passes arguments as UTF-8, which has
+ * no unpaired surrogate: each one arrives as U+FFFD, and so it is here. A text an agent sent goes
+ * through this once, before anything is built from it, so what the plugin keeps of a request and
+ * what Paseo got cannot differ in this.
+ */
+export function asArgument(text: string): string {
+  return Buffer.from(text, "utf8").toString("utf8");
+}
+
 /** Runs `paseo <args>` and parses its `--json` output. Never rejects. */
 export function runPaseo(args: readonly string[], env: NodeJS.ProcessEnv, limits: CliLimits): Promise<CliResult> {
   return new Promise((resolve) => {

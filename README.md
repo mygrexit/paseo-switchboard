@@ -245,7 +245,8 @@ creates one, with the same headers and checks as the other requests, the rate li
 - `expiresIn` is mandatory, in Paseo's duration form (`7d`, `12h`, `2h30m`, or seconds), at most the
   maximum expiry.
 - `provider` (`provider/model`) and `mode` must be exactly a pair approved for the project.
-- `prompt` is at most 4096 bytes, `name` at most 80 characters.
+- `prompt` is at most 4096 bytes, `name` at most 80 characters. An unpaired surrogate in either is
+  replaced by U+FFFD, as it would reach Paseo's CLI anyway.
 
 Over the cap the answer is `429`; every other refused check, and a failed CLI call, get the same `404`.
 Switchboard calls `paseo schedule create` without a shell: `--cwd`, `--cron`, `--timezone` if given,
