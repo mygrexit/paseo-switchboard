@@ -32,7 +32,7 @@ export interface MessageOutcome {
   response: Response;
   targetProject: string | null;
   reason: DecisionReason | null;
-  /** More for the log line: a shortened Paseo error, what became of a discarded agent. */
+  /** More for the log line: a Paseo error's code or class name, what became of a discarded agent. */
   detail: string | null;
 }
 

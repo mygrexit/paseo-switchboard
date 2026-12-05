@@ -1,7 +1,8 @@
-// Every log line the plugin writes is built here. Lines carry IDs, fixed words and shortened
-// Paseo error messages, never answer text, message text or a secret. A line about a stage-1 run or
-// a stage-2 or stage-3 request carries no error message at all, only `failureOf`: Paseo may repeat
-// a request's text in its errors, and a run's answer is never logged.
+// Every log line the plugin writes is built here. Lines carry IDs and fixed words, never answer
+// text, message text or a secret. A line that describes an error carries only `failureOf`, the
+// error's code or class name, and nothing from its message, its stack or a path: an error from
+// Paseo, Node or the file system can repeat a request's text, a token or a path in its message.
+// Nothing in this file reads an error's message.
 
 import { randomBytes } from "node:crypto";
 import type { PairNoteKind } from "../shared/rpc";
@@ -12,16 +13,8 @@ import type { Effect } from "./gate";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
 
 const PREFIX = "switchboard:";
-const ERROR_LIMIT = 160;
 
-/** The first line of an error's message, shortened. */
-function brief(error: unknown): string {
-  const message = error instanceof Error ? error.message : "unknown error";
-  const line = message.split("\n", 1)[0] ?? "";
-  return line.length > ERROR_LIMIT ? `${line.slice(0, ERROR_LIMIT)}…` : line;
-}
-
-/** An error code or class name a request's log line may carry. */
+/** An error code or class name a log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 const codeOf = (error: unknown): unknown =>
@@ -34,7 +27,7 @@ export function errorCode(error: unknown): string | null {
 }
 
 /**
- * An error as a request's log line carries it: a fixed word with the error's code, or else its class
+ * An error as every log line carries it: a fixed word with the error's code, or else its class
  * name, when that is a plain word or a whole number. Never its message.
  */
 function failureOf(error: unknown): string {
@@ -142,8 +135,8 @@ const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): stri
 
 /** Stage-2 log lines. */
 export const stage2Text = {
-  storeRefused: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${brief(error)}`,
-  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${brief(error)}`,
+  storeRefused: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${failureOf(error)}`,
+  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
   tokenSet: `${PREFIX} a new service token was set`,
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
   settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
@@ -151,7 +144,10 @@ export const stage2Text = {
   pendingAtStop: (projectId: string, detail: string) => `${PREFIX} at stop, project ${projectId}: ${detail}`,
 };
 
-/** Why the private folder or one of its files is refused: paths and a uid, never a file's content. */
+/**
+ * Why the private folder or one of its files is refused: paths and a uid, never a file's content.
+ * These are the messages of the store's own errors; no log line carries them.
+ */
 export const storeText = {
   notAFolder: (dir: string) => `${dir} is a symlink or not a folder`,
   symlink: (path: string) => `${path} is a symlink`,
@@ -187,9 +183,9 @@ export const listenerText = {
   listening: (target: { address: string; port: number }) => `${PREFIX} listening on ${where(target)}`,
   closed: (target: { address: string; port: number }) => `${PREFIX} stopped listening on ${where(target)}`,
   notListening: (target: { address: string; port: number }, error: unknown) =>
-    `${PREFIX} cannot listen on ${where(target)}, the listener stays off: ${brief(error)}`,
+    `${PREFIX} cannot listen on ${where(target)}, the listener stays off: ${failureOf(error)}`,
   serverError: (target: { address: string; port: number }, error: unknown) =>
-    `${PREFIX} listener on ${where(target)}: ${brief(error)}`,
+    `${PREFIX} listener on ${where(target)}: ${failureOf(error)}`,
   invalidTarget: (problem: "missing" | "address" | "port") =>
     problem === "missing"
       ? `${PREFIX} stage 2 is on but the listen address or port is not set, the listener stays off`
@@ -595,7 +591,7 @@ export const replyText = {
 
 /** RPC failures: the line for the log and the fixed text the settings screen gets. */
 export const rpcText = {
-  failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${brief(error)}`,
+  failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${failureOf(error)}`,
   agentsUnlisted: "The agents could not be listed",
   listsUnread: "Paseo's projects and providers could not be read",
   settingsUnread: "The settings could not be read; see the plugin log",
@@ -611,7 +607,7 @@ export const rpcText = {
   /** The owner deleted an agent schedule on the settings screen. */
   scheduleDeleted: (scheduleId: string, removeFailed: unknown) =>
     `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen` +
-    (removeFailed === null ? "" : `; its entry not removed: ${brief(removeFailed)}`),
+    (removeFailed === null ? "" : `; its entry not removed: ${failureOf(removeFailed)}`),
 };
 
 /** The settings screen's note on a pair rule that cannot work, one per reason. */
