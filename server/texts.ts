@@ -456,6 +456,8 @@ export const rpcText = {
   scheduleNotDeleted: "The schedule could not be deleted; see the plugin log",
   /** A CLI call of an RPC that failed: what failed, never the CLI's message. */
   cliFailed: (name: string, command: "ls" | "delete", why: CliFailure) => `${PREFIX} ${name} failed: ${detailText.cli(command, why)}`,
+  /** A detail of an RPC that succeeded, built by `detailText` as for a request's line. */
+  detail: (name: string, detail: string) => `${PREFIX} ${name}: ${detail}`,
   /** The owner deleted an agent schedule on the settings screen. */
   scheduleDeleted: (scheduleId: string, removeFailed: unknown) =>
     `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen` +

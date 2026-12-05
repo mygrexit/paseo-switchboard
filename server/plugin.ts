@@ -102,8 +102,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     let rows: ReadonlyMap<string, ListedSchedule> | null = null;
     if (store.agentSchedules().length > 0) {
       const read = await readCurrent(rpcCli(store));
-      if (read.ok) rows = read.rows;
-      else log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
+      if (!read.ok) log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
+      else {
+        rows = read.rows;
+        if (read.dropped !== null) log(rpcText.detail(agentSchedulesRpc.name, read.dropped));
+      }
     }
     return {
       schedules: store.agentSchedules().map(({ id, projectId, createdBy, created, expiresAt }) => {

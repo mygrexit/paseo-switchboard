@@ -4,6 +4,7 @@
 // from the plugin's own list reach the CLI, and never anything an agent sent.
 import { runPaseo, type CliFailure, type CliLimits } from "./cli";
 import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
+import { detailText } from "./texts";
 
 /** One row of `paseo schedule ls --json`, reduced to what the plugin uses. Never a prompt. */
 export interface ListedSchedule {
@@ -33,10 +34,11 @@ export type Current =
       current: CurrentSchedule[];
       /** Every row Paseo listed, by ID. */
       rows: ReadonlyMap<string, ListedSchedule>;
-      /** The IDs dropped from the plugin's list as gone or completed. */
-      dropped: string[];
-      /** Why they could not be dropped; null when they were, or there were none. */
-      dropFailed: unknown;
+      /**
+       * What became of the entries Paseo no longer lists or lists as completed, for the caller's log;
+       * null when there were none. Every caller logs it.
+       */
+      dropped: string | null;
     }
   | { ok: false; why: CliFailure };
 
@@ -104,7 +106,7 @@ export async function readCurrent(deps: CliDeps): Promise<Current> {
       dropFailed = error;
     }
   }
-  return { ok: true, current, rows, dropped: [...stale], dropFailed };
+  return { ok: true, current, rows, dropped: detailText.dropped([...stale], dropFailed) };
 }
 
 export type Deleted = { ok: true; removeFailed: unknown } | { ok: false; why: CliFailure };

@@ -141,7 +141,7 @@ export async function newSchedule(
   if (counted(deps.store.agentSchedules()) >= rules.cap) {
     const read = await readCurrent(cli);
     if (!read.ok) return refused("over-cap", detailText.cli("ls", read.why), RESPONSES.tooMany);
-    dropped = detailText.dropped(read.dropped, read.dropFailed);
+    dropped = read.dropped;
     if (counted(read.current.map((c) => c.entry)) >= rules.cap) return refused("over-cap", dropped, RESPONSES.tooMany);
   }
 

@@ -296,7 +296,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       nextRunAt: listed.nextRunAt,
       expiresAt: entry.expiresAt,
     }));
-    return decided(RESPONSES.listed(schedules), null, detailText.dropped(read.dropped, read.dropFailed));
+    return decided(RESPONSES.listed(schedules), null, read.dropped);
   }
 
   /** DELETE /schedules/<id>: only an agent schedule recorded for the sender's project reaches the CLI. */
