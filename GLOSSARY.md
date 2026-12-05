@@ -123,8 +123,9 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
   deleting a schedule, writing a thread record and a push to the owner are not effects.
 - **Refusal by rule**: a refusal because stage 2 or stage 3 is off, the pair, thread or placement does
-  not allow the request, or the settings are unknown. Every refusal by rule has the same 404 body;
-  `400`, `413` and `429` are kept for the body, its size, the rate limit and the cap.
+  not allow the request, the recipient of a send is no longer open, the settings are unknown, or the
+  plugin is stopping. Every refusal by rule has the same 404 body; `400`, `413` and `429` are kept for the
+  body, its size, the rate limit and the cap.
 
 ## Everywhere
 

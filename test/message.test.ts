@@ -221,7 +221,7 @@ test("the record is written only after the placement check, never with the creat
   const thread = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
   assert.equal(created(host)[0]!.metadata, undefined, "no metadata in the create call");
   const order = host.calls.filter((c) => c.id === thread).map((c) => c.op);
-  assert.deepEqual(order, ["agent.refresh", "agent.setMetadata", "agent.send"]);
+  assert.deepEqual(order, ["agent.refresh", "agent.setMetadata", "agent.refresh", "agent.send"]);
   assert.deepEqual(Object.keys(host.ops("agent.setMetadata")[0]!.arg as object), ["switchboard/thread"]);
 });
 
@@ -232,7 +232,7 @@ test("the text reaches the new agent only after the placement check and the reco
   assert.equal(created(host)[0]!.prompt, undefined, "no prompt in the create call");
   assert.ok(!JSON.stringify(created(host)[0]).includes(text), "the text is nowhere in the create call");
   const order = host.calls.filter((c) => c.op === "agent.create" || c.id === thread).map((c) => c.op);
-  assert.deepEqual(order, ["agent.create", "agent.refresh", "agent.setMetadata", "agent.send"]);
+  assert.deepEqual(order, ["agent.create", "agent.refresh", "agent.setMetadata", "agent.refresh", "agent.send"]);
   const sent = host.ops("agent.send");
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.id, thread);

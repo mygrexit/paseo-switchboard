@@ -149,9 +149,9 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
   }
 
   // Only now does the text leave the plugin: into the agent that is placed in B and holds its
-  // record, while the pair rule it was created under is still the one saved. Paseo's queue without
-  // a sending agent ID never touches a pending permission.
-  const beforeSend = await deps.gate({ effect: "send-message", ...pair });
+  // record and is still open, while the pair rule it was created under is still the one saved.
+  // Paseo's queue without a sending agent ID never touches a pending permission.
+  const beforeSend = await deps.gate({ effect: "send-message", ...pair, recipient: agentId });
   if (beforeSend !== null) return refused(beforeSend.reason, target.projectId, `${beforeSend.detail}; ${await discard(deps, agentId, true)}`);
   let sending: Promise<unknown> | undefined;
   try {

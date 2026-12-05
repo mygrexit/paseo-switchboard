@@ -208,3 +208,87 @@ test("settings unreadable at the effect: no agent create, no message send, no re
     await refusedWithoutCli(cli, await create(), 404, "settings unreadable before the CLI create", port);
   });
 });
+
+/** Archives `archived` right after each metadata write, as the owner (or a project removal) could. */
+function archiveAfterRecordWrite(host: Host, archived: (id: string) => string) {
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const agent = ref(id);
+    return {
+      ...agent,
+      async setMetadata(patch: Parameters<typeof agent.setMetadata>[0]) {
+        await agent.setMetadata(patch);
+        host.agents.get(archived(id))!.archivedAt ??= "2026-12-05T11:00:00.000Z";
+      },
+    };
+  };
+}
+
+// Found by the request model (#46): the recipient of a send was last looked at before the record
+// write; archived in between, it still got the text. The recipient is looked at again right before
+// the settings read of the send.
+test("a message's agent archived while its record is written gets no text, and the answer is the common 404", async (t) => {
+  const { host, post, refusal } = await ready(t);
+  archiveAfterRecordWrite(host, (id) => id);
+  const answer = await post({ to: "Beta", text: "hello into an archived agent" });
+  assert.equal(answer?.status, 404);
+  assert.equal(answer?.body, await refusal());
+  assert.deepEqual(sentTexts(host), [], "no text sent");
+  assert.ok(host.logs.some((line) => line.includes("(recipient-gone)")), "the log line names the reason");
+});
+
+test("a reply whose original chat is archived while the reply is counted is discarded, not sent", async (t) => {
+  const { host, post } = await ready(t);
+  const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
+  const holder = JSON.parse(opened!.body).thread as string;
+  const before = sentTexts(host).length;
+  archiveAfterRecordWrite(host, () => "agent-1");
+  const answer = await post({ text: "reply into an archived chat" }, "/reply", holder);
+  // As for a chat archived before the reply: accepted, counted and discarded.
+  assert.equal(answer?.status, 202);
+  assert.equal(sentTexts(host).length, before, "no reply sent");
+  assert.equal((host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies, 1, "the reply stays counted");
+  assert.ok(host.logs.some((line) => line.includes("reply discarded, the original chat agent-1 is archived")));
+});
+
+// Found by the request model (#46): a request whose settings read before its effect was still under
+// way when the plugin stopped went on to the effect after the stop, next to the plugin started anew
+// (Paseo ends the old process only seconds later). A stopped plugin reaches no effect.
+test("a request under way when the plugin stops reaches no effect", async (t) => {
+  await t.test("no paseo schedule create", async (t) => {
+    const { host, cli, create, stop } = await readyStage3(t);
+    const list = host.paseo.projects.list;
+    // The project list is the last Paseo call before the settings read of the CLI create.
+    host.paseo.projects.list = async () => {
+      const listed = await list();
+      host.hang.settingsRead = true;
+      return listed;
+    };
+    const answer = create().catch(() => null);
+    await waitFor(() => host.ops("projects.list").length === 1, "the request reached its settings read");
+    await stop();
+    host.hang.settingsRead = false;
+    host.releaseSettingsReads();
+    await answer;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(creates(cli), [], "no CLI create after the stop");
+  });
+  await t.test("no agent create", async (t) => {
+    const { host, headers, port, stop } = await readyStage3(t, { pairs: [A_TO_B] });
+    const list = host.paseo.projects.list;
+    // The project list is the last Paseo call before the settings read of the agent create.
+    host.paseo.projects.list = async () => {
+      const listed = await list();
+      host.hang.settingsRead = true;
+      return listed;
+    };
+    const answer = send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello across a stop" }) }).catch(() => null);
+    await waitFor(() => host.ops("projects.list").length === 1, "the request reached its settings read");
+    await stop();
+    host.hang.settingsRead = false;
+    host.releaseSettingsReads();
+    await answer;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(host.ops("agent.create"), [], "no agent created after the stop");
+  });
+});
