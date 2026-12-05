@@ -20,8 +20,9 @@ Everything else is minor and does not hold up a release.
 - **The spec too.** Do the GLOSSARY definitions the diff relies on allow a blocker? Tests follow the spec and
   confirm it, so a definition that allows a blocker is a finding as code would be.
 - **Own mark.** Is everything the plugin reads back from Paseo and acts on as its own (metadata, a thread record,
-  a stored entry, a schedule found in a list) recognised by a value the plugin generated and stored before its
-  write, compared with the stored value, and bound to its holder and sender? Fields an agent or the owner can
+  a stored entry, a schedule found in a list) recognised by a value the plugin generated before its write and
+  either stored or signed with its secret, checked against the stored value or by its signature, and bound to
+  its holder and sender (for a schedule, the signature is over its project)? Fields an agent or the owner can
   reproduce, or the value's form, recognise nothing.
 - **Check before effect.** Does every check (identity, pair, placement, limits) finish before the first effect
   outside the plugin: an agent created, a prompt sent, a schedule written, a push?
