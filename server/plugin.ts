@@ -1,10 +1,12 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
-import { sha256 } from "./badge";
 import { settingsDefinition } from "../shared/settings";
 import { listOpenAgents } from "./agents";
+import { sha256 } from "./badge";
+import { DEFAULT_LISTENER_LIMITS } from "./listener";
+import { DEFAULT_REQUEST_LIMITS } from "./requests";
 import { SCHEDULE_LABEL, createStage1 } from "./stage1";
-import { createStage2 } from "./stage2";
+import { createStage2, type Stage2Limits } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
 import { log, rpcText, stage2Text } from "./texts";
 
@@ -15,6 +17,8 @@ export interface PluginDeps {
   env?: NodeJS.ProcessEnv;
   /** The user the private folder must belong to; replaceable for tests. */
   uid?: number;
+  /** Listener timeouts and the time limit for Paseo calls in a request; replaceable for tests. */
+  limits?: Partial<Stage2Limits>;
 }
 
 /** The private store, or null when the folder was refused (stage 2 then stays off). */
@@ -32,7 +36,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const store = openStore(deps);
   const settings = server.registerSettings(settingsDefinition);
   const stage1 = createStage1({ settings, notifications: server.notifications, now });
-  const stage2 = createStage2({ store, settings });
+  const limits = { ...DEFAULT_LISTENER_LIMITS, ...DEFAULT_REQUEST_LIMITS, ...deps.limits };
+  const stage2 = createStage2({ store, settings, now, limits });
 
   const removers = [
     server.addHook("agent.turn.after", (event, { paseo }) => {
@@ -83,7 +88,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   return async () => {
+    // The listener first: Paseo disposes the Paseo API before it runs this cleanup.
+    const closing = stage2.close();
     for (const remove of removers) remove();
-    await stage2.close();
+    await closing;
   };
 }

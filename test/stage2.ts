@@ -26,13 +26,14 @@ export interface Started {
 
 /** Starts the plugin; the host's temporary folder is PASEO_HOME. The plugin stops after the test. */
 export function start(t: TestContext, settings: unknown = {}, deps: PluginDeps = {}, host: Host = createHost()): Started {
-  t.after(() => host.restoreConsole());
-  t.after(() => rmSync(host.dir, { recursive: true, force: true }));
   void host.setSettings(settings);
   const cleanup = createPlugin(host.server, { now: () => new Date(NOW), env: { PASEO_HOME: host.dir }, ...deps });
   let stopped: Promise<void> | null = null;
   const stop = () => (stopped ??= Promise.resolve(cleanup()));
+  // After hooks run in order: stop first, so its log lines are still captured.
   t.after(stop);
+  t.after(() => host.restoreConsole());
+  t.after(() => rmSync(host.dir, { recursive: true, force: true }));
   return { host, stop };
 }
 

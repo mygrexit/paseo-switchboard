@@ -1,0 +1,124 @@
+// The stage-2 HTTP listener: plain `node:http`, bound to the one address and port the owner set,
+// with request and header timeouts. It knows nothing about requests beyond handing them on; a
+// handler that throws is answered by the handler's own catch (see `requests.ts`).
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { BlockList, isIP } from "node:net";
+import { listenerText, log } from "./texts";
+
+export interface ListenerLimits {
+  /** Time for a client to send its headers. */
+  headersTimeoutMs: number;
+  /** Time for a client to send its whole request. */
+  requestTimeoutMs: number;
+  /** How often Node checks the two timeouts above. */
+  checkIntervalMs: number;
+  /** Idle time before a kept-alive connection is closed. */
+  keepAliveTimeoutMs: number;
+}
+
+export const DEFAULT_LISTENER_LIMITS: ListenerLimits = {
+  headersTimeoutMs: 5_000,
+  requestTimeoutMs: 10_000,
+  checkIntervalMs: 1_000,
+  keepAliveTimeoutMs: 1_000,
+};
+
+export interface ListenTarget {
+  address: string;
+  port: number;
+}
+
+/** Addresses that bind every interface; refused, so the listener is reachable only where the owner chose. */
+const UNSPECIFIED = new BlockList();
+UNSPECIFIED.addAddress("0.0.0.0", "ipv4");
+UNSPECIFIED.addAddress("::", "ipv6");
+
+/** Why an address or port from the settings is not used. */
+export type TargetProblem = "missing" | "address" | "port";
+
+/** The target the settings name, or why there is none. Only IP literals of one interface are accepted. */
+export function listenTarget(address: string | null, port: number | null): ListenTarget | TargetProblem {
+  if (address === null || address === "" || port === null) return "missing";
+  const family = isIP(address);
+  if (family === 0 || UNSPECIFIED.check(address, family === 4 ? "ipv4" : "ipv6")) return "address";
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return "port";
+  return { address, port };
+}
+
+const sameTarget = (a: ListenTarget | null, b: ListenTarget | null) =>
+  a === b || (a !== null && b !== null && a.address === b.address && a.port === b.port);
+
+type Handler = (req: IncomingMessage, res: ServerResponse) => void;
+
+export function createListener(limits: ListenerLimits, handler: Handler) {
+  let current: { target: ListenTarget; server: Server } | null = null;
+  let shutDown = false;
+
+  function close(server: Server): Promise<void> {
+    return new Promise((resolve) => {
+      server.close(() => resolve());
+      server.closeAllConnections();
+    });
+  }
+
+  function open(target: ListenTarget): Promise<Server | null> {
+    const server = createServer(
+      {
+        headersTimeout: limits.headersTimeoutMs,
+        requestTimeout: limits.requestTimeoutMs,
+        connectionsCheckingInterval: limits.checkIntervalMs,
+        keepAliveTimeout: limits.keepAliveTimeoutMs,
+      },
+      handler,
+    );
+    return new Promise((resolve) => {
+      // Attached before `listen`: an unhandled 'error' event would end the plugin process.
+      const failed = (error: Error) => {
+        log(listenerText.notListening(target, error));
+        server.close();
+        resolve(null);
+      };
+      server.once("error", failed);
+      try {
+        server.listen({ host: target.address, port: target.port, exclusive: true }, () => {
+          server.off("error", failed);
+          server.on("error", (error) => log(listenerText.serverError(target, error)));
+          log(listenerText.listening(target));
+          resolve(server);
+        });
+      } catch (error) {
+        failed(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  async function closeCurrent(): Promise<void> {
+    if (!current) return;
+    const { server, target } = current;
+    current = null;
+    await close(server);
+    log(listenerText.closed(target));
+  }
+
+  return {
+    /**
+     * Listens on `target`, or nowhere for null. The same target keeps the running listener; any
+     * other closes it first. Never rejects. Callers run one move at a time.
+     */
+    async moveTo(target: ListenTarget | null): Promise<void> {
+      if (shutDown || sameTarget(current?.target ?? null, target)) return;
+      await closeCurrent();
+      if (target === null) return;
+      const server = await open(target);
+      if (!server) return;
+      current = { target, server };
+      // A shutdown while this one was opening closes it right away.
+      if (shutDown) await closeCurrent();
+    },
+    /** Closes the listener for good; later moves do nothing. */
+    async shutdown(): Promise<void> {
+      shutDown = true;
+      await closeCurrent();
+    },
+  };
+}

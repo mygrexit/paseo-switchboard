@@ -112,7 +112,58 @@ export const stage2Text = {
   storeRefused: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${brief(error)}`,
   applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${brief(error)}`,
   tokenSet: `${PREFIX} a new service token was set`,
+  settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
 };
+
+const where = (target: { address: string; port: number }) =>
+  target.address.includes(":") ? `[${target.address}]:${target.port}` : `${target.address}:${target.port}`;
+
+/** Listener log lines. */
+export const listenerText = {
+  listening: (target: { address: string; port: number }) => `${PREFIX} listening on ${where(target)}`,
+  closed: (target: { address: string; port: number }) => `${PREFIX} stopped listening on ${where(target)}`,
+  notListening: (target: { address: string; port: number }, error: unknown) =>
+    `${PREFIX} cannot listen on ${where(target)}, the listener stays off: ${brief(error)}`,
+  serverError: (target: { address: string; port: number }, error: unknown) =>
+    `${PREFIX} listener on ${where(target)}: ${brief(error)}`,
+  invalidTarget: (problem: "missing" | "address" | "port") =>
+    problem === "missing"
+      ? `${PREFIX} stage 2 is on but the listen address or port is not set, the listener stays off`
+      : problem === "address"
+        ? `${PREFIX} the listen address is not the IP address of one interface, the listener stays off`
+        : `${PREFIX} the listen port is not a number from 1 to 65535, the listener stays off`,
+};
+
+/** Why a request was refused before its sender was known; fixed words for the log. */
+export type RefusalReason =
+  | "no-paseo-api"
+  | "no-route"
+  | "service-token"
+  | "badge"
+  | "unknown-agent"
+  | "archived-agent"
+  | "no-project";
+
+/**
+ * Stage-2 request log lines: time, sender agent and project when known, response code. Never a
+ * header value the plugin did not establish itself, never a badge, token or message text.
+ */
+export const requestText = {
+  refused: (time: string, status: number, reason: RefusalReason) => `${PREFIX} ${time} request refused (${reason}): ${status}`,
+  identified: (time: string, sender: { agentId: string; projectId: string }, status: number) =>
+    `${PREFIX} ${time} request from agent ${sender.agentId} of project ${sender.projectId}: ${status}`,
+  failed: (time: string, error: unknown) => `${PREFIX} ${time} request failed, answered 404: ${brief(error)}`,
+};
+
+/**
+ * Every status and body the listener answers with. One body per status, so that all refusals of
+ * a kind are byte-identical and none carries a badge, token, secret or message text.
+ */
+export const RESPONSES = {
+  notFound: { status: 404, body: '{"error":"not found"}' },
+  unavailable: { status: 503, body: '{"error":"unavailable"}' },
+} as const;
+export type Response = (typeof RESPONSES)[keyof typeof RESPONSES];
 
 /** RPC failures: the line for the log and the fixed text the settings screen gets. */
 export const rpcText = {

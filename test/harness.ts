@@ -76,6 +76,8 @@ function continues(previous: TimelineEntry, next: TimelineEntry): boolean {
   return !isTrigger(next.item);
 }
 
+const ORIGINAL_CONSOLE = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+
 export function createHost() {
   const dir = mkdtempSync(join(tmpdir(), "switchboard-test-"));
   const hooks = new Map<string, Handler[]>();
@@ -308,7 +310,9 @@ export function createHost() {
 
   // Console output is what Paseo shows as the plugin's log; collect it.
   const logs: string[] = [];
-  const original = { log: console.log, info: console.info, warn: console.warn, error: console.error };
+  // Restoring always goes back to the console as it was when this module loaded, so that hosts
+  // restored in any order never leave the console captured.
+  const original = ORIGINAL_CONSOLE;
   for (const method of ["log", "info", "warn", "error"] as const) {
     console[method] = (...args: unknown[]) => {
       logs.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
