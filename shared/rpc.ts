@@ -25,8 +25,11 @@ export const setTokenRpc = defineRpc({
   output: z.object({ set: z.literal(true) }),
 });
 
-/** Why the stage-2 listener is not listening; `missing`, `address` and `port` are the listener's `TargetProblem`. */
-const NOT_LISTENING_REASONS = [
+/**
+ * Why the stage-2 listener is not listening; `missing`, `address` and `port` are the listener's
+ * `TargetProblem`. The one list of reasons: the server's type is derived from it.
+ */
+export const NOT_LISTENING_REASONS = [
   "store-refused",
   "settings-unread",
   "settings-invalid",
@@ -36,6 +39,8 @@ const NOT_LISTENING_REASONS = [
   "bind-failed",
   "apply-failed",
 ] as const;
+
+export type NotListeningReason = (typeof NOT_LISTENING_REASONS)[number];
 
 /**
  * The stage-2 listener as the plugin last applied the settings: off, listening on an address and

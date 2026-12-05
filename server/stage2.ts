@@ -2,9 +2,10 @@
 // is what the last applied settings say, the listener status they left, the Paseo API handed to a
 // hook or RPC, and the listener.
 import type { PluginHookContext, PluginHookRequests, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
+import type { NotListeningReason } from "../shared/rpc";
 import type { settingsDefinition } from "../shared/settings";
 import { BADGE_VARIABLE, badgeFor } from "./badge";
-import { createListener, listenTarget, type ListenTarget, type ListenerLimits, type MoveOutcome, type TargetProblem } from "./listener";
+import { createListener, listenTarget, type ListenTarget, type ListenerLimits, type MoveOutcome } from "./listener";
 import { createRequestHandler, type RequestLimits } from "./requests";
 import type { PrivateStore } from "./store";
 import { listenerText, log, stage2Text } from "./texts";
@@ -15,8 +16,8 @@ type OpenRequest = PluginHookRequests["agent.open.before"];
 
 export type Stage2Limits = ListenerLimits & RequestLimits;
 
-/** Why the listener is not listening; the settings reasons are the listener's own `TargetProblem`. */
-export type NotListeningReason = TargetProblem | "store-refused" | "settings-unread" | "settings-invalid" | "bind-failed" | "apply-failed";
+/** Why the listener is not listening: the list in `shared/rpc.ts`; a `TargetProblem` it lacks fails the typecheck. */
+export type { NotListeningReason };
 
 /** The listener as the plugin last applied the settings. A reason carries at most an error code, never a message. */
 export type ListenerStatus =
