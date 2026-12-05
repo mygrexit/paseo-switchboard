@@ -170,7 +170,7 @@ test("an RPC call hands the plugin the Paseo API too", async (t) => {
   assert.equal((await send(port)).status, 404);
 });
 
-test("only POST /message and POST /reply are routed; every other method and path gets the same 404", async (t) => {
+test("only POST /message, POST /reply and POST /schedules are routed; every other method and path gets the same 404", async (t) => {
   const port = await freePort();
   const { host } = start(t);
   await host.setSettings(on(port));
@@ -189,8 +189,17 @@ test("only POST /message and POST /reply are routed; every other method and path
     send(port, { path: "/reply?thread=x" }),
     send(port, { path: "/replies" }),
     send(port, { path: "/REPLY" }),
+    send(port, { method: "GET", path: "/schedules" }),
+    send(port, { method: "PUT", path: "/schedules" }),
+    send(port, { method: "PATCH", path: "/schedules" }),
+    send(port, { method: "DELETE", path: "/schedules" }),
+    send(port, { path: "/schedules/" }),
+    send(port, { path: "/schedules?x=1" }),
+    send(port, { path: "/schedule" }),
+    send(port, { path: "/SCHEDULES" }),
     send(port, { path: "/message" }),
     send(port, { path: "/reply" }),
+    send(port, { path: "/schedules" }),
   ]);
   for (const reply of replies) assert.equal(reply.status, 404);
   for (const reply of replies) assert.equal(reply.body, replies[0]!.body);

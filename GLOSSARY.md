@@ -6,8 +6,9 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 
 - **Run**: an agent created by a Paseo schedule. Paseo labels it `paseo.schedule-id` (and
   `paseo.schedule-run`).
-- **Enabled schedule**: a schedule whose ID is in the settings list `schedules`. Only runs of enabled
-  schedules are ever touched. An empty or blank ID enables nothing.
+- **Enabled schedule**: a schedule whose ID is in the settings list `schedules`, or a recorded agent
+  schedule (push on unless `schedules` lists it with push off). Only runs of enabled schedules are ever
+  touched. An empty or blank ID enables nothing.
 - **First answer**: the last assistant text message of a run's first turn.
 - **Silent**: the first non-empty line of the first answer, after trimming whitespace and one trailing
   full stop, compared case-insensitively, is exactly `silent`. Anything else is a **report**.
@@ -87,8 +88,19 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   any hour, a sliding window on the plugin's clock held in memory only. Messages and replies count alike. Every request whose sender was
   identified counts, whatever its answer, `429` included; the one over the limit gets `429`. Requests
   of one sending project are decided one at a time.
-- **Agent schedule**: a schedule created through stage 3. The plugin records its ID with the project
-  that owns it.
+- **Agent schedule**: a schedule created through stage 3 (`POST /schedules`). The plugin records
+  `{ id, projectId, createdBy, created, expiresAt }` in `agent-schedules.json` in the private folder; the
+  prompt is not recorded. Its project is always the creating agent's placement project.
+- **Stage-3 rules**: the entry for a project ID in the settings map `agentSchedules`:
+  `{ enabled, cap, minIntervalMinutes, maxExpiryDays, allowed: [{ provider, mode }] }`, default off, 3,
+  30, 30, empty. Only `enabled: true` turns it on; an entry that does not parse counts as off.
+- **Approved pair**: an entry of `allowed`: `provider` as "provider/model" and a mode ID, matched
+  exactly. There is no default mode.
+- **Minimum interval**: no two runs of a schedule closer than `minIntervalMinutes`, over every minute
+  from now to the expiry (plus the CLI's time limit), evaluated in Paseo's cron grammar and the
+  schedule's time zone (UTC without one) the way Paseo's scheduler finds runs. An expression without a
+  run in that window, or one outside Paseo's grammar, is refused.
+- **Cap**: agent schedules of a project counted until a minute after their recorded expiry.
 
 ## Everywhere
 

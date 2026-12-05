@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
+import { agentSchedulesRpc, listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
@@ -36,9 +36,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const now = deps.now ?? (() => new Date());
   const store = openStore(deps);
   const settings = server.registerSettings(settingsDefinition);
-  const stage1 = createStage1({ settings, notifications: server.notifications, now });
+  const stage1 = createStage1({
+    settings,
+    notifications: server.notifications,
+    now,
+    agentScheduleIds: () => new Set(store?.agentSchedules().map((s) => s.id)),
+  });
   const limits = { ...DEFAULT_LISTENER_LIMITS, ...DEFAULT_REQUEST_LIMITS, ...deps.limits };
-  const stage2 = createStage2({ store, settings, now, limits });
+  const stage2 = createStage2({ store, settings, now, limits, notifications: server.notifications, env: deps.env ?? process.env });
 
   const removers = [
     server.addHook("agent.turn.after", (event, { paseo }) => {
@@ -77,6 +82,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       log(rpcText.failed(listsRpc.name, error));
       throw new Error(rpcText.listsUnread);
     }
+  });
+
+  server.handle(agentSchedulesRpc, (_input, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    return {
+      schedules: (store?.agentSchedules() ?? []).map(({ id, projectId, createdBy, created, expiresAt }) => ({
+        id,
+        projectId,
+        createdBy,
+        created,
+        expiresAt,
+      })),
+      usable: store !== null,
+    };
   });
 
   server.handle(tokenStatusRpc, (_input, { paseo }) => {

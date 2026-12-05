@@ -21,7 +21,7 @@ const DEFAULT_MODE = "plan";
 const NONE = "";
 
 /** Paseo's projects and providers, or an error text. */
-function useLists(): { lists: Lists | null; error: string | null; refresh(): void } {
+export function useLists(): { lists: Lists | null; error: string | null; refresh(): void } {
   const fetchLists = useRpc(listsRpc);
   const [lists, setLists] = useState<Lists | null>(null);
   const [error, setError] = useState<string | null>(null);

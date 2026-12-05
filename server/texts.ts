@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
+import type { CliFailure } from "./cli";
 
 const PREFIX = "switchboard:";
 const ERROR_LIMIT = 160;
@@ -165,21 +166,37 @@ export type DecisionReason =
   | "thread-elsewhere"
   | "thread-expired"
   | "thread-used-up"
-  | "lookup-failed";
+  | "lookup-failed"
+  | "stage3-off"
+  | "bad-prompt"
+  | "prompt-too-large"
+  | "bad-name"
+  | "bad-cron"
+  | "bad-time-zone"
+  | "interval-too-short"
+  | "never-runs"
+  | "no-expiry"
+  | "expiry-too-long"
+  | "pair-not-approved"
+  | "over-cap"
+  | "cli-failed";
 
 /** What an identified request was about, for its log line. */
 export interface RequestSubject {
-  route: "message" | "reply";
+  route: "message" | "reply" | "schedule";
   /** A message's target project ID; null while unknown. Never the name the agent sent. */
   targetProject: string | null;
   /** A reply's thread; null while no valid thread record was found. */
   thread: string | null;
-  /** The text's length in UTF-8 bytes; null when there is no text. */
+  /** A created schedule's ID; null while none was created. */
+  schedule: string | null;
+  /** The length of the text, or of a schedule's prompt, in UTF-8 bytes; null when there is none. */
   textBytes: number | null;
 }
 
 function subjectText(subject: RequestSubject): string {
   if (subject.route === "reply") return `reply on ${subject.thread === null ? "no valid thread" : `thread ${subject.thread}`}`;
+  if (subject.route === "schedule") return `schedule ${subject.schedule === null ? "not created" : subject.schedule}`;
   return `message to ${subject.targetProject === null ? "no known project" : `project ${subject.targetProject}`}`;
 }
 
@@ -218,7 +235,35 @@ export const detailText = {
   /** A reply whose original chat is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
     `reply discarded, the original chat ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
+  /** A failed `paseo schedule …` call: what failed, never the CLI's message, which can repeat the prompt. */
+  cli: (command: "create" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
+  /** A create whose answer carries no usable schedule ID: the schedule may exist without a record. */
+  noScheduleId: "paseo schedule create answered without a usable schedule ID; check `paseo schedule ls` for a schedule left behind",
+  /** A created schedule that could not be recorded, and what became of it. */
+  unrecorded: (scheduleId: string, error: unknown, deleted: CliFailure | null) =>
+    `${brief(error)}; schedule ${scheduleId} ` +
+    (deleted === null ? "deleted again" : `could not be deleted, delete it by hand: ${cliFailureText(deleted)}`),
+  /** The owner's push about a new agent schedule. */
+  push: (result: PushResult) => pushResultText(result),
 };
+
+function cliFailureText(why: CliFailure): string {
+  switch (why.kind) {
+    case "not-started":
+      return `could not be started (${why.code})`;
+    case "timed-out":
+      return `gave no answer within ${why.ms} ms and was stopped`;
+    case "too-much-output":
+      return "wrote more output than allowed and was stopped";
+    case "not-json":
+      return "answered with output that is not JSON";
+    case "exit":
+      return (
+        `failed (${why.code === null ? `signal ${why.signal ?? "unknown"}` : `exit ${why.code}`}` +
+        `${why.error === null ? "" : `, ${why.error}`})`
+      );
+  }
+}
 
 /** A response: status and body. */
 export interface Response {
@@ -240,7 +285,31 @@ export const RESPONSES = {
   accepted: (thread: string): Response => ({ status: 202, body: JSON.stringify({ thread }) }),
   /** A reply was accepted, whether it was sent or discarded. */
   replied: { status: 202, body: "{}" },
+  /** A schedule was created and recorded. */
+  scheduled: (schedule: string): Response => ({ status: 202, body: JSON.stringify({ schedule }) }),
 } as const;
+
+/** The title of the owner's push about a new agent schedule when the project name is blank. */
+const NO_PROJECT_NAME = "Switchboard";
+
+/** The owner's push about a schedule an agent created: the project name and a fixed body. */
+export function schedulePushText(language: PushLanguage, projectName: string): { title: string; body: string } {
+  const title = oneLine(projectName) || NO_PROJECT_NAME;
+  return { title, body: language === "de" ? "Neuer Zeitplan von einem Agenten" : "New schedule by an agent" };
+}
+
+/** The longest name an agent may give a schedule. */
+export const SCHEDULE_NAME_LIMIT = 80;
+
+/**
+ * The name a schedule an agent created gets in Paseo: "Switchboard: " and the agent's name on one
+ * line, or the cron expression when it gave none. Never the prompt's start: names are listed back to
+ * agents, prompts never are, and prompt text goes to no argument but the last.
+ */
+export function scheduleName(name: string | null, cron: string): string {
+  const own = name === null ? "" : oneLine(name);
+  return `Switchboard: ${own === "" ? cron : own}`;
+}
 
 /** The longest title Paseo accepts for an agent. */
 const TITLE_LIMIT = 200;
