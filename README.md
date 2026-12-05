@@ -96,8 +96,41 @@ object with a string `text` gets `400`. Each project's agents may make 6 request
 one project are handled one at a time. The count is kept in memory only, so a restart of the plugin
 starts it anew.
 
-The badge secret, an installation ID and the hash of the service token are kept in
-`$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged.
+## Stage 3: schedules created by agents (off by default)
+
+With stage 2 on, a project's agents may create schedules for their own project once its switch is on
+under **Schedules by agents**. There the owner also sets, per project, the cap (3), the minimum interval
+between runs (30 minutes), the maximum expiry (30 days) and the approved provider/model/mode pairs (none).
+
+`POST /schedules` with the body `{ "prompt", "cron", "timezone"?, "expiresIn", "provider", "mode", "name"? }`
+creates one, with the same headers and checks as the other requests, the rate limit included:
+
+- The project and the working directory are always the sending agent's own project and its root; a
+  `cwd` or project field in the body is ignored.
+- `cron` is Paseo's five-field cron (numbers, `*`, ranges, lists, `*/n`, `a-b/n`), in `timezone` or
+  UTC. No two runs before the expiry may be closer than the minimum interval; the plugin checks every
+  run the way Paseo will start them, a wall-clock time repeated at the end of summer time included.
+- `expiresIn` is mandatory, in Paseo's duration form (`7d`, `12h`, `2h30m`, or seconds), at most the
+  maximum expiry.
+- `provider` (`provider/model`) and `mode` must be exactly a pair approved for the project.
+- `prompt` is at most 4096 bytes, `name` at most 80 characters.
+
+Over the cap the answer is `429`; every other refused check, and a failed CLI call, get the same `404`.
+Switchboard calls `paseo schedule create` without a shell: `--cwd`, `--cron`, `--timezone` if given,
+`--provider`, `--mode`, `--expires-in <seconds>s`, `--no-archive-on-finish`,
+`--name "Switchboard: <name, or the cron expression>"`, `--json`, then `--` and the prompt as the last
+argument. `PASEO_AGENT_ID` is removed from its environment; the call has a 30-second time limit and a
+bounded output buffer. The schedule is recorded in the private folder before the answer
+`202 { "schedule": "<id>" }`; if that fails, it is deleted again and the answer is `404`. You get one
+push, titled with the project name, "New schedule by an agent", which opens this settings page.
+
+Runs of agent schedules are tidied up like those of the schedules you enabled, with push on. The list
+**Agent schedules** on the settings page switches push off per schedule (it then appears under
+**Enabled schedules** with push off).
+
+The badge secret, an installation ID, the hash of the service token and the list of agent schedules are
+kept in `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no
+prompt is kept.
 
 ## Development
 
@@ -108,8 +141,9 @@ npm test
 npm run build:check
 ```
 
-Tests drive the plugin's server entry against a fake Paseo host (`test/harness.ts`). The build check
-compiles the plugin with Paseo's own compiler.
+Tests drive the plugin's server entry against a fake Paseo host (`test/harness.ts`); stage-3 tests put
+a fake `paseo` executable first on the plugin's `PATH` (`test/fake-paseo.ts`). The build check compiles
+the plugin with Paseo's own compiler.
 
 ## License
 
