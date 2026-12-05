@@ -172,15 +172,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /**
    * The projects an agent schedule can belong to, as the settings page knows them: those Paseo lists and
    * those the settings name, whether or not stage 3 is on for them; with the settings. Null, logged under
-   * `rpc`, when either read fails or the settings are not valid.
+   * the RPC `name`, when either read fails or the settings are not valid.
    */
-  const knownProjects = async (paseo: PaseoApi, rpc: string, ms: number) => {
+  const knownProjects = async (paseo: PaseoApi, name: string, ms: number) => {
     try {
       const [{ projects }, values] = await Promise.all([within(paseo.projects.list(), ms), settingsNow(ms)]);
       if (values === null) return null;
       return { values, projectIds: [...new Set([...projects.map((p) => p.projectId), ...projectsWithSettings(values)])] };
     } catch (error) {
-      log(rpcText.failed(rpc, error));
+      log(rpcText.failed(name, error));
       return null;
     }
   };
