@@ -10,7 +10,7 @@ import type { PluginDeps } from "../server/plugin";
 import { createHost, type Host } from "./harness";
 import type { FakePaseo } from "./fake-paseo";
 import { addRun, archivedAgents, turnAfter } from "./runs";
-import { NOW, badgeOf, dataDir, freePort, send, start } from "./stage2";
+import { NOW, badgeOf, dataDir, freePort, send, start, waitFor } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
@@ -378,6 +378,29 @@ test("a cron expression without a run before the expiry gets 404", async (t) => 
   const { create, cli, port } = await ready(t);
   await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 0 30 2 *" }), 404, "30 February", port);
   await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 9 1 1 *", expiresIn: "7d" }), 404, "1 January, seven days from 5 December", port);
+});
+
+test("the first run comes before the requested expiry; the CLI's time limit widens only the minimum interval's window", async (t) => {
+  // The request at 10:00:45 UTC; minute 1 of the hour is 10:01:00, 15 s later, minute 2 a minute
+  // after that. Paseo may expire the schedule up to 90 s after the requested expiry.
+  const cases: Array<[string, { cron: string; expiresIn: string }, number, string | null]> = [
+    ["the expiry a second after the first run", { cron: "1 * * * *", expiresIn: "16s" }, 202, null],
+    ["the expiry on the first run", { cron: "1 * * * *", expiresIn: "15s" }, 404, "never-runs"],
+    ["no run before the expiry and two a minute apart after it", { cron: "1,2 * * * *", expiresIn: "15s" }, 404, "never-runs"],
+    ["a run before the expiry and one a minute later, in the CLI's time limit after it", { cron: "1,2 * * * *", expiresIn: "16s" }, 404, "interval-too-short"],
+  ];
+  for (const [what, cadence, status, reason] of cases) {
+    await t.test(what, async (t) => {
+      const { host, create, cli, time } = await ready(t, {}, { limits: { cliMs: 90_000 } });
+      time.advance(45_000);
+      const answer = await create({ ...VALID, ...cadence });
+      const line = () => host.logs.find((l) => l.includes("request from agent agent-1"));
+      await waitFor(() => line() !== undefined, "the request's log line");
+      assert.equal(answer.status, status, `${what}; ${line()}`);
+      assert.equal(creates(cli).length, status === 202 ? 1 : 0, what);
+      if (reason !== null) assert.ok(line()!.endsWith(`: 404 (${reason})`), `${what}; ${line()}`);
+    });
+  }
 });
 
 test("blocker: a missing expiry, or one beyond the project's maximum, gets 404 and no CLI call", async (t) => {

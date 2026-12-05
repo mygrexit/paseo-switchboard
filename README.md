@@ -239,8 +239,9 @@ creates one, with the same headers and checks as the other requests, the rate li
 - The project and the working directory are always the sending agent's own project and its root; a
   `cwd` or project field in the body is ignored.
 - `cron` is Paseo's five-field cron (numbers, `*`, ranges, lists, `*/n`, `a-b/n`), in `timezone` or
-  UTC. No two runs before the expiry may be closer than the minimum interval; the plugin checks every
-  run the way Paseo will start them, a wall-clock time repeated at the end of summer time included.
+  UTC. At least one run must come before the expiry, and no two runs before the expiry may be closer
+  than the minimum interval; the plugin checks every run the way Paseo will start them, a wall-clock
+  time repeated at the end of summer time included.
 - `expiresIn` is mandatory, in Paseo's duration form (`7d`, `12h`, `2h30m`, or seconds), at most the
   maximum expiry.
 - `provider` (`provider/model`) and `mode` must be exactly a pair approved for the project.

@@ -126,9 +126,10 @@ export async function newSchedule(
   const cron = typeof fields.cron === "string" ? parseCron(fields.cron) : null;
   if (cron === null) return refused("bad-cron");
   const from = deps.now.getTime();
-  // The CLI sets the expiry on its own clock, up to one CLI time limit later; the scan covers that too.
-  const until = from + expiryMs + deps.cliLimits.cliMs;
-  const runs = spacing(cron, timeZone ?? undefined, from, until, rules.minIntervalMinutes * 60 * SECOND);
+  // The CLI sets the expiry on its own clock, up to one CLI time limit later: the first run must come
+  // before the earliest expiry, and the minimum interval holds up to the latest.
+  const window = { from, expires: from + expiryMs, until: from + expiryMs + deps.cliLimits.cliMs };
+  const runs = spacing(cron, timeZone ?? undefined, window, rules.minIntervalMinutes * 60 * SECOND);
   if (runs === "too-close") return refused("interval-too-short");
   if (runs === "never") return refused("never-runs");
 

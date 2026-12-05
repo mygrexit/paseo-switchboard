@@ -1,6 +1,6 @@
-// The minimum-interval check for agent schedules (spec #1 "Stage 3", guard rails): every run Paseo
-// would start between now and the expiry, found the way Paseo finds them, and refused when any two
-// are closer than the minimum.
+// The minimum-interval check for agent schedules (spec #1 "Stage 3", guard rails; GLOSSARY "Minimum
+// interval"): every run Paseo would start between now and the expiry, found the way Paseo finds
+// them, and refused when none comes before the expiry or any two are closer than the minimum.
 //
 // Paseo 0.18.2 and 0.19.1 read a cron expression with `@getpaseo/protocol/schedule/cron-expression`
 // and find the next run with a minute-by-minute scan over the wall clock of the schedule's time zone
@@ -162,19 +162,32 @@ function matches(cron: Cron, at: WallClock): boolean {
   return day && minute.values.has(at.minute) && hour.values.has(at.hour) && month.values.has(at.month);
 }
 
-/** How a schedule's runs up to its expiry compare with the minimum interval. */
+/** How a schedule's runs compare with its expiry and the minimum interval. */
 export type Spacing = "ok" | "too-close" | "never";
 
+/** When a schedule's runs are looked for (GLOSSARY "Minimum interval"), in milliseconds. */
+export interface RunWindow {
+  /** The request; runs come after it. */
+  from: number;
+  /** The earliest moment the schedule can expire; the first run must come before it. */
+  expires: number;
+  /** The latest moment it can expire; the minimum interval holds for every run up to it. */
+  until: number;
+}
+
 /**
- * Walks every minute after `fromMs` up to `untilMs`, as Paseo does, and stops at the first run closer
- * than `minGapMs` to the one before. The walk is bounded by the window, which the caller bounds by
- * the longest expiry; the runs counted are bounded by the window over the minimum.
+ * Walks every minute after `from` up to `until`, as Paseo does. "never" without a run before
+ * `expires`, whatever runs follow; else it stops at the first run closer than `minGapMs` to the one
+ * before. The walk is bounded by the window, which the caller bounds by the longest expiry; the runs
+ * counted are bounded by the window over the minimum.
  */
-export function spacing(cron: Cron, timeZone: string | undefined, fromMs: number, untilMs: number, minGapMs: number): Spacing {
+export function spacing(cron: Cron, timeZone: string | undefined, { from, expires, until }: RunWindow, minGapMs: number): Spacing {
   const wallClock = wallClockReader(timeZone);
   let previous: number | null = null;
   // Paseo's first run is the first matching minute after the creation.
-  for (let ms = (Math.floor(fromMs / 60_000) + 1) * 60_000; ms <= untilMs; ms += 60_000) {
+  for (let ms = (Math.floor(from / 60_000) + 1) * 60_000; ms <= until; ms += 60_000) {
+    // Paseo completes a schedule at its expiry before it starts a run due at the same moment.
+    if (previous === null && ms >= expires) return "never";
     if (!matches(cron, wallClock(ms))) continue;
     if (previous !== null && ms - previous < minGapMs) return "too-close";
     previous = ms;

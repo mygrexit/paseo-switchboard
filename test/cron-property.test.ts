@@ -1,17 +1,19 @@
-// The minimum-interval check on generated schedules (#47): `POST /schedules` is refused for a
-// too-short interval or a cron expression without a run exactly when the run times found by a plain
-// reference say so, and accepted otherwise. The reference re-states the glossary ("Minimum
+// The minimum-interval check on generated schedules (#47, #88): `POST /schedules` is refused for a
+// too-short interval or a cron expression without a first run exactly when the run times found by a
+// plain reference say so, and accepted otherwise. The reference re-states the glossary ("Minimum
 // interval") and Paseo's scheduler: it steps minute by minute from the first whole minute after the
 // request to the expiry plus the CLI's time limit, reads each minute's wall clock in the schedule's
 // time zone (UTC without one) with `Intl.DateTimeFormat`, so a wall-clock hour repeated when summer
-// time ends counts twice, and collects the minutes the expression matches. It does not use the
-// plugin's code.
+// time ends counts twice, and collects the minutes the expression matches. Without a run before the
+// request time plus the expiry the schedule never runs, whatever runs follow; otherwise no two of
+// the collected runs may be closer than the minimum. It does not use the plugin's code.
 //
 // Each case gets a project and agent of its own, so that one plugin serves every case. Besides
 // random values, the generator places requests shortly before a change of a zone's offset with the
 // expression's hour at that change, sets the minimum interval to the smallest gap between the runs
 // plus -1, 0 or 1 minute, and cuts the window to start (the request on the minute of a run) or end
-// exactly on a run.
+// exactly on a run: the minimum interval's window ends on it, or the expiry falls on it or a second
+// after it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -20,7 +22,7 @@ import { propertyOptions } from "./property";
 import { addAgent, waitFor } from "./stage2";
 import { MINUTE, VALID, creates, ready } from "./stage3";
 
-/** The CLI's time limit the plugin runs with here; the window reaches this far past the expiry. */
+/** The CLI's time limit the plugin runs with here; the minimum interval's window reaches this far past the expiry. */
 const CLI_MS = 90_000;
 const HOUR = 60 * MINUTE;
 
@@ -175,6 +177,18 @@ function twice(runs: readonly number[], timeZone: string | undefined): boolean {
   return false;
 }
 
+/**
+ * What the glossary says of a request at `now` with `expiry` seconds: never without a run before the
+ * earliest moment the schedule can expire, whatever runs follow; else too close when two of the runs
+ * up to the expiry plus the CLI's time limit (`runs`, in order) are closer than the minimum.
+ */
+function verdict(runs: readonly number[], now: number, expiry: number, minIntervalMinutes: number): "ok" | "too-close" | "never" {
+  const first = runs[0];
+  if (first === undefined || first >= now + expiry * 1000) return "never";
+  const smallest = smallestGap(runs);
+  return smallest !== null && smallest < minIntervalMinutes ? "too-close" : "ok";
+}
+
 /** The smallest gap between two runs, in minutes; null with fewer than two runs. */
 function smallestGap(runs: readonly number[]): number | null {
   let smallest: number | null = null;
@@ -260,8 +274,23 @@ const interval = fc.record({
   minutes: minIntervalMinutes,
   nearSmallestGap: fc.oneof(fc.constant(null), fc.constantFrom(-1, 0, 0, 1)),
 });
-/** Whether the window is cut short to start or end exactly on a run, and on which. */
-const onRun = fc.oneof({ arbitrary: fc.constant(null), weight: 3 }, { arbitrary: fc.nat(), weight: 1 });
+/** Whether the window is cut short to start exactly on a run, and on which. */
+const startOnRun = fc.oneof({ arbitrary: fc.constant(null), weight: 3 }, { arbitrary: fc.nat(), weight: 1 });
+/**
+ * Whether the window is cut short to end on a run, on which (the first one as often as any other),
+ * and what ends there: the minimum interval's window, so the run is its last; the expiry, so the run
+ * is no first run; or the expiry a second later, so it is one.
+ */
+const endOnRun = fc.oneof(
+  { arbitrary: fc.constant(null), weight: 3 },
+  {
+    arbitrary: fc.record({
+      run: fc.oneof(fc.constant(0), fc.nat()),
+      edge: fc.constantFrom("window" as const, "expiry" as const, "second after" as const),
+    }),
+    weight: 2,
+  },
+);
 
 const scenario = fc
   .record({
@@ -269,8 +298,8 @@ const scenario = fc
     timeZone: fc.constantFrom(...TIME_ZONES),
     maxExpiryDays,
     interval,
-    startOnRun: onRun,
-    endOnRun: onRun,
+    startOnRun,
+    endOnRun,
     /** Which change of the zone's offset the window covers, if it has any; else a random moment. */
     change: fc.option(fc.nat(), { nil: null, freq: 4 }),
     /** With a change: whether the expression's hour becomes the wall-clock hour the change leads into, or one either side. */
@@ -300,10 +329,21 @@ const scenario = fc
 
 // ---------------------------------------------------------------------------------------------
 
-test("property: POST /schedules refuses a too-short interval or a cron without a run exactly when the run times found minute by minute say so", async (t) => {
+test("property: POST /schedules refuses a too-short interval or a cron without a run before the expiry exactly when the run times found minute by minute say so", async (t) => {
   const options = propertyOptions();
   const inputs = createHash("sha256");
-  const seen = { ok: 0, "too-close": 0, never: 0, "exactly the minimum apart": 0, "a request on the minute of a run": 0, "a run at the window's end": 0, "a wall-clock time twice": 0 };
+  const seen = {
+    ok: 0,
+    "too-close": 0,
+    never: 0,
+    "runs only from the expiry on": 0,
+    "exactly the minimum apart": 0,
+    "a request on the minute of a run": 0,
+    "a run at the window's end": 0,
+    "a run at the expiry": 0,
+    "a run a second before the expiry": 0,
+    "a wall-clock time twice": 0,
+  };
   let clock = 0;
   const { host, cli, settle, create } = await ready(t, {}, { now: () => new Date(clock), limits: { cliMs: CLI_MS } });
   let run = 0;
@@ -324,26 +364,43 @@ test("property: POST /schedules refuses a too-short interval or a cron without a
           seen["a request on the minute of a run"]++;
         }
       }
+      // The expiry only gets shorter here, so it stays within the project's maximum.
       if (c.endOnRun !== null) {
-        const ends = runs.filter((ms) => ms - CLI_MS - now >= 1000);
-        const end = ends[c.endOnRun % Math.max(ends.length, 1)];
-        if (end !== undefined) {
-          expiry = (end - CLI_MS - now) / 1000;
-          runs = runs.filter((ms) => ms <= end);
-          seen["a run at the window's end"]++;
+        const { run: which, edge } = c.endOnRun;
+        const pick = (ends: number[]) => ends[which % Math.max(ends.length, 1)];
+        if (edge === "window") {
+          const end = pick(runs.filter((ms) => ms - CLI_MS - now >= 1000));
+          if (end !== undefined) {
+            expiry = (end - CLI_MS - now) / 1000;
+            seen["a run at the window's end"]++;
+          }
+        } else {
+          const after = edge === "expiry" ? 0 : 1;
+          const end = pick(runs.filter((ms) => (ms - now) / 1000 + after <= expiry));
+          if (end !== undefined) {
+            expiry = (end - now) / 1000 + after;
+            seen[edge === "expiry" ? "a run at the expiry" : "a run a second before the expiry"]++;
+          }
         }
+        const until = now + expiry * 1000 + CLI_MS;
+        runs = runs.filter((ms) => ms <= until);
       }
       if (twice(runs, c.timeZone)) seen["a wall-clock time twice"]++;
       const smallest = smallestGap(runs);
       const minIntervalMinutes =
         c.interval.nearSmallestGap === null || smallest === null ? c.interval.minutes : Math.min(Math.max(smallest + c.interval.nearSmallestGap, 5), 10080);
       inputs.update(JSON.stringify([expression, c.timeZone ?? null, c.maxExpiryDays, minIntervalMinutes, expiry, now]));
-      const expected = runs.length === 0 ? "never" : smallest !== null && smallest < minIntervalMinutes ? "too-close" : "ok";
+      const expected = verdict(runs, now, expiry, minIntervalMinutes);
       seen[expected]++;
+      if (expected === "never" && runs.length > 0) seen["runs only from the expiry on"]++;
       if (smallest === minIntervalMinutes) seen["exactly the minimum apart"]++;
       const close = runs.findIndex((ms, i) => i > 0 && ms - runs[i - 1]! < minIntervalMinutes * MINUTE);
       const evidence =
-        close > 0 ? `runs ${new Date(runs[close - 1]!).toISOString()} and ${new Date(runs[close]!).toISOString()}` : `${runs.length} runs, smallest gap ${smallest} min`;
+        expected === "never" && runs.length > 0
+          ? `first run ${new Date(runs[0]!).toISOString()}, not before the expiry`
+          : close > 0
+            ? `runs ${new Date(runs[close - 1]!).toISOString()} and ${new Date(runs[close]!).toISOString()}`
+            : `${runs.length} runs, smallest gap ${smallest} min`;
 
       // A project and agent of its own for each case, so that neither the rate limit nor the cap ever decides.
       run++;
