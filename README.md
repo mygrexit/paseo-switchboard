@@ -143,6 +143,14 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 Each run is handled at most once, also across restarts: the plugin marks it with the metadata entry
 `switchboard/handled` before it acts.
 
+Paseo offers no lock on an agent or a workspace, so two short windows remain, each lasting seconds and
+only for a run that answered `silent` on an enabled schedule:
+
+- Switchboard reads the run's state, then writes its marker, then archives it; each of these Paseo calls
+  may take up to 10 seconds. A reply you send into that run in between is archived with it.
+- Before it archives the run's workspace, Switchboard lists the agents open in it. An agent that starts
+  in that workspace between the list and the archive is not seen.
+
 ## Stage 2: messages between projects (off by default)
 
 Stage 2 delivers new messages and their replies. Turned on under **Settings → Switchboard → Messages
@@ -154,8 +162,11 @@ between projects**, it:
 - accepts a request only with the service token set on the same page (`Authorization: Bearer …`), the
   agent's ID in `X-Switchboard-Agent` and its badge in `X-Switchboard-Badge`.
 
-Agents reach the listener only through Agent Vault, which adds the service token. Agents already open
-when stage 2 is turned on get their badge only once Paseo opens them again.
+Agents reach the listener only through Agent Vault, which adds the service token. The
+[Agent Vault for Infisical](https://github.com/mygrexit/paseo-infisical-agent-vault) plugin gives each
+project's agents an Agent Vault session for the services you pick per project, so Switchboard's listener
+can be one of them. Agents already open when stage 2 is turned on get their badge only once Paseo opens
+them again.
 
 `POST /message` with the body `{ "to": "<Paseo project name>", "text": "…" }` (at most 4096 bytes of
 text) sends a message to another project, if the owner allowed that pair under **Allowed pairs**.
