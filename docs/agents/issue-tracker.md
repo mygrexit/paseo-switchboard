@@ -1,8 +1,9 @@
-# Issue tracker: GitHub (REST only)
+# Issue tracker: GitHub (REST, one GraphQL mutation)
 
 Issues and specs for this repo live as GitHub issues in `mygrexit/paseo-switchboard`. The token in this
-environment has no GraphQL scopes, so `gh issue …` and `gh pr …` do not work. Use the REST API through `gh api`,
-always prefixed with `AV_DEFAULT=AGENT_VAULT_PROXY`. Never print or log the values of `AV_*` variables.
+environment lacks the scopes `gh issue …` and `gh pr …` need, so those commands fail. Use the REST API through
+`gh api`, always prefixed with `AV_DEFAULT=AGENT_VAULT_PROXY`; the one exception is marking a pull request ready
+(below). Never print or log the values of `AV_*` variables.
 
 In the commands below, `R=repos/mygrexit/paseo-switchboard` and `GH="AV_DEFAULT=AGENT_VAULT_PROXY gh api"`
 are shorthand; write the commands out in full.
@@ -30,6 +31,11 @@ mention of the tools that wrote the text. Write multi-line bodies to a file unde
   label, write `{"labels": []}` to a file under `tmp/` and send it with `--input <file>`.
 - **Close**: comment first, then `$GH --method PATCH $R/issues/<n> -f state=closed -f state_reason=completed`
   (`not_planned` for won't-fix).
+- **Open a pull request**: `$GH --method POST $R/pulls -f title="..." -f head=<branch> -f base=main -F draft=true -F body=@tmp/pr/<branch>.md`.
+- **Mark a pull request ready**: REST answers `PATCH $R/pulls/<n> -F draft=false` with 200 and leaves the pull
+  request a draft. Use the GraphQL mutation with the pull request's `node_id` (`$GH $R/pulls/<n> --jq .node_id`):
+  `$GH graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: "<node_id>"}) { pullRequest { isDraft } } }'`.
+  Confirm `isDraft` is `false` in the answer.
 
 ## Pull requests as a triage surface
 

@@ -1,0 +1,35 @@
+# Testing: helpers and gotchas
+
+Tests reach the plugin through `server/plugin` only (`npm run check:rules`). The helpers below do the setup;
+read their doc comments for the knobs. This file holds what the code does not say.
+
+## Where to start
+
+- Stage 1: `test/runs.ts` (`start`, or `open`/`close` per generated case), fake host `test/harness.ts`.
+- Stage 2: `test/stage2.ts` (`start`, `send`, `addAgent`, `badgeOf`, `waitFor`, `freePort`).
+- Stage 3: `ready` in `test/stage3.ts`, which installs the fake `paseo` from `test/fake-paseo.ts`.
+- Property tests and models: `propertyOptions()` from `test/property.ts` (`FC_SEED`, `FC_RUNS`); the request
+  model is `test/request-model.ts`.
+
+## Gotchas
+
+- **Private folder.** A test that calls `createPlugin` itself passes `env: { PASEO_HOME: host.dir }`; without it
+  the plugin writes to the real `~/.paseo`. The helpers above already do this.
+- **The sweep.** Every stage-2 `start` ends with a sweep: no secret or message text in logs or bodies, every 404
+  body identical, the fake host's violations empty. Only requests sent through `send()` are swept for the values
+  they presented; texts under 5 characters and credentials under 8 are skipped, so use longer ones.
+- **Stage 1: one `start()` per test.** Each fake host captures the console, and stopping two out of order leaves it
+  captured. For a case per generated input, use `open`/`close` from `test/runs.ts` and close before the next open.
+- **Rate limit.** A test that sends more than 6 identified requests from one project raises `rateLimitPerHour`.
+- **Routes.** `test/listener.test.ts` lists paths that must answer the identity refusal; a new route updates it.
+- **GET and DELETE bodies.** Node's client sends them unframed; set `content-length` explicitly.
+- **Settings change during a turn.** Wrap the fake Paseo call the turn is in (for example
+  `host.paseo.agents.create`) and call `void host.setSettings(...)` inside the wrapper: awaiting it waits for the
+  listener to close, which waits for the turn.
+- **Holding a request in the queue.** `host.hang.create` or `host.hang.send` with small `limits.paseoCreateMs` /
+  `limits.paseoCallMs`; `host.late.send` with `host.releaseSends()` for a send that completes after its limit.
+- **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
+  host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
+- **Ports.** Stage-2 tests take ephemeral ports; the request model binds below 32768 so they do not collide.
+- **Invisible characters.** Write them as code points (`String.fromCodePoint`), not as `\uXXXX` escapes in an
+  edit: the file-writing tool can turn escapes into the literal characters.

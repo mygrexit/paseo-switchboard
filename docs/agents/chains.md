@@ -1,0 +1,24 @@
+# Chains
+
+A **chain** is a run of tickets built one on top of the other, each ticket with its own branch and its own pull
+request. It is how `/implement-spec` runs here when the owner asks for tickets as a chain: the chain's tip
+stands in for the integration branch, and no merger is needed.
+
+## Steps
+
+1. Order the tickets so every ticket comes after the tickets it builds on.
+2. Per ticket, one implementer in its own worktree. Its branch starts at the previous ticket's branch (`main`
+   for the first). It writes the pull request text to `tmp/pr/<branch>.md` in its own worktree, pushes the
+   branch, and ends its report with a handoff entry. Done when the branch is pushed and its checks are green.
+3. The main agent copies the text to `tmp/pr/` of the main checkout, opens a draft pull request against `main`,
+   and appends the handoff entry to `tmp/notes/`. The next implementer starts on that branch.
+4. After the last ticket, the code review runs over `main..<tip>`. Its findings become one more link, the
+   review fixes. Then every pull request of the chain is marked ready (see `issue-tracker.md`).
+5. Once the owner merged the chain, delete its handoff entries from `tmp/notes/`. Anything in them that stays
+   true and that the code does not say moves into the repo first (`testing.md`, `GLOSSARY.md`, a doc comment).
+
+## Pull request text
+
+The texts of pull requests #20 (a link) and #28 (the review fixes) are the model. The first lines are `Closes #<n>` and
+`Chain #<first> → #<last>: builds on #<previous PR> (contains its commits). Merge after #<previous PR>.`, then
+Summary, Evidence (test counts) and Merge Danger.
