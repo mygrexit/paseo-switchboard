@@ -65,7 +65,7 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   - `data` is a JSON object of at most 1024 bytes.
 
   Source: `S/plugins/notifications.ts:12-17`, `:292-311`. VM: open (the report push reaches the phone and opens the
-  run's chat; `refresh().project.projectName` is the name the owner sees).
+  run in the app; `refresh().project.projectName` is the name the owner sees).
 - **Notification open in the app.** Once a plugin registers `onNotificationOpen`, the declarative `open` runs only
   if every handler throws. `openSettings(id)` exists. Source: `packages/app/src/plugins/notification-open.ts:183-282`,
   `NM/plugin/dist/client/contracts.d.ts:298`. VM: open (the schedule push opens the settings screen; #12 did not
@@ -152,7 +152,7 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **Metadata.** In `setMetadata(patch)`, top-level keys replace and `null` removes. Values are stored as given,
   with no normalisation. The client needs the host feature `entityMetadata`, which 0.18.2 has. Source:
   `S/record-patch.ts:1-15`, `NM/client/dist/daemon-client-core.js:2070-2073`, `S/websocket-server.ts:2145`.
-  VM: checked (#12, thread records and the stage-1 marker). Open, and nothing depends on it: whether `refresh()`
+  VM: checked (#12, thread records and the stage-1 run record). Open, and nothing depends on it: whether `refresh()`
   right after `setMetadata` shows the write.
 - **Sending into an agent (`ref.send`).**
   - A send without `sourceAgentId` and with `activeTurnBehavior: "queue"` is queued: it waits behind a running
@@ -168,9 +168,9 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   unarchives too (`unarchive` is true unless a message sets it false, and the session's queue sets nothing). The
   old note "a queued batch carries `unarchive: false`" was read in 0.19.1 and does not hold for 0.18.2. The plugin
   checks `archivedAt` before each send, and removes a thread record before it archives the agent. A reply queued
-  behind a running turn of a chat that the owner archives before delivery would unarchive that chat. Source:
-  `S/agent/agent-prompt.ts:440-448`, `S/agent/agent-messages/delivery.ts:270`. VM: checked (#42, owner side,
-  2026-12-05: a queued delivery into an archived, idle agent unarchives it and starts a turn).
+  behind a running turn of an origin agent that the owner archives before delivery would unarchive that agent.
+  Source: `S/agent/agent-prompt.ts:440-448`, `S/agent/agent-messages/delivery.ts:270`. VM: checked (#42, owner
+  side, 2026-12-05: a queued delivery into an archived, idle agent unarchives it and starts a turn).
 - **Labels starting with `paseo.`** In 0.18.2, agents with Paseo's agent tools can set any label on agents they
   create or update, `paseo.` labels included: there is no guard. The guard (`RESERVED_AGENT_LABEL_PREFIX`) exists
   only from 0.19.1 on. Stage 1 recognises a run by `paseo.schedule-id`, so on 0.18.2 this holds only while agents
@@ -282,6 +282,6 @@ Each item is described above under its fact.
 - Archiving a run from `agent.turn.after` while the schedule service still waits on it does not mark the run failed.
 - A run's timeline has nothing before its prompt.
 - The repeated wall-clock hour at the end of summer time.
-- The schedule push opens the settings screen. The report push reaches the phone and opens the run's chat.
+- The schedule push opens the settings screen. The report push reaches the phone and opens the run in the app.
 - The owner delete on the settings screen finishes within Paseo's 30 s.
 - Agents already open when stage 2 is switched on get no badge until Paseo opens them again.

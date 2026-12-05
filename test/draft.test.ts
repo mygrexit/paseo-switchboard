@@ -57,7 +57,7 @@ test("a project without stage-3 rules starts from the defaults", () => {
 test("a save writes only the changed fields over the values saved now; a value saved elsewhere meanwhile stays", () => {
   const cap = limitField("alpha", "cap");
   const draft = withEdit(withEdit(NONE, SAVED, "listenPort", "9000"), SAVED, cap, "5");
-  // Saved elsewhere since the draft began: another rate, a switch, alpha's interval and its approved pairs.
+  // Saved elsewhere since the draft began: another rate, a switch, alpha's interval and its approved providers and modes.
   const now: Settings = {
     ...SAVED,
     rateLimitPerHour: 10,

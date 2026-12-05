@@ -109,14 +109,14 @@ const ids = (listed: { entries: Array<{ agent: { id: string } }> }) => listed.en
 
 test("the agent list never shows Paseo's internal helper agents, even when asked", async (t) => {
   const h = host(t);
-  agent(h, "chat-1");
+  agent(h, "agent-1");
   agent(h, "branch-namer", { internal: true, workspaceId: undefined });
-  assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["chat-1"]);
+  assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["agent-1"]);
 });
 
 test("the agent list leaves out agents without a placement", async (t) => {
   const h = host(t);
-  agent(h, "chat-1");
+  agent(h, "agent-1");
   agent(h, "homeless-1", { workspaceId: undefined });
-  assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["chat-1"]);
+  assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["agent-1"]);
 });

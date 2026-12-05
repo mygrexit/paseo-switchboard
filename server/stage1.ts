@@ -16,7 +16,7 @@ export function createStage1(writes: RunWriteDeps) {
     const marked = await markRun(writes, event, paseo);
     if (marked.kind === "nothing") return null;
     if (marked.kind === "unread") return stage1Text.unexpected(runId, marked.error);
-    if (marked.kind === "not-marked") return stage1Text.markerFailed(runId, marked.scheduleId, marked.error);
+    if (marked.kind === "not-marked") return stage1Text.runRecordFailed(runId, marked.scheduleId, marked.error);
     const { decision } = marked;
     const { scheduleId } = decision;
     switch (decision.row) {

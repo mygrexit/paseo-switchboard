@@ -155,8 +155,8 @@ project name, which opens the settings page.
   creates a schedule in its own project's root, whatever the body says. `cron` is Paseo's five-field
   cron, in `timezone` or UTC; at least one run must come before the expiry, and no two runs closer than
   the minimum interval. `expiresIn` is mandatory, in Paseo's form (`7d`, `12h`, `2h30m`, or seconds), at
-  most the maximum expiry. `provider` (`provider/model`) and `mode` must be an approved pair. `prompt`
-  is at most 4096 bytes, `name` at most 80 characters. Answer: `202 { "schedule": "<id>" }`.
+  most the maximum expiry. `provider` (`provider/model`) and `mode` must be an approved provider and mode.
+  `prompt` is at most 4096 bytes, `name` at most 80 characters. Answer: `202 { "schedule": "<id>" }`.
 - `GET /schedules`: `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt", "expiresAt" }] }`,
   the agent schedules of its own project, never a prompt.
 - `DELETE /schedules/<id>`: deletes one of those, `202 {}`. Agents cannot change a schedule.
@@ -185,7 +185,7 @@ while stage 2 is off, so agent schedules can always be deleted and old settings 
 
 ## What is stored
 
-The badge secret, an installation ID and the hash of the service token, in
+The secret, an installation ID and the hash of the service token, in
 `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no prompt
 is kept. Files an earlier version kept there (`agent-schedules.json`, `pending-cleanups.json`) are not
 used; you may delete them by hand.

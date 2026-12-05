@@ -6,7 +6,7 @@ import {
   agentScheduleRules,
   enabledSchedule,
   type AgentScheduleRules,
-  type ApprovedPair,
+  type ApprovedProviderMode,
 } from "../shared/settings";
 import { limitField, limitFields, rulesOf } from "./draft";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
@@ -72,9 +72,9 @@ function scheduleHint(row: AgentScheduleRow): string {
   return `${off}${cron}${next}${paused}, expires ${minute(row.expiresAt)}.`;
 }
 
-const pairKey = (pair: ApprovedPair) => `${pair.provider}|${pair.mode}`;
+const approvedKey = (entry: ApprovedProviderMode) => `${entry.provider}|${entry.mode}`;
 
-/** A project's stage-3 rules in its dialog: the switch, the limits (typed, part of the draft) and the approved pairs. */
+/** A project's stage-3 rules in its dialog: the switch, the limits (typed, part of the draft) and the approved providers and modes. */
 export function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists }) {
   const page = usePage();
   const values = page.values;
@@ -82,7 +82,7 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
   const [provider, setProvider] = useState(NONE);
   const [model, setModel] = useState(NONE);
   const [mode, setMode] = useState(NONE);
-  const [pairError, setPairError] = useState<string | null>(null);
+  const [approvedError, setApprovedError] = useState<string | null>(null);
 
   /** Saves the project's rules changed by `change`, over the rules saved now. */
   const { save } = page;
@@ -100,18 +100,18 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
   const modelOptions = [{ label: "Choose a model", value: NONE }, ...(chosen?.models ?? []).map((m) => ({ label: m.label, value: m.id }))];
   const modeOptions = [{ label: "Choose a mode", value: NONE }, ...(chosen?.modes ?? []).map((m) => ({ label: m.label, value: m.id }))];
 
-  const addPair = useCallback(() => {
+  const addApproved = useCallback(() => {
     if (provider === NONE || model === NONE || mode === NONE) {
-      setPairError("Choose a provider, a model and a mode; there is no default mode.");
+      setApprovedError("Choose a provider, a model and a mode; there is no default mode.");
       return;
     }
-    const pair: ApprovedPair = { provider: `${provider}/${model}`, mode };
-    if (rules.allowed.some((p) => pairKey(p) === pairKey(pair))) {
-      setPairError("This pair is already approved.");
+    const entry: ApprovedProviderMode = { provider: `${provider}/${model}`, mode };
+    if (rules.allowed.some((p) => approvedKey(p) === approvedKey(entry))) {
+      setApprovedError("This provider and mode are already approved.");
       return;
     }
-    setPairError(null);
-    void saveRules((r) => ({ ...r, allowed: [...r.allowed, pair] }));
+    setApprovedError(null);
+    void saveRules((r) => ({ ...r, allowed: [...r.allowed, entry] }));
   }, [provider, model, mode, rules, saveRules]);
 
   return (
@@ -139,14 +139,14 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
       <SectionSaveCard fields={limitFields(projectId)} />
       <SettingsCard>
         {rules.allowed.length === 0 ? <SettingsRow label="Nothing approved" hint="Agents cannot create schedules in this project." /> : null}
-        {rules.allowed.map((pair) => (
+        {rules.allowed.map((entry) => (
           <SettingsAction
-            key={pairKey(pair)}
-            label={pair.provider}
-            hint={`mode ${pair.mode}`}
+            key={approvedKey(entry)}
+            label={entry.provider}
+            hint={`mode ${entry.mode}`}
             actionLabel="Remove"
             disabled={page.saving}
-            onPress={() => void saveRules((r) => ({ ...r, allowed: r.allowed.filter((p) => pairKey(p) !== pairKey(pair)) }))}
+            onPress={() => void saveRules((r) => ({ ...r, allowed: r.allowed.filter((p) => approvedKey(p) !== approvedKey(entry)) }))}
           />
         ))}
         <SettingsSelect
@@ -161,8 +161,8 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
         />
         <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
         <SettingsSelect label="Mode" value={mode} options={modeOptions} onValueChange={setMode} />
-        <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={page.saving} onPress={addPair} />
-        {pairError ? <SettingsRow label="Not added" error={pairError} /> : null}
+        <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={page.saving} onPress={addApproved} />
+        {approvedError ? <SettingsRow label="Not added" error={approvedError} /> : null}
       </SettingsCard>
     </SettingsSection>
   );

@@ -24,7 +24,7 @@ export const VALID = {
   mode: "default",
   name: "Daily build check",
 };
-/** Stage 3 on for Alpha with the spec's defaults and one approved provider/mode pair. */
+/** Stage 3 on for Alpha with the spec's defaults and one approved provider and mode. */
 export const ALPHA_ON = { [ALPHA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
 /** Stage 3 on for Beta as for Alpha. */
 export const BETA_ON = { [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };

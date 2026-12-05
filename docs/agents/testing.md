@@ -26,7 +26,7 @@ such a behaviour, read the source first and update the facts in the same pull re
   they presented; texts under 5 characters and credentials under 8 are skipped, so use longer ones.
 - **Stage 1: one `start()` per test.** Each fake host captures the console, and stopping two out of order leaves it
   captured. For a case per generated input, use `open`/`close` from `test/runs.ts` and close before the next open.
-- **Stage 1: a change before a write.** `duringMarkerWrite` from `test/runs.ts` runs it while the marker is
+- **Stage 1: a change before a write.** `duringRunRecordWrite` from `test/runs.ts` runs it while the run record is
   written. Every write decides the run again: a report run reads agent, settings and timeline twice; a silent
   run that is archived reads them twice and, before its workspace, agent and settings a third time (not the
   timeline: Paseo rebuilds an archived agent's timeline), so count calls accordingly.
@@ -41,7 +41,7 @@ such a behaviour, read the source first and update the facts in the same pull re
 - **Calls before a write.** Each write of stages 2 and 3 decides its request again (`server/request-decision.ts`).
   A message's create, record write and send: `projects.list`, an `agent.refresh` of the sender, for the record
   and the send one of the new agent, then the settings read. A reply's count and send: an `agent.refresh` of the
-  replying agent, one of the original chat, then the settings read. A schedule create: the settings read, `ls`
+  replying agent, one of the origin agent, then the settings read. A schedule create: the settings read, `ls`
   (the cap), `projects.list`, the sender, the settings read again. A `DELETE /schedules/<id>`: `ls`, the
   sender, the settings read. A change made right after `projects.list` answered, or during an `ls`, is
   seen by the reads that follow. A refusal is asserted with `refusedWithoutCli` from `test/stage3.ts`;
@@ -49,7 +49,7 @@ such a behaviour, read the source first and update the facts in the same pull re
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
 - **Schedule names carry a signed mark.** Every create's `--name` ends in " #<random>.<expiry>.<signature>"
-  (`MARK_FORM` in `test/stage3.ts`), signed with the badge secret for the sender's project. Compare a create's
+  (`MARK_FORM` in `test/stage3.ts`), signed with the secret for the sender's project. Compare a create's
   arguments through `unmarked(argv)`. A schedule a test adds by hand is an agent schedule only with the name of
   a create of the same project, `nameIn(creates(cli)[n].argv)`; nothing is kept in the private folder. A create
   that failed (not one that could not start) counts toward the cap until `time.advance` passes two CLI time

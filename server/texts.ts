@@ -73,7 +73,7 @@ export type PushResult =
   | { kind: "sent" }
   | { kind: "deduplicated" }
   | { kind: "rate_limited" }
-  /** A report run decided again after its marker is no longer a report of the same schedule. */
+  /** A report run decided again after its run record is no longer a report of the same schedule. */
   | { kind: "not-sent"; reason: KeptReason }
   | { kind: "failed"; error: unknown };
 
@@ -107,8 +107,8 @@ export const stage1Text = {
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: not archived, kept by the last check before the archive (${reason})`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,
-  markerFailed: (agentId: string, scheduleId: string, error: unknown) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: the marker could not be written, nothing done: ${failureOf(error)}`,
+  runRecordFailed: (agentId: string, scheduleId: string, error: unknown) =>
+    `${PREFIX} run ${agentId} of schedule ${scheduleId}: the run record could not be written, nothing done: ${failureOf(error)}`,
   unexpected: (agentId: string, error: unknown) => `${PREFIX} stage 1 stopped for agent ${agentId}: ${failureOf(error)}`,
 };
 
@@ -277,7 +277,7 @@ export type DecisionReason =
   | "never-runs"
   | "no-expiry"
   | "expiry-too-long"
-  | "pair-not-approved"
+  | "provider-mode-not-approved"
   | "over-cap"
   | "cli-failed"
   | "unknown-schedule"
@@ -363,9 +363,9 @@ export const detailText = {
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) => `thread record of agent ${agentId} not removed: ${failureOf(error)}`,
-  /** A reply whose original chat is archived or gone: counted, answered 202, not sent. */
+  /** A reply whose origin agent is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
-    `reply discarded, the original chat ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
+    `reply discarded, the origin agent ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
   /** A failed `paseo schedule …` call: what failed, never the CLI's message, which can repeat the prompt. */
   cli: (command: "create" | "ls" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
   /** A create whose answer carries no usable schedule ID: Paseo may have made the schedule. */
@@ -477,7 +477,7 @@ function oneLine(name: string): string {
   return name.replace(NOT_ON_ONE_LINE, " ").trim();
 }
 
-/** A nonce for the markers of a framed text that the text does not contain, so it cannot close its block. */
+/** A nonce for the delimiters of a framed text that the text does not contain, so it cannot close its block. */
 export function nonceFor(text: string): string {
   for (;;) {
     const nonce = randomBytes(16).toString("hex");
@@ -487,7 +487,7 @@ export function nonceFor(text: string): string {
 
 /**
  * The texts of a new message: the started agent's title, and its prompt with the fixed framing, the
- * text between a start and an end marker carrying `nonce`, and the fixed reply hint last.
+ * text between a start and an end delimiter carrying `nonce`, and the fixed reply hint last.
  */
 export const messageText = {
   title(projectName: string): string {
@@ -510,8 +510,8 @@ export const messageText = {
 };
 
 /**
- * The text of a reply as the original chat gets it: the fixed framing naming the replying project and
- * the thread, then the text between a start and an end marker carrying `nonce`.
+ * The text of a reply as the origin agent gets it: the fixed framing naming the replying project and
+ * the thread, then the text between a start and an end delimiter carrying `nonce`.
  */
 export const replyText = {
   prompt(projectName: string, thread: string, nonce: string, text: string): string {

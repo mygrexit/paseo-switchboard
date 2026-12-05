@@ -3,13 +3,13 @@
 // row 6 of "Stage 1: decision table") and ticket #3.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { archivedAgents, archivedWorkspaces, addRun, marker, NOW, start, turnAfter } from "./runs";
+import { archivedAgents, archivedWorkspaces, addRun, runRecord, NOW, start, turnAfter } from "./runs";
 
-test("row 6: a report is marked, stays open and sends one push to the run's chat", async (t) => {
+test("row 6: a report is marked, stays open and sends one push for the run", async (t) => {
   const host = start(t);
   const run = addRun(host, { says: "2" });
   await host.fire("agent.turn.after", turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
   assert.deepEqual(host.notifications, [
@@ -89,7 +89,7 @@ test('title: a blank project name also gets "Scheduled run" (Paseo refuses a bla
 });
 
 // No character of the answer reaches the lock screen except the number and the translated tags.
-// Every answer carries a marker string that must not show up in the push or the log.
+// Every answer carries a canary string that must not show up in the push or the log.
 const LEAKY = [
   "2 reply\nZQXJ call +49 151 0000 at once",
   "ZQXJ 2 reply",
@@ -130,7 +130,7 @@ test("push off for the schedule: the report is marked and kept open, and no push
   const host = start(t, { schedules: [{ scheduleId: "sched-1", push: false }] });
   const run = addRun(host, { says: "3 deadline reply" });
   await host.fire("agent.turn.after", turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(host.notifications, []);
 });
@@ -152,7 +152,7 @@ test("push is per schedule: a schedule with push off does not silence another on
   );
 });
 
-test("the marker is written before the push", async (t) => {
+test("the run record is written before the push", async (t) => {
   const host = start(t);
   const run = addRun(host, { says: "2" });
   await host.fire("agent.turn.after", turnAfter(run));
@@ -160,7 +160,7 @@ test("the marker is written before the push", async (t) => {
   assert.deepEqual(order, ["agent.setMetadata", "notifications.send"]);
 });
 
-test("when the marker cannot be written, no push is sent (fail closed)", async (t) => {
+test("when the run record cannot be written, no push is sent (fail closed)", async (t) => {
   const host = start(t);
   const run = addRun(host, { says: "2" });
   host.fail.setMetadata = true;
@@ -176,7 +176,7 @@ for (const result of ["rate_limited", "deduplicated", "throw"] as const) {
     await host.fire("agent.turn.after", turnAfter(run));
     await host.fire("agent.turn.after", turnAfter(run));
     assert.equal(host.notifications.length, 1, "sent once, not retried");
-    assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+    assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
     assert.deepEqual(archivedAgents(host), []);
     const lines = host.logs.filter((l) => l.includes("run-1"));
     assert.equal(lines.length, 1, host.logs.join("\n"));

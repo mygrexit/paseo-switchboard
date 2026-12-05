@@ -54,7 +54,7 @@ export type AgentNow =
 /**
  * The one lookup of an agent, under the time limit for one Paseo call: of the sender when a request
  * is identified and in every decision before a write, of a send's recipient and of a reply's
- * original chat. Rejects when it cannot tell in time.
+ * origin agent. Rejects when it cannot tell in time.
  */
 export async function agentNow(paseo: PaseoApi, agentId: string, paseoCallMs: number): Promise<AgentNow> {
   const found = await within(paseo.agents.ref(agentId).refresh(), paseoCallMs);

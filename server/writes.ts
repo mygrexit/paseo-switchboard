@@ -10,10 +10,10 @@
 //
 // Stage 1 (`decideRun`, reads: the run, the settings, for an agent schedule Paseo's schedule list, the
 // run's timeline):
-// - the marker (`markRun`): `decideRun` before the marker;
-// - the push for a report (`pushReport`): `decideRun` after the marker, which must still say
+// - the run record (`markRun`): `decideRun` before the run record;
+// - the push for a report (`pushReport`): `decideRun` after the run record, which must still say
 //   "report" for the same schedule; the push text is the one it builds;
-// - the archive of a silent run (`archiveRun`): `decideRun` after the marker, "archive" for the same
+// - the archive of a silent run (`archiveRun`): `decideRun` after the run record, "archive" for the same
 //   schedule (the last check);
 // - the archive of its workspace (`archiveRunWorkspace`): `decideRun` after the run's archive, again
 //   "archive" for the same schedule, then the list of open agents (workspace protection). Reasoned
@@ -62,7 +62,7 @@ import {
   type Refusal,
 } from "./request-decision";
 import type { Sender } from "./requests";
-import { MARKER_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
+import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
 import { THREAD_KEY, sealThread, type ThreadRecord } from "./thread";
 import {
   RESPONSES,
@@ -92,18 +92,18 @@ export interface RunWriteDeps extends RunDecisionDeps {
   now: () => Date;
 }
 
-/** What became of a run at its marker. */
+/** What became of a run at its run record. */
 export type Marked =
   /** Rows 1 to 3: not a run to handle. */
   | { kind: "nothing" }
   /** A read failed; nothing done. */
   | { kind: "unread"; error: unknown }
   | { kind: "not-marked"; scheduleId: string; error: unknown }
-  /** The marker is written; `decision` says what follows. */
+  /** The run record is written; `decision` says what follows. */
   | { kind: "marked"; decision: Extract<RunDecision, { scheduleId: string }> };
 
 /**
- * The run decided now, compared with the row a write after the marker needs: the decision when it
+ * The run decided now, compared with the row a write after the run record needs: the decision when it
  * is still that row for `scheduleId`, otherwise why not.
  */
 function changed(now: RunDecision, scheduleId: string, row: "archive"): Extract<RunDecision, { row: "archive" }> | KeptReason;
@@ -114,14 +114,14 @@ function changed(now: RunDecision, scheduleId: string, row: "archive" | "report"
   return now.scheduleId === scheduleId ? now : "schedule-changed";
 }
 
-/** Decides the run and writes its marker before any action. */
+/** Decides the run and writes its run record before any action. */
 export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoApi): Promise<Marked> {
   const decision = await decideRun(deps, event, paseo, "first");
   if (decision.row === "nothing") return { kind: "nothing" };
   if (decision.row === "unread") return { kind: "unread", error: decision.error };
   const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
   try {
-    await within(paseo.agents.ref(event.agent.id).setMetadata({ [MARKER_KEY]: { outcome, at: deps.now().toISOString() } }), deps.paseoCallMs);
+    await within(paseo.agents.ref(event.agent.id).setMetadata({ [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } }), deps.paseoCallMs);
   } catch (error) {
     return { kind: "not-marked", scheduleId: decision.scheduleId, error };
   }
@@ -369,7 +369,7 @@ export async function countReply(
   ctx: DecisionContext,
   sender: Sender,
   secret: Buffer,
-): Promise<{ ok: true; counted: ThreadRecord; original: AgentNow } | (WriteRefused & { thread: string | null })> {
+): Promise<{ ok: true; counted: ThreadRecord; origin: AgentNow } | (WriteRefused & { thread: string | null })> {
   const decided = await decideReply(ctx, sender, secret, null);
   if (!decided.ok) return { ...refusedAt(decided, "count-reply"), thread: decided.thread };
   const thread = sender.agentId;
@@ -379,20 +379,20 @@ export async function countReply(
   } catch (error) {
     return { ...failed("record-failed", detailText.error(error)), thread };
   }
-  return { ok: true, counted, original: decided.original };
+  return { ok: true, counted, origin: decided.origin };
 }
 
-export type ReplySent = { kind: "sent" } | { kind: "discarded"; original: "archived" | "unknown" } | ({ kind: "refused" } & WriteRefused);
+export type ReplySent = { kind: "sent" } | { kind: "discarded"; origin: "archived" | "unknown" } | ({ kind: "refused" } & WriteRefused);
 
 /**
- * Sends a counted reply into the chat that sent the message, through Paseo's queue for non-agent
- * senders, which waits for the running turn to end and never touches an open permission. A chat
- * archived or gone meanwhile gets nothing: the reply is dropped.
+ * Sends a counted reply into the thread's origin agent, through Paseo's queue for non-agent
+ * senders, which waits for the running turn to end and never touches an open permission. An origin
+ * agent archived or gone meanwhile gets nothing: the reply is dropped.
  */
 export async function sendReply(ctx: DecisionContext, sender: Sender, secret: Buffer, counted: ThreadRecord, text: string): Promise<ReplySent> {
   const decided = await decideReply(ctx, sender, secret, counted);
   if (!decided.ok) return { kind: "refused", ...refusedAt(decided, "send-reply") };
-  if (decided.original.state !== "open") return { kind: "discarded", original: decided.original.state };
+  if (decided.origin.state !== "open") return { kind: "discarded", origin: decided.origin.state };
   try {
     await within(
       ctx.paseo.agents

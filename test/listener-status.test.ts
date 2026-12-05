@@ -122,24 +122,24 @@ test("the status RPC makes no Paseo call and no CLI call", async (t) => {
   assert.equal(cli.calls().length, cliBefore, "a CLI call");
 });
 
-const MARKER = "marker-7f3c9e1a-from-the-error";
+const CANARY = "canary-7f3c9e1a-from-the-error";
 
 for (const [what, code, shown] of [
   ["a plain code", "EACCES", "EACCES"],
-  ["a code that is not a plain word", `E ${MARKER}`, null],
+  ["a code that is not a plain word", `E ${CANARY}`, null],
 ] as const) {
-  test(`a bind error whose message carries a marker, with ${what}: the marker is not in the RPC's output`, async (t) => {
+  test(`a bind error whose message carries a canary, with ${what}: the canary is not in the RPC's output`, async (t) => {
     const port = await freePort();
     const { host } = start(t);
-    // Every bind in this process fails while the settings are applied, with the marker in the message.
+    // Every bind in this process fails while the settings are applied, with the canary in the message.
     const listen = t.mock.method(Server.prototype, "listen", function (this: Server) {
-      process.nextTick(() => this.emit("error", Object.assign(new Error(`listen failed ${MARKER}`), { code })));
+      process.nextTick(() => this.emit("error", Object.assign(new Error(`listen failed ${CANARY}`), { code })));
       return this;
     });
     await host.setSettings(on(port));
     listen.mock.restore();
     const read = await status(host);
-    assert.ok(!JSON.stringify(read).includes(MARKER), `the marker reached the RPC's output: ${JSON.stringify(read)}`);
+    assert.ok(!JSON.stringify(read).includes(CANARY), `the canary reached the RPC's output: ${JSON.stringify(read)}`);
     assert.deepEqual({ ...read, text: undefined }, { state: "not-listening", reason: "bind-failed", code: shown, text: undefined });
   });
 }

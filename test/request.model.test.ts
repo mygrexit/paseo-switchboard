@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
 import { propertyOptions } from "./property";
-import { CHATS, TARGET_NAMES, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./request-model";
+import { OWNER_AGENTS, TARGET_NAMES, describeEvent, installModelHooks, runModel, type Change, type Faults, type ModelEvent } from "./request-model";
 
 let uninstall: (() => void) | null = null;
 before(() => {
@@ -18,8 +18,8 @@ before(() => {
 after(() => uninstall?.());
 
 const project = fc.constantFrom("alpha" as const, "beta" as const, "gamma" as const);
-/** Mostly the owner's chats, sometimes an agent a message started. */
-const sender = fc.oneof({ weight: 3, arbitrary: fc.nat({ max: CHATS.length - 1 }) }, { weight: 1, arbitrary: fc.nat({ max: 7 }) });
+/** Mostly the owner's agents, sometimes an agent a message started. */
+const sender = fc.oneof({ weight: 3, arbitrary: fc.nat({ max: OWNER_AGENTS.length - 1 }) }, { weight: 1, arbitrary: fc.nat({ max: 7 }) });
 /** Half the time the agent the latest message started, so that threads get many replies. */
 const holder = fc.oneof(fc.constant(-1), fc.nat({ max: 7 }));
 /** Mostly names that exist from the start. */
@@ -49,7 +49,7 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
     arbitrary: fc.record({
       t: fc.constant("schedule" as const),
       from: sender,
-      pair: fc.oneof({ weight: 4, arbitrary: fc.constant("approved" as const) }, { weight: 1, arbitrary: fc.constant("other" as const) }),
+      providerMode: fc.oneof({ weight: 4, arbitrary: fc.constant("approved" as const) }, { weight: 1, arbitrary: fc.constant("other" as const) }),
       cron: fc.oneof({ weight: 4, arbitrary: fc.constant("daily" as const) }, { weight: 1, arbitrary: fc.constant("tight" as const) }),
       expiry: fc.oneof({ weight: 4, arbitrary: fc.constant("7d" as const) }, { weight: 1, arbitrary: fc.constant("60d" as const) }),
       body: fc.oneof({ weight: 8, arbitrary: fc.constant("ok" as const) }, { weight: 1, arbitrary: fc.constantFrom("bad" as const, "huge" as const) }),
@@ -67,7 +67,7 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
   { weight: 1, arbitrary: fc.record({ t: fc.constant("archive" as const), agent: sender }) },
   {
     weight: 1,
-    arbitrary: fc.record({ t: fc.constant("turn" as const), agent: fc.nat({ max: CHATS.length - 1 }), running: fc.boolean(), permission: fc.boolean() }),
+    arbitrary: fc.record({ t: fc.constant("turn" as const), agent: fc.nat({ max: OWNER_AGENTS.length - 1 }), running: fc.boolean(), permission: fc.boolean() }),
   },
   { weight: 1, arbitrary: fc.constant({ t: "restart" as const }) },
 );

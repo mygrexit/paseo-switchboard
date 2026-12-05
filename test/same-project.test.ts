@@ -1,4 +1,4 @@
-// A chat wakes a chat in its own project: spec #1 "Stage 2: endpoint" (row 9), "Stage 2: new message",
+// An agent wakes an agent in its own project: spec #1 "Stage 2: endpoint" (row 9), "Stage 2: new message",
 // "Stage 2: reply" and "Settings document" (`allowSameProject`, `pairs`); ticket #8. Real HTTP requests
 // to 127.0.0.1; codes, configuration and the switch's default come from the spec.
 import { test, type TestContext } from "node:test";
@@ -118,7 +118,7 @@ test("a value of the switch that is not a boolean turns it off without invalidat
   assert.deepEqual(parsed.data.allowSameProject, { [ALPHA.projectId]: false, [BETA.projectId]: true });
 });
 
-test("the switch is per project: Alpha's switch does not let a chat in Beta message Beta", async (t) => {
+test("the switch is per project: Alpha's switch does not let an agent in Beta message Beta", async (t) => {
   const B_TO_B = { ...A_TO_A, fromProject: BETA.projectId, toProject: BETA.projectId };
   const { host, message } = await ready(t, { allowSameProject: SWITCH_ON, pairs: [A_TO_A, B_TO_B] });
   assert.equal((await message("Beta", "agent-2")).status, 404);
@@ -126,14 +126,14 @@ test("the switch is per project: Alpha's switch does not let a chat in Beta mess
   assert.equal((await message("Alpha")).status, 202);
 });
 
-test("the agent started within one project replies into the chat that sent it", async (t) => {
+test("the agent started within one project replies into its origin agent", async (t) => {
   const { host, message, reply } = await ready(t, { allowSameProject: SWITCH_ON, pairs: [A_TO_A] });
   const thread = JSON.parse((await message("Alpha")).body).thread as string;
   assert.equal((await reply(thread)).status, 202);
   const sent = sendsInto(host, "agent-1");
   assert.equal(sent.length, 1);
   assert.deepEqual((sent[0]!.arg as { options: unknown }).options, { activeTurnBehavior: "queue" });
-  assert.deepEqual(sendsInto(host, "agent-3"), [], "never another chat of the same project");
+  assert.deepEqual(sendsInto(host, "agent-3"), [], "never another agent of the same project");
 });
 
 test("once the owner turns the switch off, a thread within one project takes no more replies", async (t) => {

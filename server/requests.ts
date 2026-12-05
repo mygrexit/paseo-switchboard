@@ -122,7 +122,7 @@ type Decided = (response: Response, reason: DecisionReason | null, detail?: stri
 
 export interface RequestHandler {
   handle(req: IncomingMessage, res: ServerResponse): void;
-  /** The plugin begins to stop: no request still under way reaches an effect. */
+  /** The plugin begins to stop: no request still under way makes a write. */
   stop(): void;
 }
 

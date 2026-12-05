@@ -2,7 +2,7 @@
 // schedules created by agents"): every guard rail that needs no read. Part of the decision of the
 // schedule create (`server/request-decision.ts`). Nothing in the request chooses the project or the
 // working directory.
-import { pairApproved, type AgentScheduleRules } from "../shared/settings";
+import { providerModeApproved, type AgentScheduleRules } from "../shared/settings";
 import { TEXT_CAP } from "./body";
 import { asArgument } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
@@ -74,9 +74,9 @@ export function checkSchedule(fields: Record<string, unknown>, rules: AgentSched
   const name = givenName === null ? null : asArgument(givenName);
   if (name !== null && ([...name].length > SCHEDULE_NAME_LIMIT || name.includes("\0"))) return refused("bad-name");
 
-  // Provider and mode: exactly a pair the owner approved for this project. No default.
+  // Provider and mode: exactly an approved provider and mode of this project. No default.
   const { provider, mode } = fields;
-  if (typeof provider !== "string" || typeof mode !== "string" || !pairApproved(rules, provider, mode)) return refused("pair-not-approved");
+  if (typeof provider !== "string" || typeof mode !== "string" || !providerModeApproved(rules, provider, mode)) return refused("provider-mode-not-approved");
 
   // The expiry: mandatory, at most the project's maximum.
   if (fields.expiresIn === undefined || fields.expiresIn === null) return refused("no-expiry");

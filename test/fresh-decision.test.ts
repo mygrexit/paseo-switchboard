@@ -6,24 +6,24 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginDeps } from "../server/plugin";
 import { answer, prompt, type FakeProject, type Host } from "./harness";
-import { addRun, archivedWorkspaces, duringMarkerWrite, start as startStage1, turnAfter } from "./runs";
+import { addRun, archivedWorkspaces, duringRunRecordWrite, start as startStage1, turnAfter } from "./runs";
 import { TOKEN, addAgent, badgeOf, duringCreate, freePort, send, start, waitFor } from "./stage2";
 import { ALPHA, VALID, alphaWith, callsOf, creates, identityRefusal, ready as readyStage3 } from "./stage3";
 
 // ---- stage 1 ----
 
-test("a schedule disabled while a report run's marker is written: no push for the report", async (t) => {
+test("a schedule disabled while a report run's run record is written: no push for the report", async (t) => {
   const host = startStage1(t);
   const run = addRun(host, { says: "2 deadline" });
-  duringMarkerWrite(host, () => void host.setSettings({ schedules: [] }));
+  duringRunRecordWrite(host, () => void host.setSettings({ schedules: [] }));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, [], "pushed although the schedule was no longer enabled");
 });
 
-test("push turned off while a report run's marker is written: no push", async (t) => {
+test("push turned off while a report run's run record is written: no push", async (t) => {
   const host = startStage1(t);
   const run = addRun(host, { says: "2 deadline" });
-  duringMarkerWrite(host, () => void host.setSettings({ schedules: [{ scheduleId: "sched-1", push: false }] }));
+  duringRunRecordWrite(host, () => void host.setSettings({ schedules: [{ scheduleId: "sched-1", push: false }] }));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, [], "pushed although the owner turned the push off");
 });
@@ -71,7 +71,7 @@ test("a silent run whose timeline Paseo rebuilds after its archive: its workspac
       };
       await host.fire("agent.turn.after", turnAfter(run));
       assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"], host.logs.join("\n"));
-      assert.equal(host.ops("agent.timeline").length, 2, "the timeline is read before the marker and before the run's archive only");
+      assert.equal(host.ops("agent.timeline").length, 2, "the timeline is read before the run record and before the run's archive only");
     });
   }
 });

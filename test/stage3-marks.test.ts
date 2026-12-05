@@ -1,6 +1,6 @@
 // Stage 3 without records (ticket #115): Paseo's schedule list is the only truth. An agent schedule
 // of project P is a schedule whose name ends in a mark only Switchboard can make for P, a random value
-// and the requested expiry signed with the badge secret over P. The cap, `GET /schedules`, deletes,
+// and the requested expiry signed with the secret over P. The cap, `GET /schedules`, deletes,
 // the settings screen and stage 1 read `paseo schedule ls` each time. A create with an unclear outcome
 // counts toward the cap in memory for two CLI time limits; nothing is looked for or deleted after it.
 import { test } from "node:test";
