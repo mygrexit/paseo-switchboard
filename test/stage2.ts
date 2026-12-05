@@ -135,6 +135,8 @@ function sweep(host: Host, tokens: string[], exchanges: Exchange[]): void {
   for (const { kind, value } of secretsOf(host, tokens, exchanges)) {
     assert.ok(!text.includes(value), `a ${kind} reached the log or a response body`);
   }
+  // Paseo never got a send other than through its queue for non-agent senders.
+  assert.deepEqual(host.violations, [], "a send could interrupt a turn, clear a permission or unarchive");
   // Every 404 of every test in this process has the same body, whatever its reason.
   for (const { status, reply } of exchanges) {
     if (status !== 404 || reply === null) continue;

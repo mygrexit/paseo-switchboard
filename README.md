@@ -57,7 +57,7 @@ Each run is handled at most once, also across restarts: the plugin marks it with
 
 ## Stage 2: messages between projects (in progress, off by default)
 
-Stage 2 delivers new messages; replies and messages within one project are not built yet. Turned on under **Settings → Switchboard → Messages between projects**, it:
+Stage 2 delivers new messages and their replies; messages within one project are not built yet. Turned on under **Settings → Switchboard → Messages between projects**, it:
 
 - gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
 - listens on the address and port set there (the IP address of one interface; a busy port or a bad
@@ -75,8 +75,17 @@ the owner, with the text between two markers. The answer is `202 { "thread": "<a
 unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
 `404`.
 
+`POST /reply` with the body `{ "text": "…" }` lets the agent Switchboard started for a message answer
+it. The thread is read from that agent's own thread record, never from the body, so no other agent can
+reply on it. A thread takes up to 5 replies within 7 days of the message, as long as the pair is still
+allowed. Each reply is counted in the record before it is sent, then goes into the chat that sent the
+message with a fixed note naming the replying project and the text between two markers. Paseo queues
+it until that chat's running turn has ended and leaves an open permission untouched. The answer is
+`202`, also when that chat has been archived in the meantime: the reply is then dropped and logged. A
+missing, edited or copied record, an old or used-up thread and every failed check get the same `404`.
+
 Misuse is refused: a body over 16 KB or a text over 4096 bytes gets `413`, a body that is not a JSON
-object with a string `text` gets `400`. Each project's agents may make 6 requests within any hour
+object with a string `text` gets `400`. Each project's agents may make 6 requests (messages and replies) within any hour
 (**Requests per hour** on the same page), refused ones included; further ones get `429`. Requests from
 one project are handled one at a time. The count is kept in memory only, so a restart of the plugin
 starts it anew.
