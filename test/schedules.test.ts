@@ -142,6 +142,17 @@ test("POST /schedules counts toward the sending project's rate limit: over it, 4
   assert.equal(creates(cli).length, 2);
 });
 
+test("at the highest rate limit, 1000 per hour, a POST /schedules after the project's 1000th request within the hour gets 429 and no CLI call", async (t) => {
+  const { port, headers, create, cli } = await ready(t, { rateLimitPerHour: 1000 });
+  // 1000 identified requests of Alpha, each counted though refused for its body.
+  for (let i = 1; i <= 1000; i++) {
+    const answer = await send(port, { headers: headers("agent-1"), body: "{not json" });
+    assert.equal(answer.status, 400, `request ${i}`);
+  }
+  assert.equal((await create()).status, 429, "the 1001st request within the hour");
+  assert.deepEqual(cli.calls(), []);
+});
+
 test("a body that is no JSON object gets 400, and so does a prompt that is not a string", async (t) => {
   const { create, cli } = await ready(t);
   const { prompt: _prompt, ...withoutPrompt } = VALID;

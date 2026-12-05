@@ -11,7 +11,7 @@ import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
 import { createEffectGate } from "./gate";
 import { lookAgain } from "./left-behind";
 import { newMessage } from "./message";
-import { createRateWindow } from "./rate";
+import { createRateWindow, type Counted } from "./rate";
 import { reply } from "./reply";
 import { newSchedule } from "./schedules";
 import { createSerialQueue } from "./serial";
@@ -235,7 +235,7 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     const settings = await within(deps.settings.read(), deps.limits.paseoCallMs);
     if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
     // Check 8: the sending project's rate limit.
-    if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
+    if (counted.over(settings.values.rateLimitPerHour)) return decided(RESPONSES.tooMany, "rate-limited");
     if (route === "reply") {
       const outcome = await reply({ ...routeDeps(paseo, settings.values), secret: deps.store.secret }, sender, text);
       subject.thread = outcome.thread;
@@ -263,7 +263,7 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     paseo: PaseoApi,
     sender: Sender,
     bytes: Buffer,
-    counted: number,
+    counted: Counted,
     subject: RequestSubject,
     decided: Decided,
   ): Promise<Decision> {
@@ -271,7 +271,7 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
     const rules = settings.values.stage2Enabled ? agentScheduleRules(settings.values, sender.projectId) : null;
     if (rules === null) return decided(RESPONSES.notFound, "stage3-off");
-    if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
+    if (counted.over(settings.values.rateLimitPerHour)) return decided(RESPONSES.tooMany, "rate-limited");
     const cli = { store: deps.store, env: deps.env, limits: deps.limits };
     // Before the request's own work: the schedules earlier creates of the project may have left behind.
     const looked = await lookAgain(cli, deps.now, sender.projectId);

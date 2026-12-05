@@ -6,6 +6,18 @@ import { RATE_LIMIT_MAX } from "../shared/settings";
 /** The window: one hour. */
 export const RATE_WINDOW_MS = 60 * 60 * 1000;
 
+/**
+ * The most times kept per project: one more than the highest limit, so that a project over the
+ * highest limit is still seen to be over it.
+ */
+const KEPT = RATE_LIMIT_MAX + 1;
+
+/** A counted request: whether it is over a limit. The count itself stays in the window. */
+export interface Counted {
+  /** Whether the project's requests within the last hour, this one included, are more than `limit`. */
+  over(limit: number): boolean;
+}
+
 export function createRateWindow() {
   /** Per project ID: the times of its counted requests within the last hour, oldest first. */
   const seen = new Map<string, number[]>();
@@ -21,17 +33,17 @@ export function createRateWindow() {
 
   return {
     /**
-     * Counts one request of `project` at `now` and returns how many of its requests, this one
-     * included, fall within the last hour. Only the newest `RATE_LIMIT_MAX` are kept: no limit
-     * needs more to decide.
+     * Counts one request of `project` at `now`. Only the newest `KEPT` times are kept, so the count
+     * is not handed out: it is compared here, with a limit of at most `RATE_LIMIT_MAX`.
      */
-    count(project: string, now: number): number {
+    count(project: string, now: number): Counted {
       prune(now);
       const times = seen.get(project) ?? [];
       times.push(now);
-      if (times.length > RATE_LIMIT_MAX) times.splice(0, times.length - RATE_LIMIT_MAX);
+      if (times.length > KEPT) times.splice(0, times.length - KEPT);
       seen.set(project, times);
-      return times.length;
+      const within = times.length;
+      return { over: (limit) => within > limit };
     },
   };
 }
