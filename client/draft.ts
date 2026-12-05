@@ -171,6 +171,18 @@ export function removedProjects(values: Settings, listed: ReadonlySet<string> | 
   return [...projectsWithSettings(values)].filter((id) => !listed.has(id)).sort();
 }
 
+/**
+ * Why Remove waits for a project, or null when it may remove it. `agentSchedules` are the rows of Paseo's
+ * schedule list as the page read it, null while it is not read or could not be. Remove waits while the list
+ * shows agent schedules of the project, or is not read: once neither Paseo nor the settings name the project,
+ * the page has no project to check their marks against, and they would run on unseen until they expire.
+ */
+export function removeWaits(projectId: string, agentSchedules: readonly { projectId: string }[] | null): string | null {
+  if (agentSchedules === null) return "Remove waits until Paseo's schedule list can be read.";
+  if (agentSchedules.some((row) => row.projectId === projectId)) return "Remove waits until the project's agent schedules, listed below, are deleted.";
+  return null;
+}
+
 /** `values` without the pair rules from and to `projectId`, its own-project entry and its stage-3 entry. */
 export function withoutProject(values: Settings, projectId: string): Settings {
   const { [projectId]: _same, ...allowSameProject } = values.allowSameProject;

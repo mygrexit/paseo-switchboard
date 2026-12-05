@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { AgentScheduleList, ProjectRules, useAgentSchedules } from "./agent-schedules-settings";
-import { projectSummary, removedProjects, withoutProject } from "./draft";
+import { projectSummary, removeWaits, removedProjects, withoutProject } from "./draft";
 import { latest } from "./reads";
 import { ProjectPairs } from "./pairs-settings";
 import { SaveCard, usePage } from "./save";
@@ -16,7 +16,8 @@ const REMOVED_INFO =
 
 const REMOVE_HINT =
   "Remove deletes the project's pair rules from and to it, its switch for messages within it and its rules for " +
-  "schedules by agents, in one save. It does not delete schedules in Paseo.";
+  "schedules by agents, in one save. It does not delete schedules in Paseo, and waits until the project's agent " +
+  "schedules are deleted.";
 
 /** A project ID as a label; an empty one is named as such. */
 const idLabel = (id: string) => (id === "" ? "(empty project ID)" : id);
@@ -45,8 +46,9 @@ export function ProjectsSettings() {
   );
   const listed = useMemo(() => (lists === null ? null : new Set(lists.projects.map((p) => p.projectId))), [lists]);
   const removed = removedProjects(values, listed);
-  const recordedOf = (id: string) =>
-    recorded.error !== null || !recorded.usable || !recorded.listed ? null : recorded.rows.filter((row) => row.projectId === id).length;
+  // Paseo's schedule list as the page read it; null while it is not read or could not be.
+  const agentRows = !recorded.read || recorded.error !== null ? null : recorded.rows;
+  const recordedOf = (id: string) => (agentRows === null ? null : agentRows.filter((row) => row.projectId === id).length);
   const unlistedRows = listed === null ? [] : recorded.rows.filter((row) => !listed.has(row.projectId));
 
   const { save } = page;
@@ -106,16 +108,20 @@ export function ProjectsSettings() {
         <SettingsSection title="Removed projects" info={REMOVED_INFO}>
           <SettingsCard>
             <SettingsRow label="Settings only" hint={REMOVE_HINT} />
-            {removed.map((id) => (
-              <SettingsAction
-                key={id}
-                label={idLabel(id)}
-                hint={projectSummary(values, id, projectName, recordedOf(id))}
-                actionLabel={removing === id ? "Removing…" : "Remove"}
-                disabled={page.saving || removing !== null}
-                onPress={() => void remove(id)}
-              />
-            ))}
+            {removed.map((id) => {
+              const waits = removeWaits(id, agentRows);
+              const summary = projectSummary(values, id, projectName, recordedOf(id));
+              return (
+                <SettingsAction
+                  key={id}
+                  label={idLabel(id)}
+                  hint={waits === null ? summary : `${summary}. ${waits}`}
+                  actionLabel={removing === id ? "Removing…" : "Remove"}
+                  disabled={page.saving || removing !== null || waits !== null}
+                  onPress={() => void remove(id)}
+                />
+              );
+            })}
           </SettingsCard>
         </SettingsSection>
       ) : null}

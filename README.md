@@ -318,8 +318,8 @@ Paseo's 30 seconds for a plugin request.
 A project Paseo no longer lists that still has settings (pair rules from or to it, its switch for
 messages within it, its rules for schedules by agents) appears under **Removed projects**. Its
 **Remove** deletes these settings in one save, but no schedule in Paseo: the agent schedules of
-projects Paseo no longer lists stay below, to be deleted one by one. Once neither Paseo nor the
-settings name a project, the page has no project to check a mark against. While Paseo's project list cannot
+projects Paseo no longer lists stay below, to be deleted one by one. **Remove** waits until the
+project's agent schedules are deleted, and while Paseo's schedule list cannot be read. While Paseo's project list cannot
 be read, the page says so and offers no **Remove**. **Projects** and **Removed projects** stay on the
 page while stage 2 is off, so agent schedules can always be deleted and old settings cleaned up.
 

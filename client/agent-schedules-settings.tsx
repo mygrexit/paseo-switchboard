@@ -26,22 +26,28 @@ const LIST_INFO =
 
 const NONE = "";
 
-/** The agent schedules as Paseo's list shows them, whether that list was read, or an error text. */
-export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; listed: boolean; error: string | null; refresh(): void } {
+/**
+ * The agent schedules as Paseo's list shows them, whether that list was read, or an error text. `read` is
+ * true only while the last read, started at mount or by `refresh`, came back with Paseo's list.
+ */
+export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; listed: boolean; read: boolean; error: string | null; refresh(): void } {
   const fetchRows = useRpc(agentSchedulesRpc);
   const [rows, setRows] = useState<AgentScheduleRow[]>([]);
   const [usable, setUsable] = useState(true);
   const [listed, setListed] = useState(true);
+  const [read, setRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let current = true;
+    setRead(false);
     fetchRows({}).then(
       (result) => {
         if (!current) return;
         setRows(result.schedules);
         setUsable(result.usable);
         setListed(result.listed);
+        setRead(result.usable && result.listed);
         setError(null);
       },
       (e: unknown) => {
@@ -53,7 +59,7 @@ export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean
     };
   }, [fetchRows, round]);
   const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return { rows, usable, listed, error, refresh };
+  return { rows, usable, listed, read, error, refresh };
 }
 
 /** One line about a schedule: whether stage 3 is off for its project, cron and time zone, next run and expiry. */
