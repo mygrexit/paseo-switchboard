@@ -92,12 +92,12 @@ export const creates = (cli: FakePaseo) => callsOf(cli, "create");
 /** The `--name` a `schedule create` call passed. */
 export const nameIn = (argv: readonly string[]): string => argv[argv.indexOf("--name") + 1]!;
 
-/** A mark's form (ticket #115): a random value, the expiry in ms and the signature, after " #". */
-export const MARK_FORM = / #([0-9a-f]{16})\.([0-9]+)\.([0-9a-f]{16})$/;
+/** A mark's form (GLOSSARY "Mark"): the project ID, a random value, the expiry in ms and the signature, after " #". */
+export const MARK_FORM = / #([0-9a-z_]+)\.([0-9a-f]{16})\.([0-9]+)\.([0-9a-f]{16})$/;
 
 /**
- * The mark of a `schedule create` call, at the end of its `--name` after " #": random value, expiry
- * and signature. Fails when the name carries none.
+ * The mark of a `schedule create` call, at the end of its `--name` after " #": project ID, random
+ * value, expiry and signature. Fails when the name carries none.
  */
 export function markIn(argv: readonly string[]): string {
   const mark = MARK_FORM.exec(nameIn(argv))?.[0]?.slice(2);
@@ -142,11 +142,14 @@ export async function refusedWithoutCli(
 export const alphaWith = (over: Record<string, unknown>) => ({ [ALPHA.projectId]: { ...ALPHA_ON[ALPHA.projectId], ...over } });
 
 /**
- * A run of `scheduleId` placed in Alpha's project (Paseo's `projectKey` is Alpha's project ID), as a
- * run of an agent schedule of Alpha is; `addRun` places its runs in another project.
+ * A run of `scheduleId` placed in `project` (Paseo's `projectKey` is its project ID), as a run of an
+ * agent schedule of that project is; `addRun` places its runs in another project.
  */
-export function addAlphaRun(host: Host, options: Parameters<typeof addRun>[1] = {}) {
+export function addRunIn(host: Host, project: FakeProject, options: Parameters<typeof addRun>[1] = {}) {
   const id = options.id ?? "run-1";
-  host.workspaces.set(`ws-${id}`, { id: `ws-${id}`, projectId: ALPHA.projectId, projectName: ALPHA.name, cwd: ALPHA.rootPath, archivedAt: null });
+  host.workspaces.set(`ws-${id}`, { id: `ws-${id}`, projectId: project.projectId, projectName: project.name, cwd: project.rootPath, archivedAt: null });
   return addRun(host, options);
 }
+
+/** A run of `scheduleId` placed in Alpha's project, as a run of an agent schedule of Alpha is. */
+export const addAlphaRun = (host: Host, options: Parameters<typeof addRun>[1] = {}) => addRunIn(host, ALPHA, options);

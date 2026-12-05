@@ -69,7 +69,7 @@ export interface RunDecisionDeps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
   /**
    * Whether a schedule is an agent schedule of a project: one `paseo schedule ls` shows it with a mark
-   * that verifies for that project. False when the list cannot be read.
+   * that names that project and verifies. False when the list cannot be read.
    */
   isAgentSchedule(scheduleId: string, projectId: string): Promise<boolean>;
   /** Time limit for one Paseo call; a call over it counts as failed. */

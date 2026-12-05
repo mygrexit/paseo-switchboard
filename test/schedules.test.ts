@@ -10,7 +10,7 @@ import type { PluginDeps } from "../server/plugin";
 import { createHost } from "./harness";
 import { inProcessPaseo, type FakePaseo } from "./fake-paseo";
 import { archivedAgents, turnAfter } from "./runs";
-import { NOW, badgeOf, send, start, waitFor } from "./stage2";
+import { NOW, addAgent, badgeOf, send, start, waitFor } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
@@ -218,6 +218,19 @@ test("a sender whose project Paseo lists without an absolute root path gets 404 
   await refusedWithoutCli(cli, await create(), 404, "no root path", port, ANY_BUT_LS);
   host.projects.set(ALPHA.projectId, { ...ALPHA, rootPath: "relative/alpha" });
   await refusedWithoutCli(cli, await create(), 404, "a relative root path", port, ANY_BUT_LS);
+});
+
+test("a sender whose project ID a mark cannot carry gets 404 and no CLI call: its schedule would be no agent schedule", async (t) => {
+  // A mark uses only ASCII digits, lower-case letters, `_`, `#` and `.` (GLOSSARY "Mark").
+  for (const projectId of ["Prj_GAMMA", "prj-gamma", "prj.gamma"]) {
+    await t.test(projectId, async (t) => {
+      const gamma = { projectId, name: "Gamma", rootPath: "/projects/gamma" };
+      const { host, create, cli, port } = await ready(t, { agentSchedules: { [projectId]: ALPHA_ON[ALPHA.projectId] } });
+      host.projects.set(projectId, gamma);
+      addAgent(host, "agent-3", { id: projectId, name: gamma.name });
+      await refusedWithoutCli(cli, await create(VALID, "agent-3"), 404, projectId, port);
+    });
+  }
 });
 
 // --- Guard rails ----------------------------------------------------------------------------------
@@ -441,7 +454,7 @@ test("the first run and the mark's expiry are decided on the same decision time 
   assert.equal(answer.status, 202, answer.body);
   const [made] = paseo.calls.filter((c) => c.argv[1] === "create");
   assert.ok(made !== undefined, "one CLI create");
-  const expiry = Number(markIn(made.argv).split(".")[1]);
+  const expiry = Number(markIn(made.argv).split(".")[2]);
   assert.equal(new Date(expiry).toISOString(), "2026-12-05T10:02:30.000Z", "the decision time plus the requested 60 s");
 });
 

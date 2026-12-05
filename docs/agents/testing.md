@@ -53,14 +53,21 @@ such a behaviour, read the source first and update the facts in the same pull re
   `duringCreate`, or a wrapped `setMetadata`.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
-- **Schedule names carry a signed mark.** Every create's `--name` ends in " #<random>.<expiry>.<signature>"
-  (`MARK_FORM` in `test/stage3.ts`), signed with the secret for the sender's project. Compare a create's
-  arguments through `unmarked(argv)`. A schedule a test adds by hand is an agent schedule only with the name of
-  a create of the same project, `nameIn(creates(cli)[n].argv)`; nothing is kept in the private folder. A create
-  that failed (not one that could not start) counts toward the cap until `time.advance` passes two CLI time
-  limits. The fake trims a name and a prompt at both ends, as Paseo's CLI does.
+- **Schedule names carry a signed mark.** Every create's `--name` ends in
+  " #<project ID>.<random>.<expiry>.<signature>" (`MARK_FORM` in `test/stage3.ts`, its groups in that order),
+  naming the sender's project and signed with the secret for it. Compare a create's arguments through
+  `unmarked(argv)`. A schedule a test adds by hand is an agent schedule only with the name of a create,
+  `nameIn(creates(cli)[n].argv)`, and then one of the project that create's mark names, wherever its row
+  says it runs; nothing is kept in the private folder. To forge a mark, take a create's name apart with
+  `MARK_FORM` and change one part (`lookalikes` in `test/stage3-marks.test.ts`). A create that failed (not one
+  that could not start) counts toward the cap until `time.advance` passes two CLI time limits. The fake trims
+  a name and a prompt at both ends, as Paseo's CLI does.
 - **Stage 1 and agent schedules.** A run of an agent schedule is enabled only when it is placed in the mark's
-  project and stage 3 is on there: use `addAlphaRun` from `test/stage3.ts`; `addRun` places runs elsewhere.
+  project and stage 3 is on there: use `addAlphaRun` (or `addRunIn` for another project) from
+  `test/stage3.ts`; `addRun` places runs elsewhere.
+- **The settings page's agent schedules.** Its list reads the settings and `ls`, its delete `ls` only; neither
+  reads Paseo's project list. A project the fake host lists also through an agent's workspace: to have Paseo
+  not list it, delete the workspace too (`host.workspaces.delete("ws-agent-1")`).
 - **Unpaired surrogates in a schedule request.** The name and the prompt are sent with U+FFFD in place of
   each, so `calls()` shows that form, not the body's. To send one, replace part of the JSON body text with
   the escape after `JSON.stringify`, as the surrogate test in `test/stage3-marks.test.ts` does.

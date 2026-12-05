@@ -165,7 +165,7 @@ project name, which opens the settings page.
 an ID that is not one of its project's agent schedules, and any other method or path.
 
 Paseo's schedule list is the only truth: an agent schedule of a project is one whose name ends in a mark
-Switchboard signed for that project. Its runs are tidied up like those of your enabled schedules, with
+that names the project and that Switchboard signed for it. Its runs are tidied up like those of your enabled schedules, with
 push on, while stage 3 is on for the project. A create whose outcome is unclear (for example no answer
 in time) counts toward the cap for 60 seconds, then once Paseo lists it. So a project can end up over
 its cap, until the list shows the schedule, in two windows: a create Paseo carries out more than 60
@@ -175,7 +175,7 @@ Each project's dialog lists its agent schedules (name, cron, next run, expiry), 
 schedule (it then appears under **Enabled schedules** with push off) and deletes one with **Delete**;
 those of projects Paseo no longer lists appear under **Agent schedules of removed projects**. A project
 whose stage 3 is off still shows its agent schedules, marked "stage 3 off": their runs are left alone,
-and they can be deleted. Listing and **Delete** each end within 20 seconds, Paseo's lists read first
+and they can be deleted. Listing and **Delete** each end within 20 seconds, Paseo's schedule list read first
 included: when Paseo answers slower, for example on a busy machine, the page says it could not list or
 delete, and the plugin log says why.
 
@@ -184,6 +184,11 @@ A project Paseo no longer lists that still has settings appears under **Removed 
 agent schedules are deleted, and while Paseo's schedule list cannot be read; while Paseo's project list
 cannot be read, the page offers no **Remove**. **Projects** and **Removed projects** stay on the page
 while stage 2 is off, so agent schedules can always be deleted and old settings cleaned up.
+
+## Updating
+
+Schedules created with an earlier version's mark are no agent schedules after the update; delete them by hand
+in Paseo.
 
 ## What is stored
 

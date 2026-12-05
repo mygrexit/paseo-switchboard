@@ -295,6 +295,7 @@ export type DecisionReason =
   | "expiry-too-long"
   | "provider-mode-not-approved"
   | "over-cap"
+  | "project-not-markable"
   | "cli-failed"
   | "unknown-schedule"
   | "projects-unread"
@@ -460,30 +461,6 @@ export function schedulePushText(language: PushLanguage, projectName: string): {
 /** The longest name an agent may give a schedule, in characters (Unicode code points). */
 export const SCHEDULE_NAME_LIMIT = 80;
 
-/**
- * A mark at the end of a schedule's name, after " #": a random value (16 hex digits), the requested
- * expiry (ms since 1970, decimal) and the signature (16 hex digits), separated by full stops. Only
- * ASCII digits, lower-case letters, `#` and `.`, so trimming and encoding cannot change it.
- */
-export const MARK_IN_NAME = / #([0-9a-f]{16})\.([1-9][0-9]{0,15})\.([0-9a-f]{16})$/;
-
-/**
- * The name a schedule an agent created gets in Paseo: "Switchboard: " and the agent's name on one
- * line, or the cron expression when it gave none, then " #" and the create's mark. Never the prompt's
- * start: names are listed back to agents, prompts never are, and prompt text goes to no argument but
- * the last. Paseo trims a name at both ends and stores it otherwise as given; this one begins and
- * ends in visible characters, so the mark arrives whole.
- */
-export function scheduleName(name: string | null, cron: string, mark: string): string {
-  const own = name === null ? "" : oneLine(name);
-  return `Switchboard: ${own === "" ? cron : own} #${mark}`;
-}
-
-/** A schedule's name as agents and the settings page see it: without the mark at its end. */
-export function withoutMark(name: string): string {
-  return name.replace(MARK_IN_NAME, "");
-}
-
 /** The longest title Paseo accepts for an agent. */
 const TITLE_LIMIT = 200;
 
@@ -491,10 +468,10 @@ const TITLE_LIMIT = 200;
 const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;
 
 /**
- * A Paseo project name as it may appear inside a fixed text: each run of control characters, line
+ * A name (a Paseo project's, a schedule's) as it may appear inside a fixed text: each run of control characters, line
  * breaks or bidi controls becomes one space, so the name cannot start a line of its own.
  */
-function oneLine(name: string): string {
+export function oneLine(name: string): string {
   return name.replace(NOT_ON_ONE_LINE, " ").trim();
 }
 
@@ -557,7 +534,6 @@ export const rpcError = {
   agentsUnlisted: screen("The agents could not be listed"),
   listsUnread: screen("Paseo's projects and providers could not be read"),
   settingsUnread: screen("The settings could not be read; see the plugin log"),
-  projectsUnread: screen("The settings or Paseo's projects could not be read; see the plugin log"),
   rulesUnchecked: screen("The pair rules could not be checked: the settings or Paseo's projects and providers could not be read"),
   storeUnusable: screen("The plugin's private folder cannot be used; see the plugin log"),
   tokenNotStored: screen("The service token could not be stored; see the plugin log"),
