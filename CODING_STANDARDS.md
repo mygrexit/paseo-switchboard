@@ -70,7 +70,8 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   different answers as success. Impossible by: one function per CLI command (`deleteInPaseo`). Enforced by: none
   yet.
 - **Error text outside `server/texts.ts`** (#81, #87): a log line or error carries text from an error message or
-  is built elsewhere. Impossible by: none. Enforced by: `check:rules` rule 2, widened in #109.
+  is built elsewhere. Impossible by: none. Enforced by: `check:rules` rule 2, widened in #109 (no `.message` or
+  `.stack` read in `server/texts.ts` either, no thrown literal); a text through a variable is not seen.
 - **Limit off at its bound** (#80): a limit does not hold at the value the owner sets. Impossible by: none.
   Enforced by: the question "Bounds" and its tests (`test/bounds.test.ts`, the rate-limit tests named there).
 - **Outlives the stop** (#117): the plugin's stop resolves while something the stopped instance began can still
@@ -92,7 +93,9 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
   `client/draft`, which tests may import too; any other client module stays out of reach.
 - Log lines and error texts are built in `server/texts.ts`. Elsewhere in `server/` and `shared/`, no call of
   `log()`, of `…Error(...)` or `…Refused(...)` (with or without `new`) or of `super(...)` starts with a string
-  or template literal, and no code reads an error's `.message` or `.stack` or writes to the console.
+  or template literal, and no code writes to the console. Everywhere in `server/` and `shared/`,
+  `server/texts.ts` included, no code reads an error's `.message` or `.stack`, and no `throw` is followed by a
+  string or template literal. A text that reaches a call or a `throw` through a variable is not seen.
 - Every write is made in `server/writes.ts`. Elsewhere in `server/` and `shared/`, no call of `.archive(`,
   `.send(`, `.setMetadata(` or `agents.create(`, and no CLI argument list that names `schedule` then `create` or
   `delete`.

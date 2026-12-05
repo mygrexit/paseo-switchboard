@@ -18,6 +18,12 @@ stands in for the integration branch, and no merger is needed.
    true and that the code does not say moves into the repo first (`testing.md`, `GLOSSARY.md`, a doc comment). A
    class named in them or in a pull request text has its line in `CODING_STANDARDS.md` "Classes" by then.
 
+## Handoff entry
+
+At most about five lines. It holds facts a later implementer needs that the code, the GLOSSARY and the pull
+request text do not say, and the checks still open on the VM. Test counts, file lists and summaries of the change
+are left out: the pull request text has them.
+
 ## Pull request text
 
 The texts of pull requests #20 (a link) and #28 (the review fixes) are the model. The first lines are `Closes #<n>` and
