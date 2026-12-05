@@ -334,16 +334,21 @@ export type LeftBehind =
       kind: "checked";
       deleted: string[];
       notDeleted: string[];
+      /** Carrying the mark but not inspected: `inspect` failed, or they were beyond the look's limit. */
       unchecked: string[];
+      /** Carrying the mark but, per `inspect`, not what the request sent: never deleted. */
+      differing: string[];
       /** The first failed call, if any. */
       failure: { command: "inspect" | "delete"; why: CliFailure } | null;
     };
 
-/** What a look for the pending clean-ups of earlier failed creates found and did. */
+/** What a look for the pending clean-ups of earlier creates found and did. */
 export interface PendingLooked {
   /** The left-behind schedules it deleted. */
   deleted: string[];
-  /** Entries done with: their schedule deleted, or not shown by a list read begun after their due time. */
+  /** Schedules carrying an entry's mark that differ from its request: not deleted, their entries kept. */
+  differing: string[];
+  /** Entries done with: their schedule deleted, or no schedule with their mark shown by a list read begun after their due time. */
   cleared: number;
   /** Entries whose schedule would have expired, dropped without a look. */
   dropped: number;
@@ -395,21 +400,23 @@ export const detailText = {
       ...(result.deleted.length > 0 ? [`${result.deleted.join(", ")} deleted`] : []),
       ...(result.notDeleted.length > 0 ? [`${result.notDeleted.join(", ")} could not be deleted, delete by hand`] : []),
       ...(result.unchecked.length > 0 ? [`${result.unchecked.join(", ")} could not be checked`] : []),
+      ...(result.differing.length > 0 ? [differingText(result.differing)] : []),
     ];
-    const failure = result.failure === null ? "" : `; ${detailText.cli(result.failure.command, result.failure.why)}; ${byHand}`;
-    return `left behind: ${parts.length === 0 ? "none found" : parts.join(", ")}${failure}`;
+    const failure = result.failure === null ? "" : `; ${detailText.cli(result.failure.command, result.failure.why)}`;
+    const hand = result.failure !== null || result.differing.length > 0 ? `; ${byHand}` : "";
+    return `left behind: ${parts.length === 0 ? "none found" : parts.join(", ")}${failure}${hand}`;
   },
-  /** Whether a failed create's pending clean-up stays for a later look, also after a restart; null once it is settled. */
-  later: (later: { kept: true } | { kept: false; error: unknown } | null) =>
-    later === null
-      ? null
-      : later.kept
-        ? "looked for again at the project's next schedule request"
-        : `not written, ${failureOf(later.error)}; looked for again at the project's next schedule request, not after a restart; check \`paseo schedule ls\` by hand`,
-  /** What the look for earlier failed creates' schedules found and did: IDs and counts only. */
+  /** That a failed create's pending clean-up stays for a later look, also after a restart; null once it is settled. */
+  later: (settled: boolean) => (settled ? null : "looked for again at the project's next schedule request"),
+  /** A pending clean-up that could not be written before the create: the request is refused and no create is called. */
+  pendingNotWritten: (error: unknown) => `pending clean-up not written, ${failureOf(error)}; paseo schedule create not called`,
+  /** A pending clean-up done with that is still in the file; removed in memory, a later look clears it. */
+  pendingNotRemoved: (error: unknown) => `pending clean-up not removed: ${failureOf(error)}`,
+  /** What the look for earlier creates' schedules found and did: IDs and counts only. */
   pendingLooked: (looked: PendingLooked) =>
     `pending clean-up: ${looked.deleted.length > 0 ? `${looked.deleted.join(", ")} deleted, ` : ""}` +
     `${looked.cleared} cleared, ${looked.dropped} dropped, ${looked.kept} kept` +
+    `${looked.differing.length === 0 ? "" : `; ${differingText(looked.differing)}`}` +
     `${looked.failure === null ? "" : `; ${detailText.cli(looked.failure.command, looked.failure.why)}`}` +
     `${looked.removeFailed === null ? "" : `; not removed: ${failureOf(looked.removeFailed)}`}`,
   /** A created schedule that could not be recorded, and what became of it. */
@@ -419,6 +426,11 @@ export const detailText = {
   /** The owner's push about a new agent schedule. */
   push: (result: PushResult) => pushResultText(result),
 };
+
+/** Schedules that carry a pending clean-up's mark but are not what its request sent. */
+function differingText(ids: readonly string[]): string {
+  return `${ids.join(", ")} with a request's mark but not as it was sent, not deleted`;
+}
 
 function cliFailureText(why: CliFailure): string {
   switch (why.kind) {
@@ -490,14 +502,32 @@ export function schedulePushText(language: PushLanguage, projectName: string): {
 /** The longest name an agent may give a schedule, in characters (Unicode code points). */
 export const SCHEDULE_NAME_LIMIT = 80;
 
+/** A mark's form: 16 hex digits. */
+const MARK = "[0-9a-f]{16}";
+/** The mark of one create: the random value its schedule's name ends in and its pending clean-up keeps. */
+export const SCHEDULE_MARK = new RegExp(`^${MARK}$`);
+const MARK_AT_END = new RegExp(` #${MARK}$`);
+
 /**
  * The name a schedule an agent created gets in Paseo: "Switchboard: " and the agent's name on one
- * line, or the cron expression when it gave none. Never the prompt's start: names are listed back to
- * agents, prompts never are, and prompt text goes to no argument but the last.
+ * line, or the cron expression when it gave none, then " #" and the create's mark. Never the prompt's
+ * start: names are listed back to agents, prompts never are, and prompt text goes to no argument but
+ * the last. Paseo trims a name at both ends and stores it otherwise as given; this one begins and
+ * ends in visible characters, so the mark arrives whole.
  */
-export function scheduleName(name: string | null, cron: string): string {
+export function scheduleName(name: string | null, cron: string, mark: string): string {
   const own = name === null ? "" : oneLine(name);
-  return `Switchboard: ${own === "" ? cron : own}`;
+  return `Switchboard: ${own === "" ? cron : own} #${mark}`;
+}
+
+/** Whether a name Paseo lists ends in `mark` the way `scheduleName` puts it there. */
+export function carriesMark(name: unknown, mark: string): boolean {
+  return typeof name === "string" && name.endsWith(` #${mark}`);
+}
+
+/** A schedule's name as agents and the settings page see it: without the mark at its end. */
+export function withoutMark(name: string): string {
+  return name.replace(MARK_AT_END, "");
 }
 
 /** The longest title Paseo accepts for an agent. */

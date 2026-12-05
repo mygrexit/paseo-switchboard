@@ -116,22 +116,37 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   schedule's time zone (UTC without one) the way Paseo's scheduler finds runs. An expression without a
   run in that window, or one outside Paseo's grammar, is refused.
 - **Cap**: agent schedules of a project counted until a minute after their recorded expiry, plus the
-  project's pending clean-ups. At the cap, Paseo's list is read first and entries it no longer lists or
-  lists as completed are dropped; if it cannot be read, the recorded count stands.
+  project's pending clean-ups, the one of a create under way included. At the cap, Paseo's list is read
+  first and entries it no longer lists or lists as completed are dropped; if it cannot be read, the
+  recorded count stands.
 - **Stale entry**: a recorded agent schedule that `paseo schedule ls --json` no longer lists or lists
   as `completed`. Dropped whenever the list is read (`GET /schedules`, the settings page, the cap); only
   entries recorded before that read began can be dropped.
-- **Left-behind schedule**: one Paseo may have made although `paseo schedule create` failed (no answer
-  in time, no usable ID, an error exit). Found through `ls` and `inspect` by everything the request sent
-  and a creation time no earlier than the request, never one Switchboard recorded, and deleted.
-- **Pending clean-up**: what a failed create of that kind leaves for its project in
-  `pending-cleanups.json` in the private folder: what recognises the left-behind schedule (the prompt
-  only as its HMAC with the badge secret), a due time one CLI time limit after the failure, and the
-  expiry the schedule would have. Looked for again, in the project's queue, right after the failure, at
-  the project's next stage-3 request before its own work, and when the plugin stops. Cleared once its
-  schedule was deleted or a list read that began after the due time did not show it; dropped a minute
-  after the expiry. Until then it counts toward the cap, also when the file cannot be written: it is
-  then kept in memory until the plugin stops.
+- **Mark**: a random value (16 hex digits) generated for one `paseo schedule create` and put at the
+  end of the schedule's name, after " #". Paseo stores a name as given apart from trimming its ends, so
+  the mark is the one thing only Switchboard's create carries. It is kept in the create's pending
+  clean-up, appears in no answer, and is left off the name in `GET /schedules` and on the settings page.
+- **Left-behind schedule**: one Paseo may have made without Switchboard recording it: the create
+  failed (no answer in time, no usable ID, an error exit), or the plugin's process ended during it. Only
+  a schedule whose name ends in the mark of a pending clean-up counts as one, never one Switchboard
+  recorded and never one without that mark, whatever its other fields. It is deleted when `inspect`
+  also shows the rest of the request: name, prompt, cadence, working directory, provider, mode and a
+  creation time no earlier than the request. One that carries the mark but shows something else is not
+  deleted and keeps its pending clean-up.
+- **Pending clean-up**: what every create gets for its project in `pending-cleanups.json` in the
+  private folder before `paseo schedule create` runs: the mark, what else recognises the schedule (the
+  prompt only as the HMAC, with the badge secret, of the prompt as Paseo stores it, trimmed at both
+  ends), a due time two CLI time limits after it was written, and the expiry the schedule would have.
+  If it cannot be written, the request is refused and no create is called. It is removed once the
+  schedule is recorded or, when it could not be recorded, deleted again, or when the create could not
+  be started. One that stays, after a failed create
+  or a create the process did not finish, is looked for in the project's queue: right after the
+  failure, at the project's next stage-3 request before its own work, and when the plugin stops. A look
+  inspects at most five schedules with the mark. Cleared once its schedule was deleted, or once a list
+  read that began after the due time showed no schedule with its mark; while one is still there (not
+  inspected, not deleted, or different from the request) it stays. Dropped a minute after the expiry.
+  Until then it counts toward the cap. An entry of a version before the mark has none: it is never
+  looked for, deletes nothing, and counts until it is dropped.
 - **Effect**: a call by which a request reaches beyond the plugin. There are exactly three: creating an
   agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
   deleting a schedule, writing a thread record and a push to the owner are not effects.

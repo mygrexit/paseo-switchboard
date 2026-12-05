@@ -273,7 +273,7 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     if (rules === null) return decided(RESPONSES.notFound, "stage3-off");
     if (counted > settings.values.rateLimitPerHour) return decided(RESPONSES.tooMany, "rate-limited");
     const cli = { store: deps.store, env: deps.env, limits: deps.limits };
-    // Before the request's own work: the schedules earlier failed creates of the project may have left.
+    // Before the request's own work: the schedules earlier creates of the project may have left behind.
     const looked = await lookAgain(cli, deps.now, sender.projectId);
     const earlier = looked === null ? null : detailText.pendingLooked(looked);
     const after: Decided =

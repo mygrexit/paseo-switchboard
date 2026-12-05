@@ -4,7 +4,7 @@
 // from the plugin's own list reach the CLI, and never anything an agent sent.
 import { runPaseo, type CliFailure, type CliLimits } from "./cli";
 import { SCHEDULE_ID, type AgentScheduleEntry, type PrivateStore } from "./store";
-import { detailText, type ListedForAgent } from "./texts";
+import { detailText, withoutMark, type ListedForAgent } from "./texts";
 
 /** One row of `paseo schedule ls --json`, reduced to what the plugin uses. Never a prompt. */
 export interface ListedSchedule {
@@ -24,12 +24,14 @@ export interface ListedSchedule {
 /**
  * What both lists show of a recorded agent schedule, to agents and on the settings screen: the
  * entry's ID and expiry, and Paseo's name, cron, time zone and next run (null without Paseo's row).
- * Built from fixed fields only, so no prompt can be among them.
+ * The name is shown without the mark its create put at its end. Built from fixed fields only, so no
+ * prompt can be among them.
  */
 export function scheduleRow(entry: AgentScheduleEntry, listed: ListedSchedule | undefined): ListedForAgent {
+  const name = listed?.name ?? null;
   return {
     id: entry.id,
-    name: listed?.name ?? null,
+    name: name === null ? null : withoutMark(name),
     cron: listed?.cron ?? null,
     timezone: listed?.timezone ?? null,
     nextRunAt: listed?.nextRunAt ?? null,
@@ -76,11 +78,6 @@ export function stillCounts(expiresAt: string, now: Date): boolean {
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 const CRON_CADENCE = /^cron:(.+?)(?: \(([^()]+)\))?$/;
-
-/** The cadence string Paseo lists for a cron expression and an optional time zone. */
-export function cronCadence(cron: string, timezone: string | null): string {
-  return `cron:${cron}${timezone === null ? "" : ` (${timezone})`}`;
-}
 
 function listedRow(value: unknown): ListedSchedule | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
