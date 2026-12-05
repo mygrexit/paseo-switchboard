@@ -154,11 +154,15 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 Each run is handled at most once, also across restarts: the plugin marks it with the metadata entry
 `switchboard/handled` before it acts.
 
+Right before it archives a run, Switchboard checks once more: the schedule is still enabled, the run is
+not archived and waits on no permission, and its only turn still answers `silent`. If anything changed
+since it first looked, or Paseo does not answer within 10 seconds, the run stays open and marked, no
+push is sent, and the log says why it was not archived.
+
 Paseo offers no lock on an agent or a workspace, so two short windows remain, each lasting seconds and
 only for a run that answered `silent` on an enabled schedule:
 
-- Switchboard reads the run's state, then writes its marker, then archives it; each of these Paseo calls
-  may take up to 10 seconds. A reply you send into that run in between is archived with it.
+- A reply you send into the run between this last check and the archive call is archived with it.
 - Before it archives the run's workspace, Switchboard lists the agents open in it. An agent that starts
   in that workspace between the list and the archive is not seen.
 

@@ -23,7 +23,13 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   report line that does not match is **generic**, and so is a blank report, which has none.
 - **Marker**: the metadata entry `switchboard/handled` on a run agent, with the value
   `{ "outcome": "skipped" | "archived" | "reported", "at": <ISO time> }`. It is written before any
-  action and makes every stage-1 action happen at most once per run, also across restarts.
+  action and makes every stage-1 action happen at most once per run, also across restarts. `archived`
+  records the decision: a run the last check kept, or whose archive failed, carries it too.
+- **Last check**: for a silent run only, the decision made again after the marker write and right
+  before the archive call: agent, settings and timeline are read again. The run is archived only when
+  the answer is again "archive, for the same schedule"; anything else, also a read that fails or runs
+  over its time limit, **keeps** the run: open, marked, no push, one log line with the reason as a
+  fixed word.
 - **Push**: the one notification a report run of a schedule with `push` on sends, keyed
   `switchboard:run:<agentId>` and opening the run's chat. Title and body are built from fixed texts in
   the settings' `pushLanguage` (`en` or `de`), the project name and the parsed report line; never

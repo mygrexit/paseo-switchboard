@@ -21,6 +21,8 @@ read their doc comments for the knobs. This file holds what the code does not sa
   they presented; texts under 5 characters and credentials under 8 are skipped, so use longer ones.
 - **Stage 1: one `start()` per test.** Each fake host captures the console, and stopping two out of order leaves it
   captured. For a case per generated input, use `open`/`close` from `test/runs.ts` and close before the next open.
+- **Stage 1: a change before the last check.** `duringMarkerWrite` from `test/runs.ts` runs it while the marker
+  is written. A silent run that is archived reads agent, settings and timeline twice, so count calls accordingly.
 - **Rate limit.** A test that sends more than 6 identified requests from one project raises `rateLimitPerHour`.
 - **Routes.** `test/listener.test.ts` lists paths that must answer the identity refusal; a new route updates it.
 - **GET and DELETE bodies.** Node's client sends them unframed; set `content-length` explicitly.

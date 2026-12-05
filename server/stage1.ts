@@ -27,8 +27,28 @@ export type SkipReason =
   | "more-than-one-turn"
   | "no-assistant-text";
 
+/** Why rows 1 to 3 leave an agent alone; fixed words for the log. */
+type NothingReason =
+  | "background-or-subagent"
+  | "agent-gone"
+  | "no-schedule-label"
+  | "settings-invalid"
+  | "schedule-not-enabled"
+  | "already-handled";
+
+/** A read before row 4 that failed or ran over its time limit; fixed words for the log. */
+type UnreadReason = "agent-unreadable" | "settings-unreadable";
+
+/**
+ * Why the last check keeps a run its first decision would archive: what the second decision says
+ * instead of "archive, for the same schedule". Fixed words for the log.
+ */
+type KeptReason =NothingReason | UnreadReason | SkipReason | "not-silent" | "schedule-changed";
+
 type Decision =
-  | { row: "nothing" }
+  | { row: "nothing"; reason: NothingReason }
+  /** The state is unknown, so nothing is done; `error` is what the read threw. */
+  | { row: "unread"; reason: UnreadReason; error: unknown }
   | { row: "skip"; scheduleId: string; reason: SkipReason }
   | { row: "archive"; scheduleId: string; workspaceId: string | null }
   | { row: "report"; scheduleId: string; push: { title: string; body: string } | null };
@@ -51,25 +71,41 @@ export function createStage1(deps: Stage1Deps) {
   /** Every Paseo call of stage 1 goes through this, so none can hold up a run's queue. */
   const limited = <T>(promise: Promise<T>): Promise<T> => within(promise, deps.paseoCallMs);
 
-  async function decide(event: TurnAfter, paseo: PaseoApi): Promise<Decision> {
+  /**
+   * Rows 1 to 6 for the run as it is now: every call reads the agent, the settings and the timeline
+   * again. `marked` is true for the last check, after this handler wrote the marker itself; row 3
+   * is then left out.
+   */
+  async function decide(event: TurnAfter, paseo: PaseoApi, marked = false): Promise<Decision> {
+    const nothing = (reason: NothingReason): Decision => ({ row: "nothing", reason });
     // Row 1: background agents and subagents are not runs.
-    if (event.agent.background || event.agent.parentAgentId !== null) return { row: "nothing" };
+    if (event.agent.background || event.agent.parentAgentId !== null) return nothing("background-or-subagent");
     const agent = paseo.agents.ref(event.agent.id);
-    const refreshed = await limited(agent.refresh());
-    if (!refreshed) return { row: "nothing" };
+    let refreshed: Awaited<ReturnType<typeof agent.refresh>>;
+    try {
+      refreshed = await limited(agent.refresh());
+    } catch (error) {
+      return { row: "unread", reason: "agent-unreadable", error };
+    }
+    if (!refreshed) return nothing("agent-gone");
     const snapshot = refreshed.agent;
-    if (snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined) return { row: "nothing" };
+    if (snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined) return nothing("background-or-subagent");
 
     // Row 2: only runs of enabled schedules.
     const scheduleId = snapshot.labels[SCHEDULE_LABEL];
-    if (scheduleId === undefined) return { row: "nothing" };
-    const settings = await limited(deps.settings.read());
-    if (settings.status !== "ready") return { row: "nothing" };
+    if (scheduleId === undefined) return nothing("no-schedule-label");
+    let settings: Awaited<ReturnType<typeof deps.settings.read>>;
+    try {
+      settings = await limited(deps.settings.read());
+    } catch (error) {
+      return { row: "unread", reason: "settings-unreadable", error };
+    }
+    if (settings.status !== "ready") return nothing("settings-invalid");
     const schedule = enabledSchedule(settings.values, scheduleId, deps.agentScheduleIds());
-    if (!schedule) return { row: "nothing" };
+    if (!schedule) return nothing("schedule-not-enabled");
 
     // Row 3: every run is handled at most once.
-    if (hasMarker(event.agent.metadata) || hasMarker(snapshot.metadata)) return { row: "nothing" };
+    if (!marked && (hasMarker(event.agent.metadata) || hasMarker(snapshot.metadata))) return nothing("already-handled");
 
     // Row 4: anything but a plain, finished first turn is left to the owner.
     const skip = (reason: SkipReason): Decision => ({ row: "skip", scheduleId, reason });
@@ -91,6 +127,24 @@ export function createStage1(deps: Stage1Deps) {
       ? pushText(settings.values.pushLanguage, refreshed.project?.projectName ?? null, reportLine(turn.answer))
       : null;
     return { row: "report", scheduleId, push };
+  }
+
+  /**
+   * The last check, for row 5 only: the run is decided again after the marker write, and nothing
+   * is awaited between this decision and the archive call. Anything but "archive, for the same
+   * schedule" keeps the run (fail closed). Paseo has no lock on an agent, so what happens after
+   * the timeline read answered is still not seen.
+   */
+  async function lastCheck(
+    event: TurnAfter,
+    paseo: PaseoApi,
+    scheduleId: string,
+  ): Promise<{ archive: true; workspaceId: string | null } | { archive: false; reason: KeptReason }> {
+    const last = await decide(event, paseo, true);
+    if (last.row === "report") return { archive: false, reason: "not-silent" };
+    if (last.row !== "archive") return { archive: false, reason: last.reason };
+    if (last.scheduleId !== scheduleId) return { archive: false, reason: "schedule-changed" };
+    return { archive: true, workspaceId: last.workspaceId };
   }
 
   /** Sends a report run's push once; never retried, never throws. */
@@ -130,7 +184,8 @@ export function createStage1(deps: Stage1Deps) {
   }
 
   /** Writes the marker, then acts. Returns the decision's log line. */
-  async function act(paseo: PaseoApi, runId: string, decision: Exclude<Decision, { row: "nothing" }>): Promise<string> {
+  async function act(event: TurnAfter, paseo: PaseoApi, decision: Extract<Decision, { scheduleId: string }>): Promise<string> {
+    const runId = event.agent.id;
     const agent = paseo.agents.ref(runId);
     const { scheduleId } = decision;
     const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
@@ -144,13 +199,17 @@ export function createStage1(deps: Stage1Deps) {
         return stage1Text.skipped(runId, scheduleId, decision.reason);
       case "report":
         return stage1Text.reported(runId, scheduleId, decision.push ? await sendPush(runId, decision.push) : { kind: "off" });
-      case "archive":
+      case "archive": {
+        // The decision is older than the marker write; the run is archived on a new one only.
+        const last = await lastCheck(event, paseo, scheduleId);
+        if (!last.archive) return stage1Text.notArchived(runId, scheduleId, last.reason);
         try {
           await limited(agent.archive());
         } catch (error) {
           return stage1Text.archiveFailed(runId, scheduleId, error);
         }
-        return stage1Text.archived(runId, scheduleId, await archiveWorkspace(paseo, runId, decision.workspaceId));
+        return stage1Text.archived(runId, scheduleId, await archiveWorkspace(paseo, runId, last.workspaceId));
+      }
     }
   }
 
@@ -160,7 +219,9 @@ export function createStage1(deps: Stage1Deps) {
     return queue.run(runId, async () => {
       try {
         const decision = await decide(event, paseo);
-        if (decision.row !== "nothing") log(await act(paseo, runId, decision));
+        if (decision.row === "nothing") return;
+        if (decision.row === "unread") log(stage1Text.unexpected(runId, decision.error));
+        else log(await act(event, paseo, decision));
       } catch (error) {
         log(stage1Text.unexpected(runId, error));
       }

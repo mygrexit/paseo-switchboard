@@ -98,6 +98,9 @@ export const stage1Text = {
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: reported; ${pushResultText(push)}`,
   archived: (agentId: string, scheduleId: string, workspace: WorkspaceResult) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: archived; ${workspaceText(workspace)}`,
+  /** The last check before the archive kept the run; `reason` is one of stage 1's fixed words. */
+  notArchived: (agentId: string, scheduleId: string, reason: string) =>
+    `${PREFIX} run ${agentId} of schedule ${scheduleId}: not archived, kept by the last check before the archive (${reason})`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,
   markerFailed: (agentId: string, scheduleId: string, error: unknown) =>
