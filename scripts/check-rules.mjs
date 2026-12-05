@@ -1,15 +1,18 @@
 // Mechanical rules of CODING_STANDARDS.md, checked on every CI run.
+// Usage: node scripts/check-rules.mjs [root]; root defaults to the repository root.
 //
-// 1. Tests reach the plugin only through its server entry: a file under test/ imports node built-ins,
-//    @getpaseo/plugin, fast-check, other files under test/ and ../server/plugin, nothing else of the plugin.
+// 1. Tests reach the plugin through server/plugin only: in a file under test/, a relative import resolves to a
+//    file under test/ or to server/plugin; a bare import is a node: built-in or a package (for @scope/name/sub,
+//    @scope/name) listed in package.json dependencies or devDependencies. Anything else is refused.
 // 2. Every log line and error text is built in server/texts.ts: elsewhere in server/ and shared/, no call of
 //    log() and no new …Error/…Refused starts with a string or template literal, and no code reads an error's
 //    .message or .stack or writes to the console.
 
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = process.argv[2] ? resolve(process.argv[2]) : fileURLToPath(new URL("..", import.meta.url));
 const TEXTS = "server/texts.ts";
 
 function filesIn(dir) {
@@ -25,12 +28,19 @@ function codeLines(file) {
 }
 
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
-const ALLOWED_IMPORT = (spec) =>
-  spec.startsWith("node:") ||
-  spec.startsWith("@getpaseo/plugin") ||
-  spec === "fast-check" ||
-  spec.startsWith("./") ||
-  spec === "../server/plugin";
+const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+const PACKAGES = new Set([...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.devDependencies ?? {})]);
+
+/** The package a bare import names: @scope/name/sub → @scope/name, name/sub → name. */
+const packageOf = (spec) => spec.split("/").slice(0, spec.startsWith("@") ? 2 : 1).join("/");
+
+function allowedImport(file, spec) {
+  if (spec.startsWith("./") || spec.startsWith("../")) {
+    const target = posix.join(posix.dirname(file), spec);
+    return target.startsWith("test/") || target === "server/plugin";
+  }
+  return spec.startsWith("node:") || PACKAGES.has(packageOf(spec));
+}
 
 const TEXT_RULES = [
   [/\blog\(\s*["'`]/, "log() with a literal; build the line in server/texts.ts"],
@@ -44,7 +54,7 @@ const failures = [];
 for (const file of filesIn("test")) {
   const text = codeLines(file).join("\n");
   for (const [, spec] of text.matchAll(IMPORT)) {
-    if (!ALLOWED_IMPORT(spec)) failures.push(`${file}: imports ${spec}; tests reach the plugin through ../server/plugin only`);
+    if (!allowedImport(file, spec)) failures.push(`${file}: imports ${spec}; tests reach the plugin through ../server/plugin only`);
   }
 }
 
