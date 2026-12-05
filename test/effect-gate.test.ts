@@ -374,7 +374,21 @@ test("a replying agent archived while its reply is counted: the reply is not sen
   assert.equal(answer?.status, 404);
   assert.equal(answer?.body, await refusal());
   assert.equal(sentTexts(host).length, before, "no reply sent");
+  assert.equal((host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies, 1, "the reply stays counted");
   assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the reply send")), "the log line names the reason and the effect");
+});
+
+test("a replying agent and its original chat both archived while the reply is counted: refused, not answered as a dropped reply", async (t) => {
+  const { host, post, refusal } = await ready(t);
+  const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
+  const holder = JSON.parse(opened!.body).thread as string;
+  const before = sentTexts(host).length;
+  archiveAfterRecordWrite(host, (id) => id);
+  archiveAfterRecordWrite(host, () => "agent-1");
+  const answer = await post({ text: "reply between two archived agents" }, "/reply", holder);
+  assert.equal(answer?.status, 404);
+  assert.equal(answer?.body, await refusal());
+  assert.equal(sentTexts(host).length, before, "no reply sent");
 });
 
 test("a sender archived before paseo schedule create: no pending clean-up is written and the CLI is not called", async (t) => {
