@@ -125,7 +125,7 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
   // Premise of leaving this check and the timeline read out for `archived`: the run is still archived (one opened
-  // again between its archive and this decision is accepted, #145).
+  // again between its archive and this decision is accepted, `.out-of-scope/stage1-last-check-window.md`).
   if (typeof stage === "string" && now.state === "archived") return skip("archived");
   const turn = typeof stage === "string" ? await reads.firstTurn(event.agent.id, event.turnId) : stage.archived.turn;
   if (turn.kind === "unreadable") return skip("timeline-unreadable");

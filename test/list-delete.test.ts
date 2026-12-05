@@ -228,7 +228,7 @@ test("DELETE /schedules/<id> deletes through `paseo schedule delete <id> --json`
   assert.ok(host.logs.some((l) => l.includes(`request from agent agent-1 of project ${ALPHA.projectId}: delete of schedule a0000001, text none: 202`)));
 });
 
-test("a deleted schedule frees its place under the cap", async (t) => {
+test("an agent schedule, once deleted, frees its place under the cap", async (t) => {
   const { create, remove } = await ready(t);
   for (let i = 0; i < 3; i++) assert.equal((await create()).status, 202);
   assert.equal((await create()).status, 429);
