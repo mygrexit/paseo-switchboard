@@ -175,7 +175,9 @@ Each project's dialog lists its agent schedules (name, cron, next run, expiry), 
 schedule (it then appears under **Enabled schedules** with push off) and deletes one with **Delete**;
 those of projects Paseo no longer lists appear under **Agent schedules of removed projects**. A project
 whose stage 3 is off still shows its agent schedules, marked "stage 3 off": their runs are left alone,
-and they can be deleted.
+and they can be deleted. Listing and **Delete** each end within 20 seconds, Paseo's lists read first
+included: when Paseo answers slower, for example on a busy machine, the page says it could not list or
+delete, and the plugin log says why.
 
 A project Paseo no longer lists that still has settings appears under **Removed projects**. Its
 **Remove** deletes those settings in one save, but no schedule in Paseo. It waits until the project's

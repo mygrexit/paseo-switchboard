@@ -52,6 +52,22 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
+/**
+ * Applies `settings` and returns them as applied, with `listenPort` moved to another free port while
+ * the plugin's bind fails with EADDRINUSE. Another test process can take a port between `freePort()`
+ * and the plugin's bind (two test runs at once got the same port from the system, #123); this test's
+ * requests would then reach that process's listener and get its 404.
+ */
+export async function listenOnFreePort<S extends { listenPort: number }>(host: Host, settings: S): Promise<S> {
+  for (let tries = 1; ; tries++) {
+    await host.setSettings(settings);
+    const status = (await host.rpc("switchboard.listener.status", {})) as { state: string; reason?: string; code?: string | null };
+    if (status.state !== "not-listening" || status.reason !== "bind-failed" || status.code !== "EADDRINUSE") return settings;
+    assert.ok(tries < 5, `port ${settings.listenPort} in use; no free port after ${tries} tries`);
+    settings = { ...settings, listenPort: await freePort() };
+  }
+}
+
 /** Waits until `check` holds, or fails the test after `ms`. */
 export async function waitFor(check: () => boolean | Promise<boolean>, what: string, ms = 3000): Promise<void> {
   const until = Date.now() + ms;
