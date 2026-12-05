@@ -1,6 +1,7 @@
 import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
+  agentScheduleRules,
   RATE_LIMIT_MAX,
   type AgentScheduleRules,
   type Settings,
@@ -13,6 +14,9 @@ import {
  * A draft holds only the text of fields typed since they were last saved or discarded. Nothing else is
  * kept: a field counts as changed while its text differs from the value saved now, so typing the saved
  * value back is no change, and a value saved elsewhere meanwhile shows through every field not typed.
+ *
+ * Also the page's other pure decisions, so they are tested the same way: whether the listener setup is
+ * folded, the stage-3 row's state and the README links of the stage rows.
  */
 
 /** One of a project's stage-3 limits. */
@@ -153,4 +157,50 @@ export function changedFields(draft: Draft, values: Settings): Field[] {
     .sort((a, b) => (a.of.projectId < b.of.projectId ? -1 : a.of.projectId > b.of.projectId ? 1 : LIMITS.indexOf(a.of.limit) - LIMITS.indexOf(b.of.limit)))
     .map((f) => f.field);
   return [...listener, ...limits];
+}
+
+/** What the page knows about the stage-2 listener setup: listen address, listen port, service token, requests per hour. */
+export interface SetupState {
+  stage2Enabled: boolean;
+  /** The listener status reads "listening"; false while it is unknown or could not be read. */
+  listening: boolean;
+  /** A service token is stored; false while that is unknown. */
+  tokenSet: boolean;
+  /** The page's changed fields (`Page.changed`); only the listener fields among them count. */
+  changed: readonly Field[];
+  /** A token is typed and not stored yet. */
+  tokenTyped: boolean;
+  /** The owner pressed Show and not Hide since. */
+  shown: boolean;
+}
+
+/**
+ * Whether the listener setup is shown: hidden while stage 2 is off; folded once it works (listening, a token
+ * set, nothing of it unsaved) unless the owner opened it; open otherwise. What is unknown counts as not
+ * working, so a setup that may need the owner is never folded away.
+ */
+export function setupView(state: SetupState): "hidden" | "open" | "folded" {
+  if (!state.stage2Enabled) return "hidden";
+  const unsaved = state.tokenTyped || state.changed.some((field) => LISTENER_FIELDS.includes(field));
+  return state.listening && state.tokenSet && !unsaved && !state.shown ? "folded" : "open";
+}
+
+/** The repository of `homepage` in package.json; the page cannot read package.json, a test keeps the two alike. */
+const REPOSITORY = "https://github.com/mygrexit/paseo-switchboard";
+
+/** The README sections the stage rows link to. */
+export const README_LINKS = {
+  stage2: `${REPOSITORY}#stage-2-messages-between-projects-off-by-default`,
+  stage3: `${REPOSITORY}#stage-3-schedules-created-by-agents-off-by-default`,
+} as const;
+
+/** The projects whose stage-3 switch is on, as `agentScheduleRules` reads them; stage 3 also needs stage 2 on. */
+export const stage3Projects = (values: Settings): string[] =>
+  Object.keys(values.agentSchedules).filter((projectId) => agentScheduleRules(values, projectId) !== null);
+
+/** The stage-3 row's state: "off, stage 2 is off", "off, no project has it on" or "on in N projects". */
+export function stage3State(values: Settings): string {
+  if (!values.stage2Enabled) return "off, stage 2 is off";
+  const n = stage3Projects(values).length;
+  return n === 0 ? "off, no project has it on" : `on in ${n} project${n === 1 ? "" : "s"}`;
 }
