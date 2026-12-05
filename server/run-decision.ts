@@ -6,7 +6,7 @@ import type { PluginHookContext, PluginHookEvents } from "@getpaseo/plugin/serve
 import { enabledSchedule, stage3Rules } from "../shared/settings";
 import { isAgentSchedule } from "./agent-schedules";
 import { isSilent, reportLine } from "./answer";
-import type { AgentNow, FirstTurn, Reads } from "./reads";
+import type { FirstTurn, Reads } from "./reads";
 import { pushText } from "./texts";
 
 type PaseoApi = PluginHookContext["paseo"];
@@ -87,12 +87,8 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   const nothing = (reason: NothingReason): RunDecision => ({ row: "nothing", reason });
   // Row 1: background agents and subagents are not runs.
   if (event.agent.background || event.agent.parentAgentId !== null) return nothing("background-or-subagent");
-  let now: AgentNow;
-  try {
-    now = await reads.agent(event.agent.id);
-  } catch (error) {
-    return { row: "unread", reason: "agent-unreadable", error };
-  }
+  const now = await reads.agent(event.agent.id);
+  if (now.state === "unread") return { row: "unread", reason: "agent-unreadable", error: now.error };
   if (now.state === "unknown") return nothing("agent-gone");
   const snapshot = now.agent;
   if (snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined) return nothing("background-or-subagent");

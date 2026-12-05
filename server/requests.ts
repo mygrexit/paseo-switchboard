@@ -11,7 +11,7 @@ import { TEXT_CAP, readBody } from "./body";
 import type { Limits } from "./limits";
 import { createRateWindow, type Counted } from "./rate";
 import type { Reads, ReadsModule } from "./reads";
-import { admitStage3, isRefusal, refuse, type Refusal, type RequestContext } from "./request-decision";
+import { admitStage3, isRefusal, refuse, settingsRead, type Refusal, type RequestContext } from "./request-decision";
 import { createSerialQueue } from "./serial";
 import type { PrivateStore } from "./store";
 import {
@@ -128,6 +128,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if (agentId === null || badge === null || !badgeMatches(deps.store, agentId, badge)) return { refused: "badge" };
     // Only the exact agent the badge was made for counts.
     const now = await reads.agent(agentId);
+    if (now.state === "unread") return { refused: "lookup-failed" };
     if (now.state === "unknown") return { refused: "unknown-agent" };
     if (now.state === "archived") return { refused: "archived-agent" };
     if (now.project === null) return { refused: "no-project" };
@@ -220,8 +221,8 @@ async function decideRoute(ctx: RequestContext, subject: RequestSubject, bytes: 
   subject.textBytes = Buffer.byteLength(text, "utf8");
   if (subject.textBytes > TEXT_CAP) return refuse("text-too-large", RESPONSES.tooLarge);
 
-  const settings = await ctx.reads.savedSettings();
-  if (settings === null) return refuse("settings-unknown");
+  const settings = await settingsRead(ctx);
+  if (isRefusal(settings)) return settings;
   // Check 8: the sending project's rate limit, before the target or the thread is looked up.
   if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
   if (subject.route === "reply") return reply(ctx, subject, text);
@@ -233,8 +234,8 @@ async function decideRoute(ctx: RequestContext, subject: RequestSubject, bytes: 
  * is a 404 whatever the body; then the rate limit, then the route. Listing and deleting read no body.
  */
 async function decideStage3(ctx: RequestContext, subject: RequestSubject, bytes: Buffer): Promise<Answered> {
-  const settings = await ctx.reads.savedSettings();
-  if (settings === null) return refuse("settings-unknown");
+  const settings = await settingsRead(ctx);
+  if (isRefusal(settings)) return settings;
   const admitted = admitStage3(settings, ctx.sender.projectId, ctx.counted);
   if (isRefusal(admitted)) return admitted;
   if (subject.route === "list") return listSchedules(ctx, subject);

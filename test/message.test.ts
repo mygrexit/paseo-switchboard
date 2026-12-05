@@ -562,3 +562,16 @@ test("a text over 4096 UTF-8 bytes gets 413, invalid JSON or a non-string text g
   assert.deepEqual(created(host), []);
   assert.equal((await message({ to: "Beta", text: "x".repeat(4096) })).status, 202);
 });
+
+test("an identified sender's request whose settings cannot be read is a refusal by rule: its one log line names the sender and the reason", async (t) => {
+  // GLOSSARY "Refusal by rule": 404, the reason only in the log line, which names the sender.
+  const { host, message } = await ready(t);
+  host.fail.settingsRead = true;
+  const from = host.logs.length;
+  const answer = await message({ to: "Beta", text: "please check the invoice" });
+  assert.equal(answer.status, 404);
+  const lines = host.logs.slice(from).filter((line) => line.includes("request"));
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(lines[0]!, /request from agent agent-1 of project prj_aaaaaaaaaaaaaaaa: message/);
+  assert.match(lines[0]!, /\(settings-unknown\)/);
+});

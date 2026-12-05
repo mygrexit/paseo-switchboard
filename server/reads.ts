@@ -40,6 +40,9 @@ interface Placed {
 /** How Paseo has an agent now: not at all, archived, or open. */
 export type AgentNow = { state: "unknown" } | ({ state: "archived" } & Placed) | ({ state: "open" } & Placed);
 
+/** A read's answer: its value, or not read (failed or over the time limit) with the error. */
+export type Read<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
 /** The settings as saved: valid with their values, invalid, or not read (failed or over the time limit). */
 export type SettingsNow = { state: "ready"; values: Settings } | { state: "invalid" } | { state: "unread"; error: unknown };
 
@@ -56,30 +59,29 @@ export type FirstTurn =
 /** Paseo's schedule list by ID, or why it could not be read. */
 export type Listed = { ok: true; rows: ReadonlyMap<string, ListedSchedule> } | { ok: false; why: CliFailure };
 
-/** The reads, with one Paseo API and one `ReadTime`. */
+/** The reads, with one Paseo API and one `ReadTime`. None rejects for a Paseo call that fails or runs late. */
 export interface Reads {
   /**
    * The one lookup of an agent: of a run in stage 1, of the sender when a request is identified and in
    * every decision before a write, of a send's recipient and of a reply's origin agent. Only the agent
-   * with exactly `agentId` counts; the project ID is the placement's `projectKey`. Rejects when it
+   * with exactly `agentId` counts; the project ID is the placement's `projectKey`. Unread when it
    * cannot tell in time.
    */
-  agent(agentId: string): Promise<AgentNow>;
+  agent(agentId: string): Promise<AgentNow | { state: "unread"; error: unknown }>;
   /**
    * Every non-archived agent of the host that Paseo lists, page by page, each page under the limit for
    * one Paseo call. With `includeBackground`, background agents too. Paseo lists no agent without a
    * placement and none of its internal helper agents, which it creates without a workspace
-   * (docs/agents/paseo-facts.md). Rejects when the list cannot be read completely, so callers can
-   * fail closed.
+   * (docs/agents/paseo-facts.md). Not read when the list cannot be read completely.
    */
-  openAgents(includeBackground: boolean): Promise<AgentEntry[]>;
-  /** Paseo's project list as it answers. Rejects when it cannot be read in time. */
-  projects(): Promise<PaseoProject[]>;
+  openAgents(includeBackground: boolean): Promise<Read<AgentEntry[]>>;
+  /** Paseo's project list as it answers. */
+  projects(): Promise<Read<PaseoProject[]>>;
   /**
    * The project and provider lists for the settings screen, read at once, so that the screen offers
-   * what the request path sees. Rejects when either fails.
+   * what the request path sees. Not read when either fails.
    */
-  lists(): Promise<Lists>;
+  lists(): Promise<Read<Lists>>;
   /**
    * The latest whole turn of `agentId`, as the `agent.turn.after` hook documents, checked to be the
    * agent's only turn and the one the event is about (`turnId`). Anything unclear counts against
@@ -88,8 +90,6 @@ export interface Reads {
   firstTurn(agentId: string, turnId: string | null): Promise<FirstTurn>;
   /** The settings as saved, unread told apart from invalid. Never rejects. */
   settings(): Promise<SettingsNow>;
-  /** The settings' values when they are valid, null when invalid. Rejects when they cannot be read. */
-  savedSettings(): Promise<Settings | null>;
   /** Paseo's schedule list from one `paseo schedule ls --json` (`readListed`). Never rejects. */
   scheduleList(): Promise<Listed>;
 }
@@ -112,6 +112,15 @@ const PAGE_SIZE = 200;
 /** The most pages read; a host with more agents than this counts as unknown. */
 const MAX_PAGES = 50;
 
+/** `work`'s value, or its error as not read. */
+async function read<T>(work: () => Promise<T>): Promise<Read<T>> {
+  try {
+    return { ok: true, value: await work() };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 export function createReads(deps: ReadsDeps): ReadsModule {
   const plain: ReadTime = { paseoMs: () => deps.limits.paseoCallMs, cliMs: () => deps.limits.cliMs };
 
@@ -129,7 +138,9 @@ export function createReads(deps: ReadsDeps): ReadsModule {
   function on(paseo: PaseoApi, time: ReadTime = plain): Reads {
     return {
       async agent(agentId) {
-        const found = await within(paseo.agents.ref(agentId).refresh(), time.paseoMs());
+        const got = await read(() => within(paseo.agents.ref(agentId).refresh(), time.paseoMs()));
+        if (!got.ok) return { state: "unread", error: got.error };
+        const found = got.value;
         // Paseo also resolves ID prefixes and titles; only the exact agent counts.
         if (!found || found.agent.id !== agentId) return { state: "unknown" };
         const projectId = found.project?.projectKey;
@@ -141,7 +152,7 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         return found.agent.archivedAt != null ? { state: "archived", ...placed } : { state: "open", ...placed };
       },
 
-      async openAgents(includeBackground) {
+      openAgents: (includeBackground) => read(async () => {
         const entries: AgentEntry[] = [];
         let cursor: string | undefined;
         for (let page = 0; page < MAX_PAGES; page++) {
@@ -160,14 +171,11 @@ export function createReads(deps: ReadsDeps): ReadsModule {
           cursor = result.pageInfo.nextCursor;
         }
         throw agentListError.incomplete();
-      },
+      }),
 
-      async projects() {
-        const { projects } = await within(paseo.projects.list(), time.paseoMs());
-        return projects;
-      },
+      projects: () => read(async () => (await within(paseo.projects.list(), time.paseoMs())).projects),
 
-      async lists() {
+      lists: () => read(async () => {
         const [{ projects }, { entries }] = await Promise.all([
           within(paseo.projects.list(), time.paseoMs()),
           within(paseo.providers.snapshot(), time.paseoMs()),
@@ -185,7 +193,7 @@ export function createReads(deps: ReadsDeps): ReadsModule {
               modes: (entry.modes ?? []).map((m) => ({ id: m.id, label: m.label })),
             })),
         };
-      },
+      }),
 
       async firstTurn(agentId, turnId) {
         let page: TimelinePage;
@@ -212,12 +220,6 @@ export function createReads(deps: ReadsDeps): ReadsModule {
       },
 
       settings: () => settings(time),
-
-      async savedSettings() {
-        const now = await settings(time);
-        if (now.state === "unread") throw now.error;
-        return now.state === "ready" ? now.values : null;
-      },
 
       scheduleList: () => readListed({ env: deps.env, limits: { cliMs: time.cliMs(), cliMaxBufferBytes: deps.limits.cliMaxBufferBytes } }),
     };

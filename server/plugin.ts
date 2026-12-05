@@ -132,21 +132,28 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   rpc(seenSchedulesRpc, "agentsUnlisted", async (_input, { reads }) => {
     // One call per page, each with what is left of the RPC's limit, so it holds for all pages together.
     const agents = await reads.openAgents(false);
+    if (!agents.ok) throw agents.error;
     const ids = new Set<string>();
-    for (const { agent } of agents) {
+    for (const { agent } of agents.value) {
       const id = agent.labels[SCHEDULE_LABEL];
       if (id !== undefined && id.trim() !== "" && agent.background !== true) ids.add(id);
     }
     return { scheduleIds: [...ids].sort() };
   });
 
-  rpc(listsRpc, "listsUnread", (_input, { reads }) => reads.lists());
+  rpc(listsRpc, "listsUnread", async (_input, { reads }) => {
+    const lists = await reads.lists();
+    if (!lists.ok) throw lists.error;
+    return lists.value;
+  });
 
   rpc(pairNotesRpc, "rulesUnchecked", async (_input, { reads }) => {
-    const [lists, values] = await Promise.all([reads.lists(), reads.savedSettings()]);
+    const [lists, settings] = await Promise.all([reads.lists(), reads.settings()]);
+    if (!lists.ok) throw lists.error;
+    if (settings.state === "unread") throw settings.error;
     // An invalid document has no rules the plugin can tell; the screen shows that the check failed.
-    if (values === null) throw rpcError.rulesUnchecked();
-    return { rules: pairNotes(values.pairs, lists) };
+    if (settings.state === "invalid") throw rpcError.rulesUnchecked();
+    return { rules: pairNotes(settings.values.pairs, lists.value) };
   });
 
   rpc(agentSchedulesRpc, "notAnswered", async (_input, { reads }) => {
@@ -187,9 +194,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   rpc(scheduleNotesRpc, "settingsUnread", async (_input, { reads }) => {
-    const values = await reads.savedSettings();
-    if (values === null) throw rpcError.settingsUnread();
-    const ids = values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
+    const settings = await reads.settings();
+    if (settings.state === "unread") throw settings.error;
+    if (settings.state === "invalid") throw rpcError.settingsUnread();
+    const ids = settings.values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
     if (ids.length === 0) return { listed: true, unlisted: [] };
     // One `ls`, which needs no private folder.
     const read = await reads.scheduleList();

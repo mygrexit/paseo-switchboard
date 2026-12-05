@@ -78,12 +78,8 @@ const before =
 /** GLOSSARY "Sender": it must still exist, not be archived and be placed in the project it was identified in. */
 async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state: "open" }> | Refusal> {
   const { sender } = ctx;
-  let now: AgentNow;
-  try {
-    now = await ctx.reads.agent(sender.agentId);
-  } catch (error) {
-    return refuse("lookup-failed", RESPONSES.notFound, detailText.error(error));
-  }
+  const now = await ctx.reads.agent(sender.agentId);
+  if (now.state === "unread") return refuse("lookup-failed", RESPONSES.notFound, detailText.error(now.error));
   if (now.state === "unknown") return refuse("sender-unknown");
   if (now.state === "archived") return refuse("sender-archived");
   if (now.project?.id !== sender.projectId) return refuse("sender-moved");
@@ -92,28 +88,20 @@ async function senderNow(ctx: RequestContext): Promise<Extract<AgentNow, { state
 
 /** A send's recipient: open and placed in `project`. */
 async function recipientNow(ctx: RequestContext, agentId: string, project: string): Promise<Refusal | null> {
-  let now: AgentNow;
-  try {
-    now = await ctx.reads.agent(agentId);
-  } catch (error) {
-    return refuse("lookup-failed", RESPONSES.notFound, detailText.error(error));
-  }
+  const now = await ctx.reads.agent(agentId);
+  if (now.state === "unread") return refuse("lookup-failed", RESPONSES.notFound, detailText.error(now.error));
   if (now.state !== "open") return refuse("recipient-gone");
   if (now.project?.id !== project) return refuse("recipient-moved");
   return null;
 }
 
 /** The settings as saved; checked for the plugin's stop after the read, so a read that answers after the stop decides nothing. */
-async function settingsRead(ctx: RequestContext): Promise<Settings | Refusal> {
-  let settings: Settings | null;
-  try {
-    settings = await ctx.reads.savedSettings();
-  } catch {
-    settings = null;
-  }
+export async function settingsRead(ctx: RequestContext): Promise<Settings | Refusal> {
+  const settings = await ctx.reads.settings();
   if (ctx.stopped()) return refuse("plugin-stopped");
-  if (settings === null) return refuse("settings-unknown");
-  return settings;
+  if (settings.state === "unread") return refuse("settings-unknown", RESPONSES.notFound, detailText.error(settings.error));
+  if (settings.state === "invalid") return refuse("settings-unknown");
+  return settings.values;
 }
 
 /**
@@ -141,15 +129,12 @@ export function admitStage3(settings: Settings, projectId: string, counted: Coun
   return rules;
 }
 
-/** Paseo's project list; null when it cannot be read in time or is not a list. */
+/** Paseo's project list; refused when it cannot be read in time or is not a list. */
 async function projectsNow(ctx: RequestContext) {
-  try {
-    const projects = await ctx.reads.projects();
-    if (!Array.isArray(projects)) return refuse("projects-unread");
-    return projects;
-  } catch (error) {
-    return refuse("projects-unread", RESPONSES.notFound, detailText.error(error));
-  }
+  const projects = await ctx.reads.projects();
+  if (!projects.ok) return refuse("projects-unread", RESPONSES.notFound, detailText.error(projects.error));
+  if (!Array.isArray(projects.value)) return refuse("projects-unread");
+  return projects.value;
 }
 
 /** An agent a message created: its ID, and the target project and rule its create was decided on. */
@@ -251,12 +236,8 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
   if (record.toProject !== ctx.sender.projectId) return refusedOn(refuse("thread-elsewhere"));
   if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT) return refusedOn(refuse("thread-used-up"));
 
-  let origin: AgentNow;
-  try {
-    origin = await ctx.reads.agent(record.fromAgent);
-  } catch (error) {
-    return refusedOn(refuse("lookup-failed", RESPONSES.notFound, detailText.error(error)));
-  }
+  const origin = await ctx.reads.agent(record.fromAgent);
+  if (origin.state === "unread") return refusedOn(refuse("lookup-failed", RESPONSES.notFound, detailText.error(origin.error)));
   // A reply is bound to the pair: an open origin agent placed outside the sending project, or nowhere, is
   // refused. An archived or unknown one is not: the reply is counted and dropped.
   if (origin.state === "open" && origin.project?.id !== record.fromProject) return refusedOn(refuse("recipient-moved"));
