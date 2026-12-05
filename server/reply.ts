@@ -6,6 +6,7 @@
 // running turn to end and never touches an open permission.
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, type Settings } from "../shared/settings";
+import type { EffectGate } from "./gate";
 import type { Sender } from "./requests";
 import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, sealThread, verifyThread } from "./thread";
 import { RESPONSES, detailText, nonceFor, replyText, type DecisionReason, type Response } from "./texts";
@@ -16,6 +17,8 @@ export interface ReplyDeps {
   paseo: PaseoApi;
   secret: Buffer;
   settings: Settings;
+  /** Decides the pair again on the settings as saved right before the send. */
+  gate: EffectGate;
   now: Date;
   /** Runs a Paseo call under the time limit. */
   within<T>(promise: Promise<T>): Promise<T>;
@@ -74,6 +77,9 @@ export async function reply(deps: ReplyDeps, sender: Sender, text: string): Prom
   if (gone || original!.agent.archivedAt != null) {
     return { response: RESPONSES.replied, thread, reason: null, detail: detailText.discarded(record.fromAgent, gone ? "unknown" : "archived") };
   }
+  // Refused here, the reply stays counted, as after a failed send.
+  const gated = await deps.gate({ effect: "send-reply", fromProject: record.fromProject, toProject: record.toProject });
+  if (gated !== null) return refused(gated.reason, thread, gated.detail);
   try {
     await deps.within(
       deps.paseo.agents

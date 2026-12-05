@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
+import type { Effect } from "./gate";
 
 const PREFIX = "switchboard:";
 const ERROR_LIMIT = 160;
@@ -196,6 +197,8 @@ export type DecisionReason =
   | "bad-body"
   | "text-too-large"
   | "settings-unknown"
+  | "stage2-off"
+  | "rule-changed"
   | "rate-limited"
   | "unknown-target"
   | "ambiguous-target"
@@ -289,9 +292,18 @@ export type LeftBehind =
       failure: { command: "inspect" | "delete"; why: CliFailure } | null;
     };
 
+const EFFECT_WORDS: Record<Effect, string> = {
+  "create-agent": "the agent create",
+  "send-message": "the message send",
+  "send-reply": "the reply send",
+  "create-schedule": "paseo schedule create",
+};
+
 /** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
 export const detailText = {
   error: (error: unknown) => failureOf(error),
+  /** A request the effect gate stopped: which effect it did not reach. */
+  refusedAt: (effect: Effect) => `refused before ${EFFECT_WORDS[effect]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A reply whose original chat is archived or gone: counted, answered 202, not sent. */

@@ -8,6 +8,7 @@ import { deleteSchedule, readCurrent, scheduleRow, type CliDeps } from "./agent-
 import { badgeMatches, tokenMatches } from "./badge";
 import { readBody } from "./body";
 import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
+import { createEffectGate } from "./gate";
 import { newMessage } from "./message";
 import { createRateWindow } from "./rate";
 import { reply } from "./reply";
@@ -120,6 +121,11 @@ type Decided = (response: Response, reason: DecisionReason | null, detail?: stri
 export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
   const rate = createRateWindow();
   const queue = createSerialQueue();
+  // The one way to an effect: the settings read again, right before it, under the Paseo time limit.
+  const gate = createEffectGate(async () => {
+    const state = await within(deps.settings.read(), deps.limits.paseoCallMs);
+    return state.status === "ready" ? state.values : null;
+  });
 
   /** Checks 3 to 5: service token, badge, and an agent that exists, is not archived and has a project. */
   async function identify(req: IncomingMessage, paseo: PaseoApi): Promise<Identified> {
@@ -160,9 +166,12 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     return queue.run(sender.projectId, () => decideFor(time, paseo, sender, routed.route, routed.schedule, body.bytes));
   }
 
-  /** What the work of every route gets: the Paseo API, the settings as read, the clock, the time limit for Paseo calls. */
+  /**
+   * What the work of every route gets: the Paseo API, the settings as read at the start of the turn,
+   * the effect gate, the clock, the time limit for Paseo calls.
+   */
   function routeDeps(paseo: PaseoApi, settings: Settings) {
-    return { paseo, settings, now: deps.now(), within: <T>(promise: Promise<T>) => within(promise, deps.limits.paseoCallMs) };
+    return { paseo, settings, gate, now: deps.now(), within: <T>(promise: Promise<T>) => within(promise, deps.limits.paseoCallMs) };
   }
 
   /** Checks 6 to 9 and the action, for a request of an identified sender; runs in its project's queue. */
