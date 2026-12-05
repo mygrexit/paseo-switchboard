@@ -14,8 +14,6 @@ export interface ScheduleDeps {
   ctx: DecisionContext;
   stage3: Stage3Deps;
   notifications: PluginNotifications;
-  /** The clock, for when an unclear create stops counting in memory. */
-  clock(): Date;
 }
 
 export interface ScheduleOutcome {
@@ -44,7 +42,7 @@ export async function newSchedule(deps: ScheduleDeps, sender: Sender, fields: Re
   // show it, the create counts toward the cap in memory, for the create's own time limit and one more.
   const unclear = (failure: string) => {
     const window = 2 * stage3.limits.cliMs;
-    stage3.unclear.add(sender.projectId, random, deps.clock().getTime() + window);
+    stage3.unclear.add(sender.projectId, random, deps.ctx.clock().getTime() + window);
     return refused("cli-failed", `${failure}; ${detailText.unclear(window)}`);
   };
   if (!result.ok) {

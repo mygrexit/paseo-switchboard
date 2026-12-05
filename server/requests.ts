@@ -176,7 +176,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       stopped: deps.stopped,
       paseoCallMs: deps.limits.paseoCallMs,
       counted,
-      now: deps.now(),
+      clock: deps.now,
     };
   }
 
@@ -241,7 +241,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
     if (subject.route === "delete") return deleteSchedule(ctx, sender, subject, decided);
     const fields = parseObject(bytes);
     if (fields === null) return decided(RESPONSES.badRequest, "bad-body");
-    const outcome = await newSchedule({ ctx, stage3, notifications: deps.notifications, clock: deps.now }, sender, fields);
+    const outcome = await newSchedule({ ctx, stage3, notifications: deps.notifications }, sender, fields);
     subject.schedule = outcome.schedule;
     subject.textBytes = outcome.promptBytes;
     return decided(outcome.response, outcome.reason, outcome.detail);

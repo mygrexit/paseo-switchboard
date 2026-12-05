@@ -293,25 +293,33 @@ function archiveWhenLate<T>(
     .catch(() => undefined);
 }
 
-/** The message decided again for the agent it created: placed in the target project, target and rule unchanged. */
-async function decideForMade(ctx: DecisionContext, request: MessageRequest, made: MadeAgent, write: WriteKind): Promise<WriteRefused | null> {
+/**
+ * The message decided again for the agent it created: placed in the target project, target and rule
+ * unchanged. Accepted, its decision time.
+ */
+async function decideForMade(
+  ctx: DecisionContext,
+  request: MessageRequest,
+  made: MadeAgent,
+  write: WriteKind,
+): Promise<WriteRefused | { ok: true; decisionTime: Date }> {
   const decided = await decideMessage(ctx, request, made.agentId);
   if (!decided.ok) return refusedAt(decided, write);
   if (decided.targetProject !== made.targetProject) return refusedAt({ ok: false, reason: "target-changed", response: RESPONSES.notFound }, write);
   if (!isDeepStrictEqual(decided.rule, made.rule)) return refusedAt({ ok: false, reason: "rule-changed", response: RESPONSES.notFound }, write);
-  return null;
+  return { ok: true, decisionTime: decided.decisionTime };
 }
 
 /** Writes the thread record, sealed for the agent the message created, into its metadata. */
 export async function writeThreadRecord(ctx: DecisionContext, request: MessageRequest, made: MadeAgent, secret: Buffer): Promise<WriteRefused | null> {
-  const refused = await decideForMade(ctx, request, made, "write-record");
-  if (refused !== null) return refused;
+  const decided = await decideForMade(ctx, request, made, "write-record");
+  if (!decided.ok) return decided;
   const record = sealThread(secret, made.agentId, {
     v: 1,
     fromAgent: request.sender.agentId,
     fromProject: request.sender.projectId,
     toProject: made.targetProject,
-    created: ctx.now.toISOString(),
+    created: decided.decisionTime.toISOString(),
     replies: 0,
   });
   try {
@@ -329,8 +337,8 @@ export async function writeThreadRecord(ctx: DecisionContext, request: MessageRe
  * have reached the agent the caller then discards: it is archived again.
  */
 export async function sendMessage(ctx: DecisionContext, request: MessageRequest, made: MadeAgent, text: string): Promise<WriteRefused | null> {
-  const refused = await decideForMade(ctx, request, made, "send-message");
-  if (refused !== null) return refused;
+  const decided = await decideForMade(ctx, request, made, "send-message");
+  if (!decided.ok) return decided;
   const { agentId } = made;
   let sending: Promise<unknown> | undefined;
   try {
@@ -433,8 +441,8 @@ export type ScheduleCreated =
 export async function createSchedule(ctx: DecisionContext, deps: Stage3Deps, sender: Sender, fields: Record<string, unknown>): Promise<ScheduleCreated> {
   const decided = await decideSchedule(ctx, deps, sender, fields);
   if (!decided.ok) return { ...refusedAt(decided, "create-schedule"), promptBytes: decided.promptBytes };
-  const { checked, root } = decided;
-  const { mark, random } = newMark(deps.secret, sender.projectId, new Date(ctx.now.getTime() + checked.expiryMs));
+  const { checked, root, decisionTime } = decided;
+  const { mark, random } = newMark(deps.secret, sender.projectId, new Date(decisionTime.getTime() + checked.expiryMs));
   const args = [
     "schedule",
     "create",

@@ -1,11 +1,11 @@
 // The body of `POST /schedules` checked against a project's stage-3 rules (spec #1 "Stage 3:
 // schedules created by agents"): every guard rail that needs no read. Part of the decision of the
-// schedule create (`server/request-decision.ts`). Nothing in the request chooses the project or the
-// working directory.
+// schedule create (`server/request-decision.ts`): the body first, its runs at the decision time.
+// Nothing in the request chooses the project or the working directory.
 import { providerModeApproved, type AgentScheduleRules } from "../shared/settings";
 import { TEXT_CAP } from "./body";
 import { asArgument } from "./cli";
-import { parseCron, spacing, validTimeZone } from "./cron";
+import { parseCron, spacing, validTimeZone, type Cron } from "./cron";
 import { RESPONSES, SCHEDULE_NAME_LIMIT, type DecisionReason, type Response } from "./texts";
 
 const SECOND = 1000;
@@ -24,7 +24,13 @@ export interface CheckedSchedule {
 }
 
 export type ScheduleCheck =
-  | { ok: true; checked: CheckedSchedule; promptBytes: number }
+  | {
+      ok: true;
+      checked: CheckedSchedule;
+      /** The cron expression as parsed, for `checkRuns`. */
+      cadence: Cron;
+      promptBytes: number;
+    }
   | { ok: false; reason: DecisionReason; response: Response; promptBytes: number | null };
 
 /**
@@ -51,11 +57,8 @@ function optionalText(value: unknown): string | null | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/**
- * Checks the body against `rules` at the request time `from`; `cliMs` is the CLI's time limit, by
- * which Paseo's own clock may set the expiry later.
- */
-export function checkSchedule(fields: Record<string, unknown>, rules: AgentScheduleRules, from: number, cliMs: number): ScheduleCheck {
+/** Checks the body against `rules`, all but its runs (`checkRuns`), which are decided at the decision time. */
+export function checkSchedule(fields: Record<string, unknown>, rules: AgentScheduleRules): ScheduleCheck {
   let promptBytes: number | null = null;
   const refused = (reason: DecisionReason, response: Response = RESPONSES.notFound): ScheduleCheck => ({ ok: false, reason, response, promptBytes });
 
@@ -84,17 +87,31 @@ export function checkSchedule(fields: Record<string, unknown>, rules: AgentSched
   if (expiryMs === null) return refused("no-expiry");
   if (expiryMs > rules.maxExpiryDays * DAY) return refused("expiry-too-long");
 
-  // The cadence: Paseo's cron grammar, an optional time zone, and no two runs closer than the minimum.
+  // The cadence: Paseo's cron grammar and an optional time zone.
   const timeZone = optionalText(fields.timezone);
   if (timeZone === undefined || (timeZone !== null && !validTimeZone(timeZone))) return refused("bad-time-zone");
   const cron = typeof fields.cron === "string" ? parseCron(fields.cron) : null;
   if (cron === null) return refused("bad-cron");
-  // The CLI sets the expiry on its own clock, up to one CLI time limit later: the first run must come
-  // before the earliest expiry, and the minimum interval holds up to the latest.
-  const window = { from, expires: from + expiryMs, until: from + expiryMs + cliMs };
-  const runs = spacing(cron, timeZone ?? undefined, window, rules.minIntervalMinutes * 60 * SECOND);
-  if (runs === "too-close") return refused("interval-too-short");
-  if (runs === "never") return refused("never-runs");
 
-  return { ok: true, checked: { prompt, name, cron: cron.expression, timeZone, provider, mode, expiryMs }, promptBytes };
+  return { ok: true, checked: { prompt, name, cron: cron.expression, timeZone, provider, mode, expiryMs }, cadence: cron, promptBytes };
+}
+
+/**
+ * The runs of a checked body from the decision time `decisionTime` (ms): a first run before the
+ * expiry, and no two runs closer than `minIntervalMinutes`. `cliMs` is the CLI's time limit, by which
+ * Paseo's own clock may set the expiry later. The refusal's reason, or null.
+ */
+export function checkRuns(
+  check: Extract<ScheduleCheck, { ok: true }>,
+  minIntervalMinutes: number,
+  decisionTime: number,
+  cliMs: number,
+): "interval-too-short" | "never-runs" | null {
+  const { expiryMs, timeZone } = check.checked;
+  // The first run must come before the earliest expiry, and the minimum interval holds up to the latest.
+  const window = { from: decisionTime, expires: decisionTime + expiryMs, until: decisionTime + expiryMs + cliMs };
+  const runs = spacing(check.cadence, timeZone ?? undefined, window, minIntervalMinutes * 60 * SECOND);
+  if (runs === "too-close") return "interval-too-short";
+  if (runs === "never") return "never-runs";
+  return null;
 }

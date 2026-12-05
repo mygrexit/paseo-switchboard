@@ -47,6 +47,10 @@ such a behaviour, read the source first and update the facts in the same pull re
   sender, the settings read. A change made right after `projects.list` answered, or during an `ls`, is
   seen by the reads that follow. A refusal is asserted with `refusedWithoutCli` from `test/stage3.ts`;
   one decided after the `ls` passes the filter `ANY_BUT_LS`, so the `ls` itself is allowed.
+- **Decision time.** Each decision reads the plugin's clock once, after its settings read; every rule about
+  time but the rate limit is decided on it, so a schedule's runs and the cap are refused only after the `ls`
+  (`ANY_BUT_LS`). To move it, advance `time` during a read: the in-process fake's `begin` for an `ls`,
+  `duringCreate`, or a wrapped `setMetadata`.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
 - **Schedule names carry a signed mark.** Every create's `--name` ends in " #<random>.<expiry>.<signature>"
