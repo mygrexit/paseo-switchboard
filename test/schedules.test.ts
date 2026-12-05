@@ -575,6 +575,103 @@ test("after a CLI that never answered, the listener serves the next request norm
   assert.equal((await create()).status, 202);
 });
 
+// --- A schedule left behind by a failed create ----------------------------------------------------
+
+test("a create that fails after Paseo made the schedule leaves nothing behind: the schedule is found through ls and inspect and deleted; 404", async (t) => {
+  for (const then of ["hang", "not-json", "no-id", "exit"] as const) {
+    await t.test(then, async (t) => {
+      const { host, create, cli, port } = await ready(t, {}, { limits: { cliMs: 400 } });
+      cli.answer("create", { kind: "created-then", then });
+      const answer = await create();
+      assert.equal(answer.status, 404);
+      assert.equal(answer.body, (await identityRefusal(port)).body);
+      assert.deepEqual(
+        callsOf(cli, "inspect").map((c) => c.argv),
+        [["schedule", "inspect", "a0000001", "--json"]],
+      );
+      assert.deepEqual(
+        callsOf(cli, "delete").map((c) => c.argv),
+        [["schedule", "delete", "a0000001", "--json"]],
+      );
+      assert.deepEqual(cli.schedules(), []);
+      assert.deepEqual(recorded(host), []);
+      assert.deepEqual(host.notifications, []);
+      const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404 (cli-failed)"));
+      assert.ok(line?.includes("left behind: a0000001 deleted"), `log line: ${line}`);
+    });
+  }
+});
+
+test("blocker: the clean-up deletes only what the failed request made: nothing recorded, the owner's, another project's, older or otherwise different", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 5 }) });
+  // Recorded: matches in every field, created by an earlier request at the same time.
+  assert.equal((await create()).status, 202);
+  const same = {
+    name: "Switchboard: Daily build check",
+    cadence: "cron:0 9 * * *",
+    target: "new-agent:claude/sonnet",
+    prompt: PROMPT,
+    cwd: ALPHA.rootPath,
+    mode: "default",
+    createdAt: NOW,
+  };
+  cli.add({ ...same, id: "0b000001", cwd: "/projects/beta" });
+  cli.add({ ...same, id: "0b000002", createdAt: "2026-12-05T09:59:59.000Z" });
+  cli.add({ ...same, id: "0b000003", prompt: "Another prompt" });
+  cli.add({ ...same, id: "0b000004", mode: "bypassPermissions" });
+  cli.add({ ...same, id: "0b000005", cadence: "cron:0 9 * * * (Europe/Berlin)" });
+  cli.add({ ...same, id: "0b000006", target: "new-agent:claude/opus" });
+  cli.add({ ...same, id: "0b000007", name: "Daily build check" });
+  cli.add({ ...same, id: "0b000008", status: "completed" });
+  cli.answer("create", { kind: "created-then", then: "no-id" });
+  assert.equal((await create()).status, 404);
+  assert.deepEqual(
+    callsOf(cli, "delete").map((c) => c.argv),
+    [["schedule", "delete", "a0000002", "--json"]],
+  );
+  assert.deepEqual(
+    cli.schedules().map((s) => s.id),
+    ["a0000001", "0b000001", "0b000002", "0b000003", "0b000004", "0b000005", "0b000006", "0b000007", "0b000008"],
+  );
+  assert.deepEqual(recordedIds(host), ["a0000001"]);
+  // Only candidates that matched name, cadence and target in Paseo's list and were not completed were
+  // inspected, never a recorded one.
+  assert.deepEqual(
+    callsOf(cli, "inspect")
+      .map((c) => c.argv[2])
+      .sort(),
+    ["0b000001", "0b000002", "0b000003", "0b000004", "a0000002"],
+  );
+});
+
+test("when the clean-up cannot read the list or a candidate, nothing is deleted and the log says to check by hand", async (t) => {
+  for (const sub of ["ls", "inspect"] as const) {
+    await t.test(sub, async (t) => {
+      const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 400 } });
+      cli.answer("create", { kind: "created-then", then: "not-json" });
+      cli.answer(sub, { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "DAEMON_UNREACHABLE", message: PROMPT } }) });
+      assert.equal((await create()).status, 404);
+      assert.deepEqual(callsOf(cli, "delete"), []);
+      assert.deepEqual(
+        cli.schedules().map((s) => s.id),
+        ["a0000001"],
+      );
+      const line = host.logs.find((l) => l.includes(": 404 (cli-failed)"));
+      assert.ok(line?.includes("check `paseo schedule ls` by hand"), `log line: ${line}`);
+      assert.ok(line?.includes(`paseo schedule ${sub} failed (exit 1, DAEMON_UNREACHABLE)`), `log line: ${line}`);
+    });
+  }
+});
+
+test("a create that could not be started at all looks for nothing left behind", async (t) => {
+  const host = createHost();
+  const empty = join(host.dir, "empty-bin");
+  mkdirSync(empty);
+  const { create, cli } = await ready(t, {}, { env: { PASEO_HOME: host.dir, PATH: empty } }, host);
+  assert.equal((await create()).status, 404);
+  assert.deepEqual(cli.calls(), []);
+});
+
 // --- Recording ------------------------------------------------------------------------------------
 
 test("a created schedule is recorded in the private folder, 0600, before the 202 answer", async (t) => {

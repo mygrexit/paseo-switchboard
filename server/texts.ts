@@ -233,6 +233,18 @@ export const requestText = {
       : `${PREFIX} agent ${agentId} was created for a message after the time limit and could not be archived: ${brief(error)}`,
 };
 
+/** What the clean-up after a failed create found: Paseo's list unread, or the candidates it checked. */
+export type LeftBehind =
+  | { kind: "unread"; command: "ls"; why: CliFailure }
+  | {
+      kind: "checked";
+      deleted: string[];
+      notDeleted: string[];
+      unchecked: string[];
+      /** The first failed call, if any. */
+      failure: { command: "inspect" | "delete"; why: CliFailure } | null;
+    };
+
 /** Details of a refused message for its one log line: shortened Paseo errors, agent IDs. */
 export const detailText = {
   error: (error: unknown) => brief(error),
@@ -253,7 +265,19 @@ export const detailText = {
   /** A schedule Paseo deleted whose entry could not be removed; the next read drops it. */
   notRemoved: (scheduleId: string, error: unknown) => `schedule ${scheduleId} deleted, its entry not removed: ${brief(error)}`,
   /** A create whose answer carries no usable schedule ID: the schedule may exist without a record. */
-  noScheduleId: "paseo schedule create answered without a usable schedule ID; check `paseo schedule ls` for a schedule left behind",
+  noScheduleId: "paseo schedule create answered without a usable schedule ID",
+  /** What the clean-up after a failed create found and did: IDs and counts only. */
+  leftBehind: (result: LeftBehind) => {
+    const byHand = "check `paseo schedule ls` by hand";
+    if (result.kind === "unread") return `left behind: unknown, ${detailText.cli(result.command, result.why)}; ${byHand}`;
+    const parts = [
+      ...(result.deleted.length > 0 ? [`${result.deleted.join(", ")} deleted`] : []),
+      ...(result.notDeleted.length > 0 ? [`${result.notDeleted.join(", ")} could not be deleted, delete by hand`] : []),
+      ...(result.unchecked.length > 0 ? [`${result.unchecked.join(", ")} could not be checked`] : []),
+    ];
+    const failure = result.failure === null ? "" : `; ${detailText.cli(result.failure.command, result.failure.why)}; ${byHand}`;
+    return `left behind: ${parts.length === 0 ? "none found" : parts.join(", ")}${failure}`;
+  },
   /** A created schedule that could not be recorded, and what became of it. */
   unrecorded: (scheduleId: string, error: unknown, deleted: CliFailure | null) =>
     `${brief(error)}; schedule ${scheduleId} ` +
