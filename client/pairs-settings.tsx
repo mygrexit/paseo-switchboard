@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import { listsRpc, type Lists } from "../shared/rpc";
+import { listsRpc, pairNotesRpc, type Lists, type PairNotes } from "../shared/rpc";
 import { sameProjectAllowed, settingsDefinition, type PairRule, type Settings } from "../shared/settings";
 
 type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
@@ -48,9 +48,52 @@ export function useLists(): { lists: Lists | null; error: string | null; refresh
 
 const ruleKey = (rule: PairRule) => `${rule.fromProject}→${rule.toProject}`;
 
+/** The server's notes on the pair rules, read again whenever `pairs` changes, or an error text. */
+function usePairNotes(pairs: readonly PairRule[]): { notes: PairNotes; error: string | null; refresh(): void } {
+  const fetchNotes = useRpc(pairNotesRpc);
+  const [notes, setNotes] = useState<PairNotes>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  const pairsKey = JSON.stringify(pairs);
+  useEffect(() => {
+    let current = true;
+    fetchNotes({}).then(
+      (result) => {
+        if (!current) return;
+        setNotes(result.rules);
+        setError(null);
+      },
+      (e: unknown) => {
+        if (!current) return;
+        setNotes([]);
+        setError(e instanceof Error ? e.message : "The pair rules could not be checked");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [fetchNotes, pairsKey, round]);
+  const refresh = useCallback(() => setRound((r) => r + 1), []);
+  return { notes, error, refresh };
+}
+
+/** The notes on `rule`, each a sentence; null when it has none or was not checked. */
+function notesOn(notes: PairNotes, rule: PairRule): string | null {
+  const checked = notes.find(
+    ({ rule: r }) =>
+      r.fromProject === rule.fromProject &&
+      r.toProject === rule.toProject &&
+      r.provider === rule.provider &&
+      r.model === rule.model &&
+      r.mode === rule.mode,
+  );
+  return checked !== undefined && checked.notes.length > 0 ? checked.notes.map((n) => n.text).join(" ") : null;
+}
+
 export function PairsSettings({ settings }: { settings: Ready }) {
   const values = settings.values;
   const { lists, error, refresh } = useLists();
+  const pairNotes = usePairNotes(values.pairs);
   const [from, setFrom] = useState(NONE);
   const [to, setTo] = useState(NONE);
   const [provider, setProvider] = useState(NONE);
@@ -144,11 +187,15 @@ export function PairsSettings({ settings }: { settings: Ready }) {
       <SettingsSection title="Allowed pairs" info={PAIRS_INFO}>
         <SettingsCard>
           {values.pairs.length === 0 ? <SettingsRow label="No pair is allowed" hint="No project can message another." /> : null}
+          {values.pairs.length > 0 && pairNotes.error ? (
+            <SettingsAction label="Rules not checked" error={pairNotes.error} actionLabel="Retry" onPress={pairNotes.refresh} />
+          ) : null}
           {values.pairs.map((rule) => (
             <SettingsAction
               key={ruleKey(rule)}
               label={`${projectName(rule.fromProject)} → ${projectName(rule.toProject)}`}
               hint={ruleHint(rule)}
+              error={notesOn(pairNotes.notes, rule)}
               actionLabel="Remove"
               disabled={settings.saving}
               onPress={() => remove(rule)}
