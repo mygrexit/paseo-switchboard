@@ -4,7 +4,7 @@
 // directory, and the prompt reaches the CLI only as the last argument, after `--`.
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import { pairApproved, type AgentScheduleRules, type Settings } from "../shared/settings";
-import { readCurrent, stillCounts } from "./agent-schedules";
+import { deleteInPaseo, readCurrent, stillCounts } from "./agent-schedules";
 import { runPaseo, type CliLimits } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
 import type { EffectGate } from "./gate";
@@ -227,7 +227,7 @@ export async function newSchedule(
     } catch {
       // Removed in memory; the file never held it.
     }
-    const deleted = await runPaseo(["schedule", "delete", id, "--json"], deps.env, deps.cliLimits);
+    const deleted = await deleteInPaseo(cli, id);
     // While it could not be deleted, its pending clean-up stays: the schedule counts toward the cap
     // and is looked for again like any left-behind one, also after a restart.
     if (deleted.ok) forgetPending(cli, pending);

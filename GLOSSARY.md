@@ -128,6 +128,10 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 - **Stale entry**: a recorded agent schedule that `paseo schedule ls --json` no longer lists or lists
   as `completed`. Dropped whenever the list is read (`GET /schedules`, the settings page, the cap); only
   entries recorded before that read began can be dropped.
+- **Deleted schedule**: a schedule counts as deleted only when `paseo schedule delete <id> --json`
+  answered `{ "status": "deleted" }`, for every delete Switchboard makes: an agent's, the owner's on the
+  settings page, and the clean-up's own. After any other answer the schedule's entry or pending
+  clean-up stays as it is.
 - **Mark**: a random value (16 hex digits) generated for one `paseo schedule create` and put at the
   end of the schedule's name, after " #". Paseo stores a name as given apart from trimming its ends, so
   the mark is the one thing only Switchboard's create carries. It is kept in the create's pending

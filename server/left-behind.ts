@@ -13,7 +13,7 @@
 // that began after its due time showed no schedule with its mark; it is dropped once the schedule
 // would have expired. Until then it counts toward the project's cap.
 import { createHmac, randomBytes } from "node:crypto";
-import { stillCounts, type CliDeps } from "./agent-schedules";
+import { deleteInPaseo, stillCounts, type CliDeps } from "./agent-schedules";
 import { runPaseo, type CliFailure } from "./cli";
 import { SCHEDULE_ID, type PendingCleanUp } from "./store";
 import { carriesMark, scheduleName, type LeftBehind, type PendingLooked } from "./texts";
@@ -187,7 +187,7 @@ async function look(cli: CliDeps, entries: readonly Marked[], clock: () => Date)
         result.differing.push(id);
         continue;
       }
-      const deleted = await runPaseo(["schedule", "delete", id, "--json"], cli.env, cli.limits);
+      const deleted = await deleteInPaseo(cli, id);
       if (deleted.ok) {
         result.deleted.push(id);
         handled.add(id);
