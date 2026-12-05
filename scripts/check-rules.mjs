@@ -5,8 +5,10 @@
 //    file under test/, to server/plugin or to client/draft (the settings page's pure draft module); a bare import is a node: built-in or a package (for @scope/name/sub,
 //    @scope/name) listed in package.json dependencies or devDependencies. Anything else is refused.
 // 2. Every log line and error text is built in server/texts.ts: elsewhere in server/ and shared/, no call of
-//    log() and no new …Error/…Refused starts with a string or template literal, and no code reads an error's
-//    .message or .stack or writes to the console.
+//    log(), of …Error/…Refused (with or without new) or of super() starts with a string or template literal, on
+//    the same line or after a line break, and no code reads an error's .message or .stack or writes to the
+//    console. super() is refused in every class, so an error class with another name is covered too. A text that
+//    reaches the call through a variable is not seen.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
@@ -44,11 +46,12 @@ function allowedImport(file, spec) {
   return spec.startsWith("node:") || PACKAGES.has(packageOf(spec));
 }
 
+/** Matched against the whole file, so a literal on the line after the opening parenthesis counts too. */
 const TEXT_RULES = [
-  [/\blog\(\s*["'`]/, "log() with a literal; build the line in server/texts.ts"],
-  [/\bnew\s+\w*(?:Error|Refused)\(\s*["'`]/, "error text as a literal; build it in server/texts.ts"],
-  [/\.(?:message|stack)\b/, "reads an error's message or stack; only server/texts.ts shortens errors"],
-  [/\bconsole\./, "writes to the console; use log() from server/texts.ts"],
+  [/\blog\s*\(\s*["'`]/g, "log() with a literal; build the line in server/texts.ts"],
+  [/\b(?:\w*(?:Error|Refused)|super)\s*\(\s*["'`]/g, "error text as a literal; build it in server/texts.ts"],
+  [/\.(?:message|stack)\b/g, "reads an error's message or stack; only server/texts.ts shortens errors"],
+  [/\bconsole\./g, "writes to the console; use log() from server/texts.ts"],
 ];
 
 const failures = [];
@@ -62,11 +65,11 @@ for (const file of filesIn("test")) {
 
 for (const file of [...filesIn("server"), ...filesIn("shared")]) {
   if (file === TEXTS) continue;
-  codeLines(file).forEach((line, index) => {
-    for (const [pattern, why] of TEXT_RULES) {
-      if (pattern.test(line)) failures.push(`${file}:${index + 1}: ${why}`);
-    }
-  });
+  const text = codeLines(file).join("\n");
+  for (const [pattern, why] of TEXT_RULES) {
+    const lines = new Set([...text.matchAll(pattern)].map((match) => text.slice(0, match.index).split("\n").length));
+    for (const line of lines) failures.push(`${file}:${line}: ${why}`);
+  }
 }
 
 if (failures.length > 0) {

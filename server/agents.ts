@@ -1,4 +1,5 @@
 import type { PluginHookContext } from "@getpaseo/plugin/server";
+import { agentListText } from "./texts";
 import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
@@ -10,7 +11,7 @@ const MAX_PAGES = 50;
 
 export class IncompleteListError extends Error {
   constructor() {
-    super("The agent list did not end within the page limit");
+    super(agentListText.incomplete);
   }
 }
 

@@ -157,6 +157,11 @@ export const storeText = {
   notRecordable: "the agent schedule cannot be recorded",
 };
 
+/** The message of the agent list reader's own error; no log line carries it. */
+export const agentListText = {
+  incomplete: "The agent list did not end within the page limit",
+};
+
 /** An error the plugin raises itself while deciding a request; its code names it in the log line. */
 class RequestError extends Error {
   constructor(
