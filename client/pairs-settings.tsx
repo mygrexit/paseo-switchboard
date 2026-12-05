@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
+import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import { listsRpc, pairNotesRpc, type Lists, type PairNotes } from "../shared/rpc";
-import { sameProjectAllowed, settingsDefinition, type PairRule, type Settings } from "../shared/settings";
-
-type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
+import { pairNotesRpc, type PairNotes } from "../shared/rpc";
+import { sameProjectAllowed, type PairRule } from "../shared/settings";
+import { useLists } from "./lists";
+import { usePage } from "./save";
 
 const PAIRS_INFO =
   "An agent in the first project may send a message to the second. Switchboard then starts a new agent in the " +
@@ -19,32 +19,6 @@ const SAME_PROJECT_INFO =
 
 const DEFAULT_MODE = "plan";
 const NONE = "";
-
-/** Paseo's projects and providers, or an error text. */
-export function useLists(): { lists: Lists | null; error: string | null; refresh(): void } {
-  const fetchLists = useRpc(listsRpc);
-  const [lists, setLists] = useState<Lists | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    let current = true;
-    fetchLists({}).then(
-      (result) => {
-        if (!current) return;
-        setLists(result);
-        setError(null);
-      },
-      (e: unknown) => {
-        if (current) setError(e instanceof Error ? e.message : "Paseo's projects and providers could not be read");
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [fetchLists, round]);
-  const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return { lists, error, refresh };
-}
 
 const ruleKey = (rule: PairRule) => `${rule.fromProject}→${rule.toProject}`;
 
@@ -90,8 +64,9 @@ function notesOn(notes: PairNotes, rule: PairRule): string | null {
   return checked !== undefined && checked.notes.length > 0 ? checked.notes.map((n) => n.text).join(" ") : null;
 }
 
-export function PairsSettings({ settings }: { settings: Ready }) {
-  const values = settings.values;
+export function PairsSettings() {
+  const page = usePage();
+  const values = page.values;
   const { lists, error, refresh } = useLists();
   const pairNotes = usePairNotes(values.pairs);
   const [from, setFrom] = useState(NONE);
@@ -124,12 +99,7 @@ export function PairsSettings({ settings }: { settings: Ready }) {
     ...(chosenProvider?.modes ?? []).map((m) => ({ label: m.label, value: m.id })),
   ];
 
-  const save = useCallback(
-    async (next: Settings) => {
-      if (!(await settings.save(next, settings.revision))) await settings.reload();
-    },
-    [settings],
-  );
+  const { save } = page;
 
   const add = useCallback(() => {
     if (from === NONE || to === NONE || provider === NONE || model === NONE) {
@@ -142,17 +112,17 @@ export function PairsSettings({ settings }: { settings: Ready }) {
       return;
     }
     setFormError(null);
-    void save({ ...values, pairs: [...values.pairs, rule] });
+    void save((v) => ({ ...v, pairs: [...v.pairs, rule] }));
   }, [from, to, provider, model, mode, values, save]);
 
   const remove = useCallback(
-    (rule: PairRule) => void save({ ...values, pairs: values.pairs.filter((r) => ruleKey(r) !== ruleKey(rule)) }),
-    [values, save],
+    (rule: PairRule) => void save((v) => ({ ...v, pairs: v.pairs.filter((r) => ruleKey(r) !== ruleKey(rule)) })),
+    [save],
   );
 
   const setSameProject = useCallback(
-    (projectId: string, on: boolean) => void save({ ...values, allowSameProject: { ...values.allowSameProject, [projectId]: on } }),
-    [values, save],
+    (projectId: string, on: boolean) => void save((v) => ({ ...v, allowSameProject: { ...v.allowSameProject, [projectId]: on } })),
+    [save],
   );
   // Paseo's projects, then any project whose switch is on but which Paseo no longer lists, so it
   // can still be switched off.
@@ -178,7 +148,7 @@ export function PairsSettings({ settings }: { settings: Ready }) {
               label={projectName(id)}
               hint="Off by default."
               value={sameProjectAllowed(values, id)}
-              disabled={settings.saving}
+              disabled={page.saving}
               onValueChange={(on) => setSameProject(id, on)}
             />
           ))}
@@ -197,7 +167,7 @@ export function PairsSettings({ settings }: { settings: Ready }) {
               hint={ruleHint(rule)}
               error={notesOn(pairNotes.notes, rule)}
               actionLabel="Remove"
-              disabled={settings.saving}
+              disabled={page.saving}
               onPress={() => remove(rule)}
             />
           ))}
@@ -220,7 +190,7 @@ export function PairsSettings({ settings }: { settings: Ready }) {
           />
           <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
           <SettingsSelect label="Mode" hint="Plan mode unless you choose another." value={mode} options={modeOptions} onValueChange={setMode} />
-          <SettingsAction label="Allow this pair" actionLabel="Add" disabled={settings.saving} onPress={add} />
+          <SettingsAction label="Allow this pair" actionLabel="Add" disabled={page.saving} onPress={add} />
           {formError ? <SettingsRow label="Not added" error={formError} /> : null}
         </SettingsCard>
       </SettingsSection>

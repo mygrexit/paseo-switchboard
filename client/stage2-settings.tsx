@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
+import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
-import { RATE_LIMIT_MAX, settingsDefinition, type Settings } from "../shared/settings";
 import { AgentSchedulesSettings } from "./agent-schedules-settings";
+import { LISTENER_FIELDS } from "./draft";
 import { ListenerStatus } from "./listener-status";
 import { PairsSettings } from "./pairs-settings";
-
-type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
+import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const STAGE2_INFO =
   "While on, every agent started gets its own badge, and Switchboard listens on the address and port below. " +
@@ -110,43 +109,8 @@ function ServiceToken() {
   );
 }
 
-export function Stage2Settings({ settings }: { settings: Ready }) {
-  const values = settings.values;
-  const [address, setAddress] = useState(values.listenAddress ?? "");
-  const [port, setPort] = useState(values.listenPort === null ? "" : String(values.listenPort));
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const saveValues = useCallback(
-    async (next: Settings) => {
-      if (!(await settings.save(next, settings.revision))) await settings.reload();
-    },
-    [settings],
-  );
-
-  const saveTarget = useCallback(() => {
-    const trimmed = port.trim();
-    const parsed = trimmed === "" ? null : Number(trimmed);
-    if (parsed !== null && (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535)) {
-      setFormError("The port is a whole number from 1 to 65535.");
-      return;
-    }
-    setFormError(null);
-    const listenAddress = address.trim() === "" ? null : address.trim();
-    void saveValues({ ...values, listenAddress, listenPort: parsed });
-  }, [address, port, saveValues, values]);
-
-  const [rate, setRate] = useState(String(values.rateLimitPerHour));
-  const [rateError, setRateError] = useState<string | null>(null);
-  const saveRate = useCallback(() => {
-    const parsed = Number(rate.trim());
-    if (rate.trim() === "" || !Number.isInteger(parsed) || parsed < 1 || parsed > RATE_LIMIT_MAX) {
-      setRateError(`The limit is a whole number from 1 to ${RATE_LIMIT_MAX}.`);
-      return;
-    }
-    setRateError(null);
-    void saveValues({ ...values, rateLimitPerHour: parsed });
-  }, [rate, saveValues, values]);
-
+export function Stage2Settings() {
+  const page = usePage();
   return (
     <>
       <SettingsSection title="Messages between projects" info={STAGE2_INFO}>
@@ -154,45 +118,22 @@ export function Stage2Settings({ settings }: { settings: Ready }) {
           <SettingsSwitch
             label="Stage 2"
             hint="Badges for agents and the listener. Off by default."
-            value={values.stage2Enabled}
-            disabled={settings.saving}
-            onValueChange={(stage2Enabled) => void saveValues({ ...values, stage2Enabled })}
+            value={page.values.stage2Enabled}
+            disabled={page.saving}
+            onValueChange={(stage2Enabled) => void page.save((v) => ({ ...v, stage2Enabled }))}
           />
-          <SettingsInput
-            label="Listen address"
-            hint={ADDRESS_HINT}
-            placeholder="for example 100.64.0.1"
-            initialValue={values.listenAddress ?? ""}
-            onChangeText={setAddress}
-            disabled={settings.saving}
-          />
-          <SettingsInput
-            label="Listen port"
-            placeholder="for example 8787"
-            initialValue={values.listenPort === null ? "" : String(values.listenPort)}
-            onChangeText={setPort}
-            disabled={settings.saving}
-          />
-          <SettingsAction label="Use this address and port" actionLabel="Save" disabled={settings.saving} onPress={saveTarget} />
-          {formError ? <SettingsRow label="Not saved" error={formError} /> : null}
+          <DraftInput field="listenAddress" label="Listen address" hint={ADDRESS_HINT} placeholder="for example 100.64.0.1" />
+          <DraftInput field="listenPort" label="Listen port" placeholder="for example 8787" />
         </SettingsCard>
-        <ListenerStatus revision={settings.revision} />
+        <ListenerStatus revision={page.revision} />
         <SettingsCard>
-          <SettingsInput
-            label="Requests per hour"
-            hint={RATE_HINT}
-            placeholder="6"
-            initialValue={String(values.rateLimitPerHour)}
-            onChangeText={setRate}
-            disabled={settings.saving}
-          />
-          <SettingsAction label="Use this limit" actionLabel="Save" disabled={settings.saving} onPress={saveRate} />
-          {rateError ? <SettingsRow label="Not saved" error={rateError} /> : null}
+          <DraftInput field="rateLimitPerHour" label="Requests per hour" hint={RATE_HINT} placeholder="6" />
         </SettingsCard>
+        <SectionSaveCard fields={LISTENER_FIELDS} />
       </SettingsSection>
       <ServiceToken />
-      <PairsSettings settings={settings} />
-      <AgentSchedulesSettings settings={settings} />
+      <PairsSettings />
+      <AgentSchedulesSettings />
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
-import { useRpc, useSettings, type PluginSurfaceProps, type SettingsState } from "@getpaseo/plugin/client";
+import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
   SettingsAction,
   SettingsCard,
@@ -11,10 +11,9 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { scheduleNotesRpc, seenSchedulesRpc } from "../shared/rpc";
-import { settingsDefinition, type PushLanguage, type ScheduleEntry, type Settings } from "../shared/settings";
+import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
+import { SaveCard, SettingsPage, usePage } from "./save";
 import { Stage2Settings } from "./stage2-settings";
-
-type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
 
 const ARCHIVE_NOTE =
   'Turn "Archive on finish" off for every schedule enabled here. Otherwise Paseo archives each run itself ' +
@@ -98,9 +97,11 @@ function useScheduleNotes(idsKey: string): { unlisted: ReadonlySet<string>; erro
   return { unlisted, error, refresh };
 }
 
-function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceProps["theme"] }) {
+function Schedules() {
+  const page = usePage();
+  const { theme } = page;
   const textStyle = useMemo(() => ({ color: theme.colors.foreground }), [theme]);
-  const schedules = settings.values.schedules.filter((s) => s.scheduleId !== "");
+  const schedules = page.values.schedules.filter((s) => s.scheduleId !== "");
   const enabled = new Set(schedules.map((s) => s.scheduleId));
   const seen = useSeenSchedules();
   const notes = useScheduleNotes(schedules.map((s) => s.scheduleId).join("\n"));
@@ -113,24 +114,16 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
   const [draft, setDraft] = useState("");
   const [inputKey, setInputKey] = useState(0);
 
-  const saveValues = useCallback(
-    async (next: Settings) => {
-      if (!(await settings.save(next, settings.revision))) await settings.reload();
-    },
-    [settings],
-  );
-  const save = useCallback(
-    (next: ScheduleEntry[]) => saveValues({ ...settings.values, schedules: next }),
-    [saveValues, settings.values],
-  );
+  const { save: saveValues } = page;
+  const save = useCallback((next: ScheduleEntry[]) => saveValues((v) => ({ ...v, schedules: next })), [saveValues]);
   const setPush = useCallback(
     (scheduleId: string, push: boolean) =>
       void save(schedules.map((s) => (s.scheduleId === scheduleId ? { ...s, push } : s))),
     [save, schedules],
   );
   const setLanguage = useCallback(
-    (pushLanguage: PushLanguage) => void saveValues({ ...settings.values, pushLanguage }),
-    [saveValues, settings.values],
+    (pushLanguage: PushLanguage) => void saveValues((v) => ({ ...v, pushLanguage })),
+    [saveValues],
   );
   const enable = useCallback(
     (scheduleId: string) => {
@@ -169,30 +162,29 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
                   hint="Push for report runs"
                   error={notes.unlisted.has(s.scheduleId) ? UNLISTED_NOTE : null}
                   value={s.push}
-                  disabled={settings.saving}
+                  disabled={page.saving}
                   onValueChange={(push) => setPush(s.scheduleId, push)}
                 />
                 <SettingsAction
                   label={s.scheduleId}
                   hint="Stop handling this schedule"
                   actionLabel="Remove"
-                  disabled={settings.saving}
+                  disabled={page.saving}
                   onPress={() => remove(s.scheduleId)}
                 />
               </Fragment>
             ))
           )}
           {schedules.length > 0 && notes.error ? <SettingsRow label="Paseo's schedules" error={notes.error} /> : null}
-          {settings.saveError ? <SettingsRow label="Not saved" error={settings.saveError} /> : null}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Push" info={PUSH_INFO}>
         <SettingsCard>
           <SettingsSelect
             label="Language of push texts"
-            value={settings.values.pushLanguage}
+            value={page.values.pushLanguage}
             options={LANGUAGES}
-            disabled={settings.saving}
+            disabled={page.saving}
             onValueChange={setLanguage}
           />
         </SettingsCard>
@@ -205,12 +197,12 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
             hint="As shown by `paseo schedule ls`."
             placeholder="Schedule ID"
             onChangeText={setDraft}
-            disabled={settings.saving}
+            disabled={page.saving}
           />
           <SettingsAction
             label="Enable this schedule"
             actionLabel="Add"
-            disabled={settings.saving || draft.trim() === ""}
+            disabled={page.saving || draft.trim() === ""}
             onPress={addDraft}
           />
         </SettingsCard>
@@ -225,7 +217,7 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
               label={id}
               hint="Seen on a visible run agent"
               actionLabel="Enable"
-              disabled={settings.saving}
+              disabled={page.saving}
               onPress={() => enable(id)}
             />
           ))}
@@ -252,9 +244,12 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     );
   }
   return (
-    <>
-      <Schedules settings={settings} theme={theme} />
-      <Stage2Settings settings={settings} />
-    </>
+    <SettingsPage settings={settings} theme={theme}>
+      <SettingsSection title="Status">
+        <SaveCard />
+      </SettingsSection>
+      <Schedules />
+      <Stage2Settings />
+    </SettingsPage>
   );
 }

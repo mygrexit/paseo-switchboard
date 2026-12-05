@@ -1,20 +1,16 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { useRpc } from "@getpaseo/plugin/client";
+import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, type AgentScheduleRow, type Lists } from "../shared/rpc";
 import {
-  AGENT_SCHEDULE_BOUNDS,
-  AGENT_SCHEDULE_DEFAULTS,
   agentScheduleRules,
   enabledSchedule,
-  settingsDefinition,
   type AgentScheduleRules,
   type ApprovedPair,
-  type Settings,
 } from "../shared/settings";
-import { useLists } from "./pairs-settings";
-
-type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
+import { limitField, limitFields, rulesOf } from "./draft";
+import { useLists } from "./lists";
+import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const STAGE3_INFO =
   "While a project's switch is on (and stage 2 is on), its agents may create schedules for that project through " +
@@ -70,56 +66,22 @@ function scheduleHint(row: AgentScheduleRow): string {
 
 const pairKey = (pair: ApprovedPair) => `${pair.provider}|${pair.mode}`;
 
-/** A whole number within `bounds`, or null. */
-function wholeWithin(text: string, bounds: { min: number; max: number }): number | null {
-  const value = Number(text.trim());
-  return text.trim() !== "" && Number.isInteger(value) && value >= bounds.min && value <= bounds.max ? value : null;
-}
-
-function ProjectRules({
-  settings,
-  projectId,
-  lists,
-  save,
-}: {
-  settings: Ready;
-  projectId: string;
-  lists: Lists | null;
-  save(next: Settings): Promise<void>;
-}) {
-  const values = settings.values;
-  const rules: AgentScheduleRules = values.agentSchedules[projectId] ?? AGENT_SCHEDULE_DEFAULTS;
-  const [cap, setCap] = useState(String(rules.cap));
-  const [interval, setIntervalText] = useState(String(rules.minIntervalMinutes));
-  const [expiry, setExpiry] = useState(String(rules.maxExpiryDays));
-  const [limitsError, setLimitsError] = useState<string | null>(null);
+function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists | null }) {
+  const page = usePage();
+  const values = page.values;
+  const rules = rulesOf(values, projectId);
   const [provider, setProvider] = useState(NONE);
   const [model, setModel] = useState(NONE);
   const [mode, setMode] = useState(NONE);
   const [pairError, setPairError] = useState<string | null>(null);
 
+  /** Saves the project's rules changed by `change`, over the rules saved now. */
+  const { save } = page;
   const saveRules = useCallback(
-    (next: AgentScheduleRules) => save({ ...values, agentSchedules: { ...values.agentSchedules, [projectId]: next } }),
-    [projectId, save, values],
+    (change: (rules: AgentScheduleRules) => AgentScheduleRules) =>
+      save((v) => ({ ...v, agentSchedules: { ...v.agentSchedules, [projectId]: change(rulesOf(v, projectId)) } })),
+    [projectId, save],
   );
-
-  const saveLimits = useCallback(() => {
-    const b = AGENT_SCHEDULE_BOUNDS;
-    const next = {
-      cap: wholeWithin(cap, b.cap),
-      minIntervalMinutes: wholeWithin(interval, b.minIntervalMinutes),
-      maxExpiryDays: wholeWithin(expiry, b.maxExpiryDays),
-    };
-    if (next.cap === null || next.minIntervalMinutes === null || next.maxExpiryDays === null) {
-      setLimitsError(
-        `Cap ${b.cap.min}–${b.cap.max}, minimum interval ${b.minIntervalMinutes.min}–${b.minIntervalMinutes.max} minutes, ` +
-          `maximum expiry ${b.maxExpiryDays.min}–${b.maxExpiryDays.max} days, each a whole number.`,
-      );
-      return;
-    }
-    setLimitsError(null);
-    void saveRules({ ...rules, cap: next.cap, minIntervalMinutes: next.minIntervalMinutes, maxExpiryDays: next.maxExpiryDays });
-  }, [cap, interval, expiry, rules, saveRules]);
 
   const chosen = lists?.providers.find((p) => p.provider === provider) ?? null;
   const providerOptions = useMemo(
@@ -140,7 +102,7 @@ function ProjectRules({
       return;
     }
     setPairError(null);
-    void saveRules({ ...rules, allowed: [...rules.allowed, pair] });
+    void saveRules((r) => ({ ...r, allowed: [...r.allowed, pair] }));
   }, [provider, model, mode, rules, saveRules]);
 
   return (
@@ -150,29 +112,22 @@ function ProjectRules({
           label="Schedules by agents"
           hint="Off by default. Needs stage 2 on."
           value={agentScheduleRules(values, projectId) !== null}
-          disabled={settings.saving}
-          onValueChange={(enabled) => void saveRules({ ...rules, enabled })}
+          disabled={page.saving}
+          onValueChange={(enabled) => void saveRules((r) => ({ ...r, enabled }))}
         />
-        <SettingsInput key={`cap-${projectId}`} label="Cap" hint="Agent schedules at a time; 3 by default." initialValue={String(rules.cap)} onChangeText={setCap} disabled={settings.saving} />
-        <SettingsInput
-          key={`interval-${projectId}`}
+        <DraftInput field={limitField(projectId, "cap")} label="Cap" hint="Agent schedules at a time; 3 by default." />
+        <DraftInput
+          field={limitField(projectId, "minIntervalMinutes")}
           label="Minimum interval in minutes"
           hint="No two runs closer than this; 30 by default."
-          initialValue={String(rules.minIntervalMinutes)}
-          onChangeText={setIntervalText}
-          disabled={settings.saving}
         />
-        <SettingsInput
-          key={`expiry-${projectId}`}
+        <DraftInput
+          field={limitField(projectId, "maxExpiryDays")}
           label="Maximum expiry in days"
           hint="Every schedule must expire within this; 30 by default."
-          initialValue={String(rules.maxExpiryDays)}
-          onChangeText={setExpiry}
-          disabled={settings.saving}
         />
-        <SettingsAction label="Use these limits" actionLabel="Save" disabled={settings.saving} onPress={saveLimits} />
-        {limitsError ? <SettingsRow label="Not saved" error={limitsError} /> : null}
       </SettingsCard>
+      <SectionSaveCard fields={limitFields(projectId)} />
       <SettingsCard>
         {rules.allowed.length === 0 ? <SettingsRow label="Nothing approved" hint="Agents cannot create schedules in this project." /> : null}
         {rules.allowed.map((pair) => (
@@ -181,8 +136,8 @@ function ProjectRules({
             label={pair.provider}
             hint={`mode ${pair.mode}`}
             actionLabel="Remove"
-            disabled={settings.saving}
-            onPress={() => void saveRules({ ...rules, allowed: rules.allowed.filter((p) => pairKey(p) !== pairKey(pair)) })}
+            disabled={page.saving}
+            onPress={() => void saveRules((r) => ({ ...r, allowed: r.allowed.filter((p) => pairKey(p) !== pairKey(pair)) }))}
           />
         ))}
         <SettingsSelect
@@ -197,25 +152,21 @@ function ProjectRules({
         />
         <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
         <SettingsSelect label="Mode" value={mode} options={modeOptions} onValueChange={setMode} />
-        <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={settings.saving} onPress={addPair} />
+        <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={page.saving} onPress={addPair} />
         {pairError ? <SettingsRow label="Not added" error={pairError} /> : null}
       </SettingsCard>
     </>
   );
 }
 
-export function AgentSchedulesSettings({ settings }: { settings: Ready }) {
-  const values = settings.values;
+export function AgentSchedulesSettings() {
+  const page = usePage();
+  const values = page.values;
   const { lists, error } = useLists();
   const recorded = useAgentSchedules();
   const [projectId, setProjectId] = useState(NONE);
 
-  const save = useCallback(
-    async (next: Settings) => {
-      if (!(await settings.save(next, settings.revision))) await settings.reload();
-    },
-    [settings],
-  );
+  const { save } = page;
 
   const projectName = useCallback(
     (id: string) => lists?.projects.find((p) => p.projectId === id)?.name ?? `unknown project ${id}`,
@@ -230,14 +181,15 @@ export function AgentSchedulesSettings({ settings }: { settings: Ready }) {
 
   const ids = useMemo(() => new Set(recorded.rows.map((r) => r.id)), [recorded.rows]);
   const setPush = useCallback(
-    (scheduleId: string, push: boolean) => {
-      const listed = values.schedules.some((s) => s.scheduleId === scheduleId);
-      const schedules = listed
-        ? values.schedules.map((s) => (s.scheduleId === scheduleId ? { ...s, push } : s))
-        : [...values.schedules, { scheduleId, push }];
-      void save({ ...values, schedules });
-    },
-    [save, values],
+    (scheduleId: string, push: boolean) =>
+      void save((v) => {
+        const listed = v.schedules.some((s) => s.scheduleId === scheduleId);
+        const schedules = listed
+          ? v.schedules.map((s) => (s.scheduleId === scheduleId ? { ...s, push } : s))
+          : [...v.schedules, { scheduleId, push }];
+        return { ...v, schedules };
+      }),
+    [save],
   );
 
   // The agent schedules per project, projects by name.
@@ -274,7 +226,7 @@ export function AgentSchedulesSettings({ settings }: { settings: Ready }) {
           {error ? <SettingsRow label="Projects not loaded" error={error} /> : null}
           <SettingsSelect label="Project" value={projectId} options={projectOptions} onValueChange={setProjectId} />
         </SettingsCard>
-        {projectId === NONE ? null : <ProjectRules key={projectId} settings={settings} projectId={projectId} lists={lists} save={save} />}
+        {projectId === NONE ? null : <ProjectRules key={projectId} projectId={projectId} lists={lists} />}
       </SettingsSection>
       <SettingsSection title="Agent schedules" info={LIST_INFO}>
         <SettingsCard>
@@ -304,7 +256,7 @@ export function AgentSchedulesSettings({ settings }: { settings: Ready }) {
                 <SettingsSwitch
                   label="Push for report runs"
                   value={enabledSchedule(values, row.id, ids)?.push ?? true}
-                  disabled={settings.saving}
+                  disabled={page.saving}
                   onValueChange={(push) => setPush(row.id, push)}
                 />
               </Fragment>
