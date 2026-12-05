@@ -237,12 +237,12 @@ test("row 4: a timeline whose only turn is not the event's turn is only marked",
   assertSkipped(host);
 });
 
-test("the first turn is read as one whole turn from the tail, for the decision and for the last check before the archive", async (t) => {
+test("the first turn is read as one whole turn from the tail, for the decision, the last check and the decision before the workspace archive", async (t) => {
   const host = start(t);
   const run = addRun(host);
   await host.fire("agent.turn.after", turnAfter(run));
   const read = { direction: "tail", limit: 1, wholeTurns: true, projection: "projected" };
-  assert.deepEqual(host.ops("agent.timeline").map((c) => c.arg), [read, read]);
+  assert.deepEqual(host.ops("agent.timeline").map((c) => c.arg), [read, read, read]);
 });
 
 test("row 4: a turn without any assistant message is only marked", async (t) => {

@@ -9,8 +9,7 @@ import type { PairNoteKind } from "../shared/rpc";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
-import type { Effect } from "./gate";
-import type { KeptReason } from "./stage1";
+import type { KeptReason } from "./run-decision";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
 
 const PREFIX = "switchboard:";
@@ -44,6 +43,8 @@ export type WorkspaceResult =
   | { kind: "archived"; workspaceId: string }
   | { kind: "kept-shared"; workspaceId: string }
   | { kind: "kept-unknown"; workspaceId: string }
+  /** The run, decided again after its archive, is no longer "archive" for the same schedule. */
+  | { kind: "kept-decided"; reason: KeptReason }
   | { kind: "failed"; workspaceId: string; error: unknown };
 
 function workspaceText(result: WorkspaceResult): string {
@@ -56,6 +57,8 @@ function workspaceText(result: WorkspaceResult): string {
       return `workspace ${result.workspaceId} kept, other agents are in it`;
     case "kept-unknown":
       return `workspace ${result.workspaceId} kept, its agents could not be listed`;
+    case "kept-decided":
+      return `workspace not archived, the run decided again (${result.reason})`;
     case "failed":
       return `workspace ${result.workspaceId} archive failed: ${failureOf(result.error)}`;
   }
@@ -67,6 +70,8 @@ export type PushResult =
   | { kind: "sent" }
   | { kind: "deduplicated" }
   | { kind: "rate_limited" }
+  /** A report run decided again after its marker is no longer a report of the same schedule. */
+  | { kind: "not-sent"; reason: KeptReason }
   | { kind: "failed"; error: unknown };
 
 function pushResultText(result: PushResult): string {
@@ -79,6 +84,8 @@ function pushResultText(result: PushResult): string {
       return "push deduplicated by Paseo, not retried";
     case "rate_limited":
       return "push rate limited by Paseo, not retried";
+    case "not-sent":
+      return `push not sent, the run decided again (${result.reason})`;
     case "failed":
       return `push failed, not retried: ${failureOf(result.error)}`;
   }
@@ -275,7 +282,10 @@ export type DecisionReason =
   | "pair-not-approved"
   | "over-cap"
   | "cli-failed"
-  | "unknown-schedule";
+  | "unknown-schedule"
+  | "projects-unread"
+  | "target-changed"
+  | "thread-changed";
 
 /** What an identified request was about, for its log line. */
 export interface RequestSubject {
@@ -366,18 +376,24 @@ export interface PendingLooked {
   removeFailed: unknown;
 }
 
-const EFFECT_WORDS: Record<Effect, string> = {
+/** The writes of a request a decision may refuse (GLOSSARY "Write"). */
+export type WriteKind = "create-agent" | "write-record" | "send-message" | "count-reply" | "send-reply" | "create-schedule" | "delete-schedule";
+
+const WRITE_WORDS: Record<WriteKind, string> = {
   "create-agent": "the agent create",
+  "write-record": "the thread record write",
   "send-message": "the message send",
+  "count-reply": "the reply count",
   "send-reply": "the reply send",
   "create-schedule": "paseo schedule create",
+  "delete-schedule": "paseo schedule delete",
 };
 
 /** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
 export const detailText = {
   error: (error: unknown) => failureOf(error),
-  /** A request the effect gate stopped: which effect it did not reach. */
-  refusedAt: (effect: Effect) => `refused before ${EFFECT_WORDS[effect]}`,
+  /** A request whose decision refused at a write: which write it did not reach. */
+  refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */

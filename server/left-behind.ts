@@ -15,10 +15,11 @@
 // or once a list read that began after its due time showed no schedule with its mark; it is dropped
 // once the schedule would have expired. Until then it counts toward the project's cap.
 import { createHmac, randomBytes } from "node:crypto";
-import { deleteInPaseo, stillCounts, type CliDeps } from "./agent-schedules";
+import { stillCounts, type CliDeps } from "./agent-schedules";
 import { runPaseo, type CliFailure } from "./cli";
 import { SCHEDULE_ID, type PendingCleanUp } from "./store";
 import { carriesMark, scheduleName, type LeftBehind, type PendingLooked } from "./texts";
+import { deleteLeftBehind } from "./writes";
 
 /**
  * What a request is about to ask Paseo to create. The name and the prompt are the values the CLI's
@@ -196,7 +197,7 @@ async function look(cli: CliDeps, entries: readonly Marked[], clock: () => Date)
         result.differing.push(id);
         continue;
       }
-      const deleted = await deleteInPaseo(cli, id);
+      const deleted = await deleteLeftBehind(cli, id);
       if (deleted.ok) {
         result.deleted.push(id);
         handled.add(id);
@@ -264,9 +265,4 @@ export async function lookAgain(cli: CliDeps, clock: () => Date, projectId: stri
     }
   }
   return outcome;
-}
-
-/** How many pending clean-ups of `projectId` still count toward its cap at `now`. */
-export function pendingCount(cli: CliDeps, projectId: string, now: Date): number {
-  return cli.store.pendingCleanUps().filter((entry) => entry.projectId === projectId && stillCounts(entry.expiresAt, now)).length;
 }

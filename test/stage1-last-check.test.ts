@@ -114,14 +114,24 @@ test("the last check comes after the marker write, and its timeline read is the 
   const run = addRun(host);
   await host.fire("agent.turn.after", turnAfter(run));
   const ops = host.calls.filter((c) => c.id === "run-1").map((c) => c.op);
-  assert.deepEqual(ops, ["agent.refresh", "agent.timeline", "agent.setMetadata", "agent.refresh", "agent.timeline", "agent.archive"]);
+  // The run is decided a third time before its workspace is archived.
+  assert.deepEqual(ops, [
+    "agent.refresh",
+    "agent.timeline",
+    "agent.setMetadata",
+    "agent.refresh",
+    "agent.timeline",
+    "agent.archive",
+    "agent.refresh",
+    "agent.timeline",
+  ]);
 });
 
-test("a report run is not checked again: one refresh, one timeline read, one push", async (t) => {
+test("a report run is decided again after the marker write, and its timeline read is the last call before the push", async (t) => {
   const host = start(t);
   const run = addRun(host, { says: "2 deadline" });
   await host.fire("agent.turn.after", turnAfter(run));
-  const ops = host.calls.filter((c) => c.id === "run-1").map((c) => c.op);
-  assert.deepEqual(ops, ["agent.refresh", "agent.timeline", "agent.setMetadata"]);
+  const ops = host.calls.filter((c) => c.id === "run-1" || c.op === "notifications.send").map((c) => c.op);
+  assert.deepEqual(ops, ["agent.refresh", "agent.timeline", "agent.setMetadata", "agent.refresh", "agent.timeline", "notifications.send"]);
   assert.equal(host.notifications.length, 1);
 });

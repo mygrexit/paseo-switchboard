@@ -40,3 +40,28 @@ export async function listOpenAgents(paseo: PaseoApi, includeBackground: boolean
   }
   throw new IncompleteListError();
 }
+
+/**
+ * How Paseo has an agent now: not at all, archived, or open with the project of its placement (null
+ * without one) and its metadata.
+ */
+export type AgentNow =
+  | { state: "unknown" }
+  | { state: "archived" }
+  | { state: "open"; project: { id: string; name: string } | null; metadata: Readonly<Record<string, unknown>> };
+
+/**
+ * The one lookup of an agent, under the time limit for one Paseo call: of the sender when a request
+ * is identified and in every decision before a write, of a send's recipient and of a reply's
+ * original chat. Rejects when it cannot tell in time.
+ */
+export async function agentNow(paseo: PaseoApi, agentId: string, paseoCallMs: number): Promise<AgentNow> {
+  const found = await within(paseo.agents.ref(agentId).refresh(), paseoCallMs);
+  // Paseo also resolves ID prefixes; only the exact agent counts.
+  if (!found || found.agent.id !== agentId) return { state: "unknown" };
+  if (found.agent.archivedAt != null) return { state: "archived" };
+  const metadata = found.agent.metadata ?? {};
+  const projectId = found.project?.projectKey;
+  if (!found.project || typeof projectId !== "string" || projectId === "") return { state: "open", project: null, metadata };
+  return { state: "open", project: { id: projectId, name: found.project.projectName }, metadata };
+}
