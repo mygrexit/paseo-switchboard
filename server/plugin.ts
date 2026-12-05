@@ -1,6 +1,7 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { agentSchedulesRpc, listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
+import { agentSchedulesRpc, deleteAgentScheduleRpc, listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
+import { deleteSchedule, readCurrent, type ListedSchedule } from "./agent-schedules";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
 import { readLists } from "./lists";
@@ -11,6 +12,13 @@ import { createStage2, type Stage2Limits } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
 import { log, rpcText, stage2Text } from "./texts";
 
+export interface RpcLimits {
+  /** Time limit for one CLI call of an RPC; below Paseo's 30 s limit for a plugin request. */
+  rpcCliMs: number;
+}
+
+export const DEFAULT_RPC_LIMITS: RpcLimits = { rpcCliMs: 20_000 };
+
 export interface PluginDeps {
   /** The clock; replaceable for tests. */
   now?: () => Date;
@@ -19,7 +27,7 @@ export interface PluginDeps {
   /** The user the private folder must belong to; replaceable for tests. */
   uid?: number;
   /** Listener timeouts and the time limit for Paseo calls in a request; replaceable for tests. */
-  limits?: Partial<Stage2Limits>;
+  limits?: Partial<Stage2Limits & RpcLimits>;
 }
 
 /** The private store, or null when the folder was refused (stage 2 then stays off). */
@@ -42,8 +50,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     now,
     agentScheduleIds: () => new Set(store?.agentSchedules().map((s) => s.id)),
   });
-  const limits = { ...DEFAULT_LISTENER_LIMITS, ...DEFAULT_REQUEST_LIMITS, ...deps.limits };
-  const stage2 = createStage2({ store, settings, now, limits, notifications: server.notifications, env: deps.env ?? process.env });
+  const limits = { ...DEFAULT_LISTENER_LIMITS, ...DEFAULT_REQUEST_LIMITS, ...DEFAULT_RPC_LIMITS, ...deps.limits };
+  const env = deps.env ?? process.env;
+  /** The CLI for an RPC: the RPC's own time limit, below Paseo's limit for a plugin request. */
+  const rpcCli = (s: PrivateStore) => ({ store: s, env, limits: { cliMs: limits.rpcCliMs, cliMaxBufferBytes: limits.cliMaxBufferBytes } });
+  const stage2 = createStage2({ store, settings, now, limits, notifications: server.notifications, env });
 
   const removers = [
     server.addHook("agent.turn.after", (event, { paseo }) => {
@@ -84,18 +95,50 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   });
 
-  server.handle(agentSchedulesRpc, (_input, { paseo }) => {
+  server.handle(agentSchedulesRpc, async (_input, { paseo }) => {
     stage2.keepPaseo(paseo);
+    if (store === null) return { schedules: [], usable: false, listed: false };
+    // Paseo's list, which also drops stale entries; if it cannot be read, the recorded entries alone.
+    let rows: ReadonlyMap<string, ListedSchedule> | null = null;
+    if (store.agentSchedules().length > 0) {
+      const read = await readCurrent(rpcCli(store));
+      if (read.ok) rows = read.rows;
+      else log(rpcText.cliFailed(agentSchedulesRpc.name, "ls", read.why));
+    }
     return {
-      schedules: (store?.agentSchedules() ?? []).map(({ id, projectId, createdBy, created, expiresAt }) => ({
-        id,
-        projectId,
-        createdBy,
-        created,
-        expiresAt,
-      })),
-      usable: store !== null,
+      schedules: store.agentSchedules().map(({ id, projectId, createdBy, created, expiresAt }) => {
+        const listed = rows?.get(id);
+        return {
+          id,
+          projectId,
+          createdBy,
+          created,
+          expiresAt,
+          name: listed?.name ?? null,
+          cron: listed?.cron ?? null,
+          timezone: listed?.timezone ?? null,
+          nextRunAt: listed?.nextRunAt ?? null,
+          status: listed?.status ?? null,
+        };
+      }),
+      usable: true,
+      listed: rows !== null || store.agentSchedules().length === 0,
     };
+  });
+
+  server.handle(deleteAgentScheduleRpc, async ({ id }, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    if (store === null) throw new Error(rpcText.storeUnusable);
+    // Only an ID from the plugin's own list reaches the CLI.
+    const entry = store.agentSchedules().find((e) => e.id === id);
+    if (entry === undefined) throw new Error(rpcText.notAnAgentSchedule);
+    const deleted = await deleteSchedule(rpcCli(store), entry.id);
+    if (!deleted.ok) {
+      log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "delete", deleted.why));
+      throw new Error(rpcText.scheduleNotDeleted);
+    }
+    log(rpcText.scheduleDeleted(entry.id, deleted.removeFailed));
+    return { deleted: true as const };
   });
 
   server.handle(tokenStatusRpc, (_input, { paseo }) => {

@@ -814,28 +814,6 @@ test("stage 1: a run of a schedule neither created through Switchboard nor enabl
   assert.equal(host.agents.get("run-1")!.metadata["switchboard/handled"], undefined);
 });
 
-// --- Settings screen ------------------------------------------------------------------------------
-
-test("the settings screen's RPC lists the recorded agent schedules, never a prompt", async (t) => {
-  const { host, create } = await ready(t);
-  assert.deepEqual(await host.rpc("switchboard.agent-schedules", {}), { schedules: [], usable: true });
-  assert.equal((await create()).status, 202);
-  const listed = await host.rpc("switchboard.agent-schedules", {});
-  assert.deepEqual(listed, {
-    schedules: [{ id: "a0000001", projectId: ALPHA.projectId, createdBy: "agent-1", created: NOW, expiresAt: "2026-12-12T10:00:00.000Z" }],
-    usable: true,
-  });
-  assert.ok(!JSON.stringify(listed).includes(PROMPT));
-});
-
-test("with the private folder refused, the RPC lists nothing and says so", async (t) => {
-  const host = createHost();
-  mkdirSync(join(host.dir, "plugin-data"), { recursive: true, mode: 0o700 });
-  writeFileSync(dataDir(host), "not a folder");
-  start(t, {}, {}, host);
-  assert.deepEqual(await host.rpc("switchboard.agent-schedules", {}), { schedules: [], usable: false });
-});
-
 // --- Log ------------------------------------------------------------------------------------------
 
 test("one log line per request: time, sender agent and project, the schedule, prompt length and code; never the prompt", async (t) => {

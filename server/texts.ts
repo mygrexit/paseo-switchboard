@@ -436,6 +436,14 @@ export const rpcText = {
   listsUnread: "Paseo's projects and providers could not be read",
   storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
   tokenNotStored: "The service token could not be stored; see the plugin log",
+  notAnAgentSchedule: "This is not an agent schedule of Switchboard's",
+  scheduleNotDeleted: "The schedule could not be deleted; see the plugin log",
+  /** A CLI call of an RPC that failed: what failed, never the CLI's message. */
+  cliFailed: (name: string, command: "ls" | "delete", why: CliFailure) => `${PREFIX} ${name} failed: ${detailText.cli(command, why)}`,
+  /** The owner deleted an agent schedule on the settings screen. */
+  scheduleDeleted: (scheduleId: string, removeFailed: unknown) =>
+    `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen` +
+    (removeFailed === null ? "" : `; its entry not removed: ${brief(removeFailed)}`),
 };
 
 export function log(line: string): void {

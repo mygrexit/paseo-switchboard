@@ -4,10 +4,13 @@
 // `execFile` call. The fake's `ls` rows carry each schedule's prompt, so a prompt passed on would show.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync } from "node:fs";
-import type { CliAnswer } from "./fake-paseo";
-import { badgeOf, send, waitFor } from "./stage2";
-import { ALPHA, ALPHA_ON, BETA_ON, PROMPT, VALID, alphaWith, callsOf, identityRefusal, ready, recordFile, recordedIds } from "./stage3";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DEFAULT_RPC_LIMITS } from "../server/plugin";
+import { installFakePaseo, type CliAnswer } from "./fake-paseo";
+import { createHost } from "./harness";
+import { NOW, badgeOf, dataDir, send, start, waitFor } from "./stage2";
+import { ALPHA, ALPHA_ON, BETA, BETA_ON, PROMPT, VALID, alphaWith, callsOf, identityRefusal, ready, recordFile, recordedIds } from "./stage3";
 
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
   const { create, list, cli } = await ready(t);
@@ -367,6 +370,153 @@ test("a GET or DELETE body over 16 KB gets 413 and no CLI call; a smaller body i
     body: small,
   });
   assert.equal(listed.status, 200);
+});
+
+// --- Settings screen ------------------------------------------------------------------------------
+
+const LIST_RPC = "switchboard.agent-schedules";
+const DELETE_RPC = "switchboard.agent-schedules.delete";
+
+test("the settings screen's RPC lists every project's agent schedules with Paseo's name, cron and next run and the creating agent, never a prompt", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: { ...ALPHA_ON, ...BETA_ON } });
+  assert.deepEqual(await host.rpc(LIST_RPC, {}), { schedules: [], usable: true, listed: true });
+  assert.deepEqual(cli.calls(), [], "nothing recorded, no list read");
+  assert.equal((await create()).status, 202);
+  assert.equal((await create({ ...VALID, name: "Beta's check", timezone: "Europe/Berlin" }, "agent-2")).status, 202);
+  cli.add({ id: "0a1b2c3d", name: "Owner's own", cwd: ALPHA.rootPath });
+  const listed = await host.rpc(LIST_RPC, {});
+  assert.deepEqual(listed, {
+    schedules: [
+      {
+        id: "a0000001",
+        projectId: ALPHA.projectId,
+        createdBy: "agent-1",
+        created: NOW,
+        expiresAt: "2026-12-12T10:00:00.000Z",
+        name: "Switchboard: Daily build check",
+        cron: "0 9 * * *",
+        timezone: null,
+        nextRunAt: "2026-12-06T09:00:00.000Z",
+        status: "active",
+      },
+      {
+        id: "a0000002",
+        projectId: BETA.projectId,
+        createdBy: "agent-2",
+        created: NOW,
+        expiresAt: "2026-12-12T10:00:00.000Z",
+        name: "Switchboard: Beta's check",
+        cron: "0 9 * * *",
+        timezone: "Europe/Berlin",
+        nextRunAt: "2026-12-06T09:00:00.000Z",
+        status: "active",
+      },
+    ],
+    usable: true,
+    listed: true,
+  });
+  assert.ok(!JSON.stringify(listed).includes(PROMPT));
+});
+
+test("the settings screen's list drops entries Paseo no longer lists or has completed", async (t) => {
+  const { host, create, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202);
+  cli.change("a0000001", { status: "completed" });
+  const listed = await host.rpc(LIST_RPC, {});
+  assert.deepEqual(
+    listed.schedules.map((s: { id: string }) => s.id),
+    ["a0000002"],
+  );
+  assert.deepEqual(recordedIds(host), ["a0000002"]);
+});
+
+test("when Paseo's list cannot be read, the settings screen still lists the recorded entries, without Paseo's fields, and says so", async (t) => {
+  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcCliMs: 300 } });
+  assert.equal((await create()).status, 202);
+  cli.answer("ls", { kind: "hang" });
+  const started = Date.now();
+  const listed = await host.rpc(LIST_RPC, {});
+  assert.ok(Date.now() - started < 5000, "the RPC's own CLI time limit applies");
+  assert.deepEqual(listed, {
+    schedules: [
+      {
+        id: "a0000001",
+        projectId: ALPHA.projectId,
+        createdBy: "agent-1",
+        created: NOW,
+        expiresAt: "2026-12-12T10:00:00.000Z",
+        name: null,
+        cron: null,
+        timezone: null,
+        nextRunAt: null,
+        status: null,
+      },
+    ],
+    usable: true,
+    listed: false,
+  });
+  assert.deepEqual(recordedIds(host), ["a0000001"]);
+  assert.ok(host.logs.some((l) => l.includes(`${LIST_RPC} failed: paseo schedule ls gave no answer within 300 ms`)));
+});
+
+test("with the private folder refused, the RPCs list nothing, delete nothing and say so", async (t) => {
+  const host = createHost();
+  mkdirSync(join(host.dir, "plugin-data"), { recursive: true, mode: 0o700 });
+  writeFileSync(dataDir(host), "not a folder");
+  const cli = installFakePaseo(host.dir);
+  start(t, {}, { env: { PASEO_HOME: host.dir, PATH: cli.path } }, host);
+  assert.deepEqual(await host.rpc(LIST_RPC, {}), { schedules: [], usable: false, listed: false });
+  await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), /private folder cannot be used/);
+  assert.deepEqual(cli.calls(), []);
+});
+
+test("the settings screen's delete button deletes through `paseo schedule delete <id> --json` and removes the entry, for any project", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: { ...ALPHA_ON, ...BETA_ON } });
+  assert.equal((await create()).status, 202);
+  assert.equal((await create(VALID, "agent-2")).status, 202);
+  assert.deepEqual(await host.rpc(DELETE_RPC, { id: "a0000002" }), { deleted: true });
+  const deletes = callsOf(cli, "delete");
+  assert.deepEqual(
+    deletes.map((c) => c.argv),
+    [["schedule", "delete", "a0000002", "--json"]],
+  );
+  assert.equal(deletes[0]!.env.PASEO_AGENT_ID, undefined);
+  assert.deepEqual(recordedIds(host), ["a0000001"]);
+  assert.deepEqual(
+    cli.schedules().map((s) => s.id),
+    ["a0000001"],
+  );
+  assert.ok(host.logs.some((l) => l.includes("agent schedule a0000002 deleted from the settings screen")));
+});
+
+test("blocker: the delete RPC refuses any ID that is not a recorded agent schedule, without a CLI call", async (t) => {
+  const { host, create, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  cli.add({ id: "0a1b2c3d", cwd: ALPHA.rootPath });
+  const before = cli.calls().length;
+  for (const id of ["0a1b2c3d", "a0000099", "", "-a0000001", "--json", "a0000001 --all", "../a0000001"]) {
+    await assert.rejects(host.rpc(DELETE_RPC, { id }), /not an agent schedule|Too small|too_small/, JSON.stringify(id));
+  }
+  assert.equal(cli.calls().length, before);
+  assert.deepEqual(recordedIds(host), ["a0000001"]);
+});
+
+test("when Paseo's delete fails from the settings screen, the RPC says so, within its own CLI time limit, and the entry stays", async (t) => {
+  const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 60_000, rpcCliMs: 300 } });
+  assert.equal((await create()).status, 202);
+  for (const answer of [{ kind: "hang" }, { kind: "exit", code: 1 }, { kind: "exit", code: 0, stdout: "{}" }] as const) {
+    cli.answer("delete", answer);
+    const started = Date.now();
+    await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => error.message === "The schedule could not be deleted; see the plugin log");
+    assert.ok(Date.now() - started < 5000);
+  }
+  assert.deepEqual(recordedIds(host), ["a0000001"]);
+  assert.ok(host.logs.some((l) => l.includes(`${DELETE_RPC} failed: paseo schedule delete gave no answer within 300 ms`)));
+});
+
+test("the RPCs' CLI time limit stays below Paseo's 30-second limit for plugin requests", () => {
+  assert.ok(DEFAULT_RPC_LIMITS.rpcCliMs < 30_000);
 });
 
 /** The IDs a list answer carries. */

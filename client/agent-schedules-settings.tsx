@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useRpc, type SettingsState } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import { agentSchedulesRpc, type AgentScheduleRow, type Lists } from "../shared/rpc";
+import { agentSchedulesRpc, deleteAgentScheduleRpc, type AgentScheduleRow, type Lists } from "../shared/rpc";
 import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
@@ -24,15 +24,17 @@ const STAGE3_INFO =
 
 const LIST_INFO =
   "Schedules agents created through Switchboard. Their runs are tidied up like the schedules you enabled above, " +
-  'with push on. Switching push off here lists the schedule under "Enabled schedules" with push off.';
+  'with push on. Switching push off here lists the schedule under "Enabled schedules" with push off. Delete removes the ' +
+  "schedule from Paseo; entries Paseo no longer lists or has completed drop off this list when it is read.";
 
 const NONE = "";
 
-/** The recorded agent schedules, or an error text. */
-function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; error: string | null; refresh(): void } {
+/** The recorded agent schedules, whether Paseo's list was read for them, or an error text. */
+function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; listed: boolean; error: string | null; refresh(): void } {
   const fetchRows = useRpc(agentSchedulesRpc);
   const [rows, setRows] = useState<AgentScheduleRow[]>([]);
   const [usable, setUsable] = useState(true);
+  const [listed, setListed] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
@@ -42,6 +44,7 @@ function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; error
         if (!current) return;
         setRows(result.schedules);
         setUsable(result.usable);
+        setListed(result.listed);
         setError(null);
       },
       (e: unknown) => {
@@ -53,7 +56,16 @@ function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; error
     };
   }, [fetchRows, round]);
   const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return { rows, usable, error, refresh };
+  return { rows, usable, listed, error, refresh };
+}
+
+/** One line about a schedule: cron and time zone, next run, expiry and the creating agent. */
+function scheduleHint(row: AgentScheduleRow): string {
+  const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+  const cron = row.cron === null ? "cron unknown" : `cron ${row.cron}${row.timezone === null ? " (UTC)" : ` (${row.timezone})`}`;
+  const next = row.nextRunAt === null ? "" : `, next run ${minute(row.nextRunAt)}`;
+  const paused = row.status === "paused" ? ", paused" : "";
+  return `${cron}${next}${paused}, expires ${minute(row.expiresAt)}. Created by agent ${row.createdBy} on ${row.created.slice(0, 10)}.`;
 }
 
 const pairKey = (pair: ApprovedPair) => `${pair.provider}|${pair.mode}`;
@@ -228,6 +240,33 @@ export function AgentSchedulesSettings({ settings }: { settings: Ready }) {
     [save, values],
   );
 
+  // The agent schedules per project, projects by name.
+  const byProject = useMemo(() => {
+    const groups = new Map<string, AgentScheduleRow[]>();
+    for (const row of recorded.rows) groups.set(row.projectId, [...(groups.get(row.projectId) ?? []), row]);
+    return [...groups.entries()].sort(([a], [b]) => projectName(a).localeCompare(projectName(b)));
+  }, [recorded.rows, projectName]);
+
+  const deleteRow = useRpc(deleteAgentScheduleRpc);
+  const refreshRecorded = recorded.refresh;
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const remove = useCallback(
+    async (id: string) => {
+      setDeleting(id);
+      setDeleteError(null);
+      try {
+        await deleteRow({ id });
+      } catch (e: unknown) {
+        setDeleteError(e instanceof Error ? e.message : "The schedule could not be deleted");
+      } finally {
+        setDeleting(null);
+        refreshRecorded();
+      }
+    },
+    [deleteRow, refreshRecorded],
+  );
+
   return (
     <>
       <SettingsSection title="Schedules by agents" info={STAGE3_INFO}>
@@ -241,21 +280,37 @@ export function AgentSchedulesSettings({ settings }: { settings: Ready }) {
         <SettingsCard>
           {!recorded.usable ? <SettingsRow label="Agent schedules" error="The plugin's private folder cannot be used; see the plugin log" /> : null}
           {recorded.error ? <SettingsRow label="Agent schedules" error={recorded.error} /> : null}
+          {recorded.usable && !recorded.listed ? (
+            <SettingsRow label="Paseo's schedules not read" error="Names, cron and next runs are missing; see the plugin log" />
+          ) : null}
           {recorded.usable && !recorded.error && recorded.rows.length === 0 ? (
             <SettingsRow label="No agent schedules" hint="None was created through Switchboard yet." />
           ) : null}
-          {recorded.rows.map((row) => (
-            <SettingsSwitch
-              key={row.id}
-              label={`${row.id} · ${projectName(row.projectId)}`}
-              hint={`Push for report runs. Created by agent ${row.createdBy} on ${row.created.slice(0, 10)}, expires ${row.expiresAt.slice(0, 16).replace("T", " ")} UTC.`}
-              value={enabledSchedule(values, row.id, ids)?.push ?? true}
-              disabled={settings.saving}
-              onValueChange={(push) => setPush(row.id, push)}
-            />
-          ))}
+          {deleteError ? <SettingsRow label="Not deleted" error={deleteError} /> : null}
           <SettingsAction label="Read the list again" actionLabel="Refresh" onPress={recorded.refresh} />
         </SettingsCard>
+        {byProject.map(([project, rows]) => (
+          <SettingsCard key={project}>
+            <SettingsRow label={projectName(project)} hint={`${rows.length} agent schedule${rows.length === 1 ? "" : "s"}`} />
+            {rows.map((row) => (
+              <Fragment key={row.id}>
+                <SettingsAction
+                  label={row.name ?? row.id}
+                  hint={`${row.id}: ${scheduleHint(row)}`}
+                  actionLabel={deleting === row.id ? "Deleting…" : "Delete"}
+                  disabled={deleting !== null}
+                  onPress={() => void remove(row.id)}
+                />
+                <SettingsSwitch
+                  label="Push for report runs"
+                  value={enabledSchedule(values, row.id, ids)?.push ?? true}
+                  disabled={settings.saving}
+                  onValueChange={(push) => setPush(row.id, push)}
+                />
+              </Fragment>
+            ))}
+          </SettingsCard>
+        ))}
       </SettingsSection>
     </>
   );
