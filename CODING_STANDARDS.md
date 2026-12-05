@@ -55,7 +55,7 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   outcome counts in memory until the list shows it (#115). Enforced by: none yet. Decided exception:
   `.out-of-scope/message-agent-clean-up.md`.
 - **Partial read taken as complete** (#84): a read cut short by a limit is used as if it had seen everything.
-  Impossible by: the agent list throws when it does not end; the clean-up look of #84 goes with #115. Enforced
+  Impossible by: the agent list throws when it does not end; the clean-up look of #84 went with #115. Enforced
   by: the question "Complete or unknown".
 - **Round trip** (#82, the unpaired surrogate in #100): a value is compared after Paseo normalised it. Impossible
   by: none yet (#108); today the name and prompt are kept as the CLI receives them and the prompt's MAC is over

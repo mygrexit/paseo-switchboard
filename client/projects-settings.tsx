@@ -16,7 +16,8 @@ const REMOVED_INFO =
 
 const REMOVE_HINT =
   "Remove deletes the project's pair rules from and to it, its switch for messages within it and its rules for " +
-  "schedules by agents, in one save. It does not delete schedules in Paseo; delete its agent schedules one by one.";
+  "schedules by agents, in one save. It does not delete schedules in Paseo: delete its agent schedules first, one by " +
+  "one. Without its rules, Switchboard no longer shows them; they stay in Paseo until they expire.";
 
 /** A project ID as a label; an empty one is named as such. */
 const idLabel = (id: string) => (id === "" ? "(empty project ID)" : id);
@@ -46,7 +47,7 @@ export function ProjectsSettings() {
   const listed = useMemo(() => (lists === null ? null : new Set(lists.projects.map((p) => p.projectId))), [lists]);
   const removed = removedProjects(values, listed);
   const recordedOf = (id: string) =>
-    recorded.error !== null || !recorded.usable ? null : recorded.rows.filter((row) => row.projectId === id).length;
+    recorded.error !== null || !recorded.usable || !recorded.listed ? null : recorded.rows.filter((row) => row.projectId === id).length;
   const unlistedRows = listed === null ? [] : recorded.rows.filter((row) => !listed.has(row.projectId));
 
   const { save } = page;

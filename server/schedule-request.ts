@@ -62,8 +62,8 @@ export function checkSchedule(fields: Record<string, unknown>, rules: AgentSched
   const refused = (reason: DecisionReason, response: Response = RESPONSES.notFound): ScheduleCheck => ({ ok: false, reason, response, promptBytes });
 
   // The prompt: a string is check 6, its length the spec's guard rail. From here on the prompt and
-  // the name are held as the CLI will receive them: the arguments, the pending clean-up and its MAC
-  // are all built from these two values.
+  // the name are held as the CLI will receive them: the arguments and what the length checks see are
+  // built from these two values.
   if (typeof fields.prompt !== "string") return refused("bad-body", RESPONSES.badRequest);
   const prompt = asArgument(fields.prompt);
   promptBytes = Buffer.byteLength(prompt, "utf8");

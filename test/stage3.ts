@@ -1,13 +1,12 @@
 // Helpers shared by the stage-3 tests: stage 2 on and listening, two projects with one agent each,
 // the fake `paseo` first on the plugin's PATH, and requests to the three schedule endpoints.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { PluginDeps } from "../server/plugin";
 import { installFakePaseo, type FakePaseo } from "./fake-paseo";
 import { createHost, type FakeProject, type Host } from "./harness";
-import { NOW, TOKEN, addAgent, badgeOf, dataDir, freePort, send, start } from "./stage2";
+import { addRun } from "./runs";
+import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start } from "./stage2";
 
 export const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 export const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -93,12 +92,15 @@ export const creates = (cli: FakePaseo) => callsOf(cli, "create");
 /** The `--name` a `schedule create` call passed. */
 export const nameIn = (argv: readonly string[]): string => argv[argv.indexOf("--name") + 1]!;
 
+/** A mark's form (ticket #115): a random value, the expiry in ms and the signature, after " #". */
+export const MARK_FORM = / #([0-9a-f]{16})\.([0-9]+)\.([0-9a-f]{16})$/;
+
 /**
- * The mark of a `schedule create` call: the random value at the end of its `--name`, after " #", 16
- * hex digits. Fails when the name carries none.
+ * The mark of a `schedule create` call, at the end of its `--name` after " #": random value, expiry
+ * and signature. Fails when the name carries none.
  */
 export function markIn(argv: readonly string[]): string {
-  const mark = / #([0-9a-f]{16})$/.exec(nameIn(argv))?.[1];
+  const mark = MARK_FORM.exec(nameIn(argv))?.[0]?.slice(2);
   assert.ok(mark !== undefined, `the name ${JSON.stringify(nameIn(argv))} ends in a mark`);
   return mark;
 }
@@ -108,11 +110,6 @@ export function unmarked(argv: readonly string[]): string[] {
   const mark = markIn(argv);
   return argv.map((arg, i) => (i === argv.indexOf("--name") + 1 ? arg.slice(0, -` #${mark}`.length) : arg));
 }
-
-export const pendingFile = (host: Host) => join(dataDir(host), "pending-cleanups.json");
-/** The pending clean-ups in the private folder; none while the file does not exist. */
-export const pending = (host: Host): Array<Record<string, unknown>> =>
-  existsSync(pendingFile(host)) ? JSON.parse(readFileSync(pendingFile(host), "utf8")) : [];
 
 /** The 404 body every identity refusal gets, to compare refusals with. */
 export function identityRefusal(port: number) {
@@ -126,9 +123,29 @@ export async function refusedWithoutCli(cli: FakePaseo, answer: { status: number
   assert.deepEqual(cli.calls(), [], `${what}: no CLI call`);
 }
 
-export const recordFile = (host: Host) => join(dataDir(host), "agent-schedules.json");
-export const recorded = (host: Host) => (existsSync(recordFile(host)) ? JSON.parse(readFileSync(recordFile(host), "utf8")) : []);
-/** The IDs of the recorded agent schedules, oldest first. */
-export const recordedIds = (host: Host): string[] => recorded(host).map((e: { id: string }) => e.id);
+/**
+ * Asserts a refusal with `status` and no CLI create or delete, for a refusal decided after the
+ * decision read Paseo's list; a 404 must have the identity refusal's body.
+ */
+export async function refusedWithoutWrite(cli: FakePaseo, answer: { status: number; body: string }, status: number, what: string, port?: number) {
+  assert.equal(answer.status, status, what);
+  if (status === 404 && port !== undefined) assert.equal(answer.body, (await identityRefusal(port)).body, what);
+  assert.deepEqual(
+    cli.calls().filter((c) => c.argv[1] !== "ls"),
+    [],
+    `${what}: no CLI call but ls`,
+  );
+}
+
 /** Alpha's rules with some values changed. */
 export const alphaWith = (over: Record<string, unknown>) => ({ [ALPHA.projectId]: { ...ALPHA_ON[ALPHA.projectId], ...over } });
+
+/**
+ * A run of `scheduleId` placed in Alpha's project (Paseo's `projectKey` is Alpha's project ID), as a
+ * run of an agent schedule of Alpha is; `addRun` places its runs in another project.
+ */
+export function addAlphaRun(host: Host, options: Parameters<typeof addRun>[1] = {}) {
+  const id = options.id ?? "run-1";
+  host.workspaces.set(`ws-${id}`, { id: `ws-${id}`, projectId: ALPHA.projectId, projectName: ALPHA.name, cwd: ALPHA.rootPath, archivedAt: null });
+  return addRun(host, options);
+}

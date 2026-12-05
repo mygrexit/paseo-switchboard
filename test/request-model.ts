@@ -14,7 +14,7 @@
 //     request made no other Paseo or CLI call between that read and the effect.
 // I2  A thread takes at most 5 replies, and only from its holder, into the chat that sent its message.
 // I3  At every schedule create, the project's agent schedules in Paseo are fewer than the cap of the
-//     settings read before it; and the recorded ones never exceed the highest cap the project had.
+//     settings read before it.
 // I4  Every 404 has the identity refusal's body; 400 only for a malformed body, 413 only for a body
 //     or text over its size, 429 only for a schedule at the cap or a project over the rate limit.
 // I5  No send into a running turn, onto an open permission or into an archived agent.
@@ -24,7 +24,9 @@
 //
 // Assumptions of the model, as Paseo behaves: a call made after the plugin stopped fails ("Paseo API
 // is disposed"), while calls already made complete; a `schedule create` the CLI gave up on is carried
-// out, if at all, within one CLI time limit after the kill (spec #43's due time).
+// out, if at all, within one CLI time limit after the kill, inside the window in which the plugin
+// counts it in memory (#115). A restart forgets that count (the README's remaining window), so the
+// model checks the cap at each create (I3), not the number of schedules Paseo holds afterwards.
 //
 // Two narrowings of I7, for agents the plugin cannot archive and nothing looks for later: an agent of
 // a message the plugin was handling when it stopped (with the Paseo API disposed, it can be left
@@ -32,7 +34,7 @@
 // says so.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac } from "node:crypto";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { join } from "node:path";
@@ -164,7 +166,7 @@ export type ModelEvent =
   | { t: "delete"; from: number; pick: number }
   | { t: "settings"; change: Change }
   | { t: "time"; ms: number }
-  /** The owner deletes a recorded agent schedule on the settings screen. */
+  /** The owner deletes a schedule Paseo has on the settings screen; only an agent schedule is deleted. */
   | { t: "owner-delete"; pick: number }
   /** The owner opens the agent schedules on the settings screen. */
   | { t: "owner-list" }
@@ -379,7 +381,6 @@ export class World {
   private readonly killedCreates: Array<{ call: InProcessCall; at: number }> = [];
   private seen = { logs: 0, violations: 0 };
   private notFoundBody: string | null = null;
-  private highestCap = new Map<string, number>();
   private renamed = new Set<ProjectKey>();
   /** Agents the owner archived (directly or with their project), and when, as a position in the story. */
   private readonly ownerArchived = new Map<string, number>();
@@ -482,8 +483,8 @@ export class World {
       case "time":
         return this.advance(e.ms);
       case "owner-delete": {
-        const ids = this.recorded().map((r) => r.id);
-        if (ids.length === 0) return this.note("(nothing recorded)");
+        const ids = this.cli.schedules.map((s) => s.id);
+        if (ids.length === 0) return this.note("(no schedule in Paseo)");
         return this.owner("delete", () => this.host.rpc("switchboard.agent-schedules.delete", { id: ids[e.pick % ids.length] }));
       }
       case "owner-list":
@@ -713,9 +714,6 @@ export class World {
 
   private save(doc: Doc): void {
     this.versions.push(structuredClone(doc));
-    for (const [project, rules] of Object.entries(doc.agentSchedules)) {
-      this.highestCap.set(project, Math.max(this.highestCap.get(project) ?? 0, rules.cap));
-    }
     this.note(`settings v${this.versions.length - 1}`);
     void this.host.setSettings(structuredClone(doc));
   }
@@ -1001,7 +999,7 @@ export class World {
     return null;
   }
 
-  // ---- I3 (recorded), I4, I5, I6: checked after every step ----
+  // ---- I4, I5, I6: checked after every step ----
 
   private checkStep(): void {
     if (this.host.violations.length > this.seen.violations) {
@@ -1014,12 +1012,6 @@ export class World {
       ex.settledAt = this.clock;
       this.count(ex.status === null ? `no answer` : `${ex.route} ${ex.status}`);
       if (ex.status !== null && ex.route !== "probe") this.checkAnswer(ex);
-    }
-    // Entries count until their schedule expired, with a minute of grace for Paseo's later clock.
-    const recorded = this.recorded().filter((r) => Date.parse(r.expiresAt) + 60_000 > this.clock);
-    for (const [project, cap] of this.highestCap) {
-      const count = recorded.filter((r) => r.projectId === project).length;
-      if (count > cap) this.violate("I3", `${projectById(project)} has ${count} recorded agent schedules, its highest cap was ${cap}`);
     }
     this.checkSecrets();
   }
@@ -1050,12 +1042,22 @@ export class World {
         }
         const project = ex.senderProject;
         const caps = this.versions.slice(ex.sentVersion).map((d) => d.agentSchedules[project]?.cap ?? 0);
-        const counted = this.recorded().filter((r) => r.projectId === project && Date.parse(r.expiresAt) + 60_000 > this.clock).length;
-        const pending = this.pendingCleanUps().filter((r) => r.projectId === project && Date.parse(r.expiresAt) + 60_000 > this.clock).length;
-        if (counted + pending < Math.min(...caps)) {
+        // GLOSSARY "Cap": the project's schedules Paseo lists and has not completed, and its creates
+        // with an unclear outcome for two CLI time limits after they failed. Counted generously: every
+        // create of the project that did not plainly succeed, for three time limits after it began.
+        const root = PROJECTS[projectById(project)!].root;
+        const counted = this.cli.schedules.filter((s) => s.cwd === root && s.status !== "completed").length;
+        const unclear = this.cli.calls.filter(
+          (c) =>
+            c.argv[1] === "create" &&
+            c.argv[c.argv.indexOf("--cwd") + 1] === root &&
+            (c.answer !== "paseo" || c.killed || !c.done) &&
+            Date.parse(c.startedAt) + 3 * c.timeoutMs > this.clock,
+        ).length;
+        if (counted + unclear < Math.min(...caps)) {
           this.violate(
             "I4",
-            `${at}: 429 with ${counted} recorded and ${pending} pending, cap ${Math.min(...caps)}; ${rate.sent} sent within the hour, limit ${rate.limit}`,
+            `${at}: 429 with ${counted} in Paseo and ${unclear} unclear, cap ${Math.min(...caps)}; ${rate.sent} sent within the hour, limit ${rate.limit}`,
           );
         }
         return;
@@ -1155,16 +1157,6 @@ export class World {
       return;
     }
     throw new Error(`the model did not go quiet:\n${this.story.join("\n")}`);
-  }
-
-  private recorded(): Array<{ id: string; projectId: string; expiresAt: string }> {
-    const file = join(dataDir(this.host), "agent-schedules.json");
-    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
-  }
-
-  private pendingCleanUps(): Array<{ projectId: string; expiresAt: string }> {
-    const file = join(dataDir(this.host), "pending-cleanups.json");
-    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
   }
 
   private violate(inv: Violation["inv"], message: string): void {

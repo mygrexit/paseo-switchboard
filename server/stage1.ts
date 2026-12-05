@@ -13,8 +13,8 @@ interface Stage1Deps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
   notifications: PluginNotifications;
   now: () => Date;
-  /** The IDs of the recorded agent schedules: enabled with push on unless the owner lists them. */
-  agentScheduleIds: () => ReadonlySet<string>;
+  /** Whether Paseo's list shows a schedule with a mark for a project; see `RunDecisionDeps`. */
+  isAgentSchedule(scheduleId: string, projectId: string): Promise<boolean>;
   /** Time limit for one Paseo call; a call over it counts as failed. */
   paseoCallMs: number;
 }

@@ -2,7 +2,9 @@
 // sends `shutdown`, then SIGTERM and SIGKILL to the plugin process after 2 s each
 // (packages/server/src/server/plugins/runtime.ts); the CLI child is not killed with it and Paseo
 // makes the schedule. Here the first instance's create is still waiting when the second instance
-// starts on the same data, as after that kill.
+// starts on the same data, as after that kill. Since #115 the second instance keeps nothing about
+// the create either: Paseo's list shows the schedule with its mark, signed with the same secret, and
+// that is what counts (#83, lost intent).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";

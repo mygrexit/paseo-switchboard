@@ -8,7 +8,8 @@
 //
 // The writes and what decides each:
 //
-// Stage 1 (`decideRun`, reads: the run, the settings, the run's timeline):
+// Stage 1 (`decideRun`, reads: the run, the settings, for an agent schedule Paseo's schedule list, the
+// run's timeline):
 // - the marker (`markRun`): `decideRun` before the marker;
 // - the push for a report (`pushReport`): `decideRun` after the marker, which must still say
 //   "report" for the same schedule; the push text is the one it builds;
@@ -26,32 +27,30 @@
 // - counting a reply in its record (`countReply`): `decideReply`;
 // - sending the reply (`sendReply`): `decideReply` on the record as counted.
 //
-// Stage 3 (`decideSchedule`, `decideDelete`):
-// - `paseo schedule create` (`createSchedule`): `decideSchedule`; the pending clean-up is written
+// Stage 3 (`decideSchedule`, `decideDelete`, `decideOwnerDelete`; reads: Paseo's schedule list, and
+// for an agent's request the project list, the sender and the settings last):
+// - `paseo schedule create` (`createSchedule`): `decideSchedule`; the name's signed mark is built
 //   between the decision and the create without anything awaited;
 // - `paseo schedule delete` of an agent's own schedule (`deleteOwnSchedule`): `decideDelete`;
-// - `paseo schedule delete` from the settings screen (`deleteOwnerSchedule`): the entry in the
-//   plugin's list, read from memory right before it; the owner's own action needs no other rule.
+// - `paseo schedule delete` from the settings screen (`deleteOwnerSchedule`): `decideOwnerDelete`,
+//   the list and the settings; the owner's own action needs no other rule.
 //
 // Writes that need no Paseo read, and why:
 // - archiving an agent a message created and now discards, and removing its thread record first
 //   (`discardMessageAgent`), also when its create or send completed after the time limit: it undoes
 //   what this request did, and only makes the agent unable to act;
-// - deleting a schedule this request created but could not record (`discardSchedule`): it undoes the
-//   request's own create;
 // - the owner's push about a new agent schedule (`tellOwnerOfSchedule`): it reports a schedule that
-//   exists; no rule the owner can change makes it wrong to tell;
-// - the clean-up's delete of a left-behind schedule (`deleteLeftBehind`): decided by the look's own
-//   `inspect` right before it, in `server/left-behind.ts`, which #115 replaces.
+//   exists; no rule the owner can change makes it wrong to tell.
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
-import type { PairRule, PushLanguage } from "../shared/settings";
+import type { PairRule, PushLanguage, Settings } from "../shared/settings";
 import { listOpenAgents, type AgentNow } from "./agents";
-import type { CliDeps } from "./agent-schedules";
-import { runPaseo, type CliFailure, type CliLimits, type CliResult } from "./cli";
+import { SCHEDULE_ID, newMark, type CliDeps, type Stage3Deps } from "./agent-schedules";
+import { runPaseo, type CliFailure, type CliResult } from "./cli";
 import {
   decideDelete,
   decideMessage,
+  decideOwnerDelete,
   decideReply,
   decideSchedule,
   type DecisionContext,
@@ -61,8 +60,6 @@ import {
 import type { Sender } from "./requests";
 import { MARKER_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
 import type { CheckedSchedule } from "./schedule-request";
-import type { Making } from "./left-behind";
-import { SCHEDULE_ID, type AgentScheduleEntry } from "./store";
 import { THREAD_KEY, sealThread, type ThreadRecord } from "./thread";
 import {
   RESPONSES,
@@ -73,6 +70,7 @@ import {
   replyText,
   requestError,
   requestText,
+  scheduleName,
   schedulePushText,
   type DecisionReason,
   type PushResult,
@@ -399,43 +397,28 @@ export async function sendReply(ctx: DecisionContext, sender: Sender, secret: Bu
 
 // ---- stage 3 ----
 
-export type ScheduleCreated<P> =
+export type ScheduleCreated =
   | (WriteRefused & { promptBytes: number | null })
   | {
       ok: true;
       checked: CheckedSchedule;
       promptBytes: number;
-      /** What the create's pending clean-up holds. */
-      pending: P;
+      /** The random value of the create's mark, by which Paseo's list shows its schedule. */
+      random: string;
       result: CliResult;
-      dropped: string | null;
       language: PushLanguage;
     };
 
 /**
- * Runs `paseo schedule create` in the sender's own project root. `intend` writes the create's pending
- * clean-up, with nothing awaited between the decision and the create: whatever becomes of the create,
- * also when this process ends during it, the schedule Paseo may make is looked for and counts toward
- * the cap. It returns the name to pass, or throws, and then there is no create. The prompt reaches the
- * CLI only as the last argument, after `--`.
+ * Runs `paseo schedule create` in the sender's own project root. The name ends in a new mark, signed
+ * for the sender's project with the requested expiry; it is built between the decision and the create
+ * without anything awaited. The prompt reaches the CLI only as the last argument, after `--`.
  */
-export async function createSchedule<P extends { name: string }>(
-  ctx: DecisionContext,
-  cli: CliDeps,
-  sender: Sender,
-  fields: Record<string, unknown>,
-  intend: (making: Making) => P,
-): Promise<ScheduleCreated<P>> {
-  const decided = await decideSchedule(ctx, cli, sender, fields);
+export async function createSchedule(ctx: DecisionContext, deps: Stage3Deps, sender: Sender, fields: Record<string, unknown>): Promise<ScheduleCreated> {
+  const decided = await decideSchedule(ctx, deps, sender, fields);
   if (!decided.ok) return { ...refusedAt(decided, "create-schedule"), promptBytes: decided.promptBytes };
   const { checked, root } = decided;
-  const from = ctx.now.getTime();
-  let pending: P;
-  try {
-    pending = intend({ projectId: sender.projectId, ...checked, root, from, expiresAt: new Date(from + checked.expiryMs) });
-  } catch (error) {
-    return { ...failed("record-failed", detailText.pendingNotWritten(error)), promptBytes: decided.promptBytes };
-  }
+  const { mark, random } = newMark(deps.secret, sender.projectId, new Date(ctx.now.getTime() + checked.expiryMs));
   const args = [
     "schedule",
     "create",
@@ -452,22 +435,23 @@ export async function createSchedule<P extends { name: string }>(
     `${Math.round(checked.expiryMs / 1000)}s`,
     "--no-archive-on-finish",
     "--name",
-    pending.name,
+    scheduleName(checked.name, checked.cron, mark),
     "--json",
     "--",
     checked.prompt,
   ];
-  const result = await runPaseo(args, cli.env, cli.limits);
-  return { ok: true, checked, promptBytes: decided.promptBytes, pending, result, dropped: decided.dropped, language: decided.language };
+  const result = await runPaseo(args, deps.env, deps.limits);
+  return { ok: true, checked, promptBytes: decided.promptBytes, random, result, language: decided.language };
 }
+
+export type Deleted = { ok: true } | { ok: false; why: CliFailure };
 
 /**
  * The plugin's one `paseo schedule delete`: one answer counts as deleted for every delete, Paseo's
  * own `{ status: "deleted" }`. Any other answer, also exit 0 with other JSON, did not delete as far as
- * the plugin can tell (fail closed), and the caller keeps what stands for the schedule. Only a
- * schedule ID reaches the CLI.
+ * the plugin can tell (fail closed). Only a schedule ID reaches the CLI.
  */
-async function deleteInPaseo(cli: { env: NodeJS.ProcessEnv; limits: CliLimits }, id: string): Promise<{ ok: true } | { ok: false; why: CliFailure }> {
+async function deleteInPaseo(cli: CliDeps, id: string): Promise<Deleted> {
   if (!SCHEDULE_ID.test(id)) return { ok: false, why: { kind: "unexpected-output" } };
   const result = await runPaseo(["schedule", "delete", id, "--json"], cli.env, cli.limits);
   if (!result.ok) return { ok: false, why: result.why };
@@ -475,55 +459,32 @@ async function deleteInPaseo(cli: { env: NodeJS.ProcessEnv; limits: CliLimits },
   return { ok: true };
 }
 
-export type Deleted = { ok: true; removeFailed: unknown } | { ok: false; why: CliFailure };
-
-/**
- * Deletes a recorded agent schedule in Paseo, then removes its entry. A schedule Paseo has deleted
- * counts as deleted even when its entry cannot be removed from the file: it is removed in memory, and
- * the next write leaves it out.
- */
-async function deleteRecorded(cli: CliDeps, entry: AgentScheduleEntry): Promise<Deleted> {
-  const deleted = await deleteInPaseo(cli, entry.id);
-  if (!deleted.ok) return deleted;
-  try {
-    cli.store.removeAgentSchedules(new Set([entry.id]));
-    return { ok: true, removeFailed: null };
-  } catch (error) {
-    return { ok: true, removeFailed: error };
-  }
-}
-
-/** `DELETE /schedules/<id>`: only an agent schedule recorded for the sender's project reaches the CLI. */
+/** `DELETE /schedules/<id>`: only an agent schedule of the sender's project, as Paseo's list shows it now, reaches the CLI. */
 export async function deleteOwnSchedule(
   ctx: DecisionContext,
-  cli: CliDeps,
+  deps: Stage3Deps,
   sender: Sender,
   id: string,
-): Promise<WriteRefused | { ok: true; entry: AgentScheduleEntry; deleted: Deleted }> {
-  const decided = await decideDelete(ctx, cli.store, sender, id);
+): Promise<WriteRefused | { ok: true; deleted: Deleted }> {
+  const decided = await decideDelete(ctx, deps, sender, id);
   if (!decided.ok) {
-    // An ID the plugin never recorded for the project needs no word on which write it missed.
+    // An ID that is no agent schedule of the project needs no word on which write it missed.
     if (decided.reason === "unknown-schedule") return failed("unknown-schedule", null);
+    if (decided.reason === "cli-failed") return failed("cli-failed", decided.detail ?? null);
     return refusedAt(decided, "delete-schedule");
   }
-  return { ok: true, entry: decided.entry, deleted: await deleteRecorded(cli, decided.entry) };
+  return { ok: true, deleted: await deleteInPaseo(deps, decided.schedule.listed.id) };
 }
 
-/** The owner's delete on the settings screen: only an ID from the plugin's own list reaches the CLI. Null for any other ID. */
-export async function deleteOwnerSchedule(cli: CliDeps, id: string): Promise<{ entry: AgentScheduleEntry; deleted: Deleted } | null> {
-  const entry = cli.store.agentSchedules().find((e) => e.id === id);
-  if (entry === undefined) return null;
-  return { entry, deleted: await deleteRecorded(cli, entry) };
-}
-
-/** Deletes again a schedule this request created but could not record. */
-export function discardSchedule(cli: { env: NodeJS.ProcessEnv; limits: CliLimits }, id: string) {
-  return deleteInPaseo(cli, id);
-}
-
-/** The clean-up's delete of a left-behind schedule, decided by the look's `inspect` right before it. */
-export function deleteLeftBehind(cli: { env: NodeJS.ProcessEnv; limits: CliLimits }, id: string) {
-  return deleteInPaseo(cli, id);
+/**
+ * The owner's delete on the settings screen: only an agent schedule of a project the settings have
+ * stage-3 rules for, as Paseo's list shows it now, reaches the CLI. `settings` reads them under a
+ * time limit; `cli` gives each CLI call what is left of the screen's one time limit when it starts.
+ */
+export async function deleteOwnerSchedule(secret: Buffer, cli: () => CliDeps, settings: () => Promise<Settings | null>, id: string) {
+  const decided = await decideOwnerDelete(secret, cli, settings, id);
+  if (!decided.ok) return decided;
+  return { ok: true as const, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }
 
 /** One push to the owner about a new agent schedule; never retried, never throws. */

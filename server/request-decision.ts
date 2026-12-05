@@ -8,13 +8,13 @@
 // decision refuses.
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
-import { agentScheduleRules, pairRule, sameProjectAllowed, type AgentScheduleRules, type PairRule, type PushLanguage, type Settings } from "../shared/settings";
-import { pendingCount, readCurrent, stillCounts, type CliDeps } from "./agent-schedules";
+import { pairRule, sameProjectAllowed, stage3Rules, type AgentScheduleRules, type PairRule, type PushLanguage, type Settings } from "../shared/settings";
+import { agentScheduleOf, agentSchedulesOf, readListed, type AgentSchedule, type CliDeps, type Stage3Deps } from "./agent-schedules";
 import { agentNow, type AgentNow } from "./agents";
 import type { Counted } from "./rate";
 import type { Sender } from "./requests";
 import { checkSchedule, type CheckedSchedule } from "./schedule-request";
-import type { AgentScheduleEntry, PrivateStore } from "./store";
+import type { CliFailure } from "./cli";
 import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, verifyThread, type ThreadRecord } from "./thread";
 import { RESPONSES, detailText, type DecisionReason, type Response } from "./texts";
 import { within } from "./within";
@@ -118,7 +118,7 @@ async function settingsNow(ctx: DecisionContext): Promise<Settings | Refusal> {
  * the decision of each of its writes.
  */
 export function admitStage3(settings: Settings, projectId: string, counted: Counted): AgentScheduleRules | Refusal {
-  const rules = settings.stage2Enabled ? agentScheduleRules(settings, projectId) : null;
+  const rules = stage3Rules(settings, projectId);
   if (rules === null) return refuse("stage3-off");
   if (counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", { response: RESPONSES.tooMany });
   return rules;
@@ -240,21 +240,19 @@ export type ScheduleDecision =
       promptBytes: number;
       /** The sender's project root: the schedule's working directory. */
       root: string;
-      /** Entries dropped from the plugin's list on the way, for the log line. */
-      dropped: string | null;
       /** The language of the owner's push, as last read. */
       language: PushLanguage;
     }
   | (Refusal & { promptBytes: number | null });
 
 /**
- * A schedule create (spec #1 "Stage 3"): the settings, the project's stage-3 rules and the rate
- * limit; the body against those rules; the cap (Paseo's list read only at the cap); the sender
- * project's root path; the sender; then the settings again, last, with the same rules.
+ * A schedule create (spec #1 "Stage 3", ticket #115): the settings, the project's stage-3 rules and
+ * the rate limit; the body against those rules; the cap, on one `ls`; the sender project's root path;
+ * the sender; then the settings again, last, with the same rules.
  */
 export async function decideSchedule(
   ctx: DecisionContext,
-  cli: CliDeps,
+  deps: Stage3Deps,
   sender: Sender,
   fields: Record<string, unknown>,
 ): Promise<ScheduleDecision> {
@@ -265,23 +263,22 @@ export async function decideSchedule(
   if (refused(first)) return no(first);
   const rules = admitStage3(first, sender.projectId, ctx.counted);
   if (refused(rules)) return no(rules);
-  const check = checkSchedule(fields, rules, ctx.now.getTime(), cli.limits.cliMs);
+  const check = checkSchedule(fields, rules, ctx.now.getTime(), deps.limits.cliMs);
   promptBytes = check.promptBytes;
   if (!check.ok) return no(refuse(check.reason, { response: check.response, body: true }));
 
-  // The cap: agent schedules of this project that have not expired and that Paseo still lists and has
-  // not completed, and the project's pending clean-ups, each of which may still stand for a schedule.
-  // Paseo's list is read only at the cap; if it cannot be read, the recorded count stands. Runs in the
+  // The cap: the project's agent schedules in Paseo's list, and its creates with an unclear outcome
+  // the list does not show yet. A list that cannot be read refuses (fail closed). Runs in the
   // project's queue, so two requests cannot both take the last place.
-  let dropped: string | null = null;
-  const count = (entries: readonly AgentScheduleEntry[]) =>
-    entries.filter((s) => s.projectId === sender.projectId && stillCounts(s.expiresAt, ctx.now)).length + pendingCount(cli.store, sender.projectId, ctx.now);
-  if (count(cli.store.agentSchedules()) >= rules.cap) {
-    const read = await readCurrent(cli);
-    if (!read.ok) return no(refuse("over-cap", { response: RESPONSES.tooMany, detail: detailText.cli("ls", read.why) }));
-    dropped = read.dropped;
-    if (count(read.current.map((c) => c.entry)) >= rules.cap) return no(refuse("over-cap", { response: RESPONSES.tooMany, detail: dropped }));
+  const listed = await readListed(deps);
+  if (!listed.ok) return no(refuse("cli-failed", { detail: detailText.cli("ls", listed.why) }));
+  const shown = new Set<string>();
+  for (const row of listed.rows.values()) {
+    const marked = agentScheduleOf(deps.secret, row, sender.projectId);
+    if (marked !== null) shown.add(marked.random);
   }
+  const count = agentSchedulesOf(deps.secret, listed.rows, sender.projectId).length + deps.unclear.count(sender.projectId, ctx.now, shown);
+  if (count >= rules.cap) return no(refuse("over-cap", { response: RESPONSES.tooMany }));
 
   // The project and its root come from the sender's placement, never from the body.
   const projects = await projectsNow(ctx);
@@ -296,24 +293,55 @@ export async function decideSchedule(
   const rulesNow = admitStage3(last, sender.projectId, ctx.counted);
   if (refused(rulesNow)) return no(rulesNow);
   if (!isDeepStrictEqual(rulesNow, rules)) return no(refuse("rule-changed"));
-  return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, dropped, language: last.pushLanguage };
+  return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, language: last.pushLanguage };
 }
 
-export type DeleteDecision = { ok: true; entry: AgentScheduleEntry } | Refusal;
+export type DeleteDecision = { ok: true; schedule: AgentSchedule } | Refusal;
 
 /**
- * `DELETE /schedules/<id>`: the sender, then the settings (stage 3 on for its project, the rate
- * limit), then the entry: only an agent schedule recorded for the sender's project.
+ * `DELETE /schedules/<id>`: one `ls`, then the sender, then the settings (stage 3 on for its project,
+ * the rate limit), then the schedule: only one whose mark verifies for the sender's project and that
+ * Paseo has not completed. The list is read first, so the sender and the settings are read after it.
  */
-export async function decideDelete(ctx: DecisionContext, store: PrivateStore, sender: Sender, id: string): Promise<DeleteDecision> {
+export async function decideDelete(ctx: DecisionContext, deps: Stage3Deps, sender: Sender, id: string): Promise<DeleteDecision> {
   if (ctx.stopped()) return refuse("plugin-stopped");
+  const listed = await readListed(deps);
+  if (!listed.ok) return refuse("cli-failed", { detail: detailText.cli("ls", listed.why) });
   const own = await senderNow(ctx, sender);
   if (refused(own)) return own;
   const settings = await settingsRead(ctx);
   if (refused(settings)) return settings;
   const rules = admitStage3(settings, sender.projectId, ctx.counted);
   if (refused(rules)) return rules;
-  const entry = store.agentSchedules().find((e) => e.id === id && e.projectId === sender.projectId);
-  if (entry === undefined) return refuse("unknown-schedule");
-  return { ok: true, entry };
+  const schedule = agentSchedulesOf(deps.secret, listed.rows, sender.projectId).find((s) => s.listed.id === id);
+  if (schedule === undefined) return refuse("unknown-schedule");
+  return { ok: true, schedule };
+}
+
+/**
+ * The owner's delete on the settings screen: one `ls`, then the settings, then the schedule: only one
+ * whose mark, signed with `secret`, verifies for a project the settings have stage-3 rules for and
+ * that Paseo has not completed. The owner's own action needs no other rule. `cli` gives each CLI call
+ * its limits when it starts.
+ */
+export async function decideOwnerDelete(
+  secret: Buffer,
+  cli: () => CliDeps,
+  settings: () => Promise<Settings | null>,
+  id: string,
+): Promise<{ ok: true; schedule: AgentSchedule } | { ok: false; why: "unlisted"; failure: CliFailure } | { ok: false; why: "settings-unread" | "unknown" }> {
+  const listed = await readListed(cli());
+  if (!listed.ok) return { ok: false, why: "unlisted", failure: listed.why };
+  let read: Settings | null;
+  try {
+    read = await settings();
+  } catch {
+    read = null;
+  }
+  if (read === null) return { ok: false, why: "settings-unread" };
+  for (const projectId of Object.keys(read.agentSchedules)) {
+    const schedule = agentSchedulesOf(secret, listed.rows, projectId).find((s) => s.listed.id === id);
+    if (schedule !== undefined) return { ok: true, schedule };
+  }
+  return { ok: false, why: "unknown" };
 }

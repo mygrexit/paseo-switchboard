@@ -37,18 +37,23 @@ read their doc comments for the knobs. This file holds what the code does not sa
   A message's create, record write and send: `projects.list`, an `agent.refresh` of the sender, for the record
   and the send one of the new agent, then the settings read. A reply's count and send: an `agent.refresh` of the
   replying agent, one of the original chat, then the settings read. A schedule create: the settings read, `ls`
-  only at the cap, `projects.list`, the sender, the settings read again. A change made right after
-  `projects.list` answered is seen by the sender lookup and the settings read that follow.
+  (the cap), `projects.list`, the sender, the settings read again. A `DELETE /schedules/<id>`: `ls`, the
+  sender, the settings read. A change made right after `projects.list` answered, or during an `ls`, is
+  seen by the reads that follow. A refusal after the `ls` is asserted with `refusedWithoutWrite`, not
+  `refusedWithoutCli`.
 - **Restart in a stage-3 test.** Copy `secret` and `installation-id` from `dataDir(first.host)` into the second
   host's data folder before `ready(t, over, { env: first.env }, host2)`, so badges still verify.
-- **Schedule names carry a mark.** Every create's `--name` ends in " #" and 16 random hex digits. Compare a
-  create's arguments through `unmarked(argv)` from `test/stage3.ts`. A left-behind schedule a test adds by hand
-  is recognised only with the name of its create, `nameIn(creates(cli)[n].argv)`. A pending clean-up whose
-  schedule never appears is cleared only after `time.advance` beyond two CLI time limits. The fake trims a name
-  and a prompt at both ends, as Paseo's CLI does.
-- **Unpaired surrogates in a schedule request.** The name and the prompt are sent and kept with U+FFFD in
-  place of each, so `calls()` and `pending(host)` show that form, not the body's. To send one, put the JSON
-  escape into the body text, as `test/pending-name-as-sent.test.ts` does.
+- **Schedule names carry a signed mark.** Every create's `--name` ends in " #<random>.<expiry>.<signature>"
+  (`MARK_FORM` in `test/stage3.ts`), signed with the badge secret for the sender's project. Compare a create's
+  arguments through `unmarked(argv)`. A schedule a test adds by hand is an agent schedule only with the name of
+  a create of the same project, `nameIn(creates(cli)[n].argv)`; nothing is kept in the private folder. A create
+  that failed (not one that could not start) counts toward the cap until `time.advance` passes two CLI time
+  limits. The fake trims a name and a prompt at both ends, as Paseo's CLI does.
+- **Stage 1 and agent schedules.** A run of an agent schedule is enabled only when it is placed in the mark's
+  project and stage 3 is on there: use `addAlphaRun` from `test/stage3.ts`; `addRun` places runs elsewhere.
+- **Unpaired surrogates in a schedule request.** The name and the prompt are sent with U+FFFD in place of
+  each, so `calls()` shows that form, not the body's. To send one, replace part of the JSON body text with
+  the escape after `JSON.stringify`, as the surrogate test in `test/stage3-marks.test.ts` does.
 - **Ports.** Stage-2 tests take ephemeral ports; the request model binds below 32768 so they do not collide.
 - **Invisible characters.** Write them as code points (`String.fromCodePoint`), not as `\uXXXX` escapes in an
   edit: the file-writing tool can turn escapes into the literal characters.
