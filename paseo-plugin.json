@@ -4,7 +4,8 @@
   "description": "Archives silent scheduled runs, notifies about reports, and lets agents message other projects and schedule runs in their own, under your rules",
   "media": [
     "assets/screenshot-settings.png",
-    "assets/screenshot-projects.png"
+    "assets/screenshot-projects.png",
+    "assets/screenshot-project.png"
   ],
   "requirements": {
     "paseo": ">=0.18.2"

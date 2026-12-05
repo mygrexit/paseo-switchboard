@@ -212,6 +212,8 @@ itself, which sets the new agent's provider, model and mode as for any pair. Wit
 switch, or without that pair, the answer is the same `404` and no agent is started. Turning the switch
 off also stops replies on threads within that project.
 
+![A project's dialog: messages within the project on, one pair rule, and the form for another](assets/screenshot-project.png)
+
 `POST /reply` with the body `{ "text": "…" }` lets the agent Switchboard started for a message answer
 it. The thread is read from that agent's own thread record, never from the body, so no other agent can
 reply on it. A thread takes up to 5 replies within 7 days of the message, as long as the pair is still
