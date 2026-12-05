@@ -40,7 +40,7 @@ interface InProcessPlan {
 /**
  * The fake `paseo` inside the test process for this test, answering as Paseo at once until the test
  * changes `plan`. No call starts a process, so no call's duration grows with the machine's load: an
- * `ls` takes `plan.lsMs` on the test's timers, and only a call that hangs meets its time limit.
+ * `ls` takes `plan.lsMs` by `Date.now()`, and only a call that hangs meets its time limit.
  */
 function inProcess(t: TestContext) {
   const plan: InProcessPlan = { lsMs: 0, ls: "paseo", delete: "paseo" };
@@ -51,11 +51,24 @@ function inProcess(t: TestContext) {
       const answer = sub === "ls" ? plan.ls : sub === "delete" ? plan.delete : "paseo";
       if (answer === "hang") return new Promise(() => undefined);
       call.answer = answer;
-      return new Promise((resolve) => setTimeout(resolve, sub === "ls" ? plan.lsMs : 0));
+      return wallClockDelay(sub === "ls" ? plan.lsMs : 0);
     },
   });
   t.after(paseo.install());
   return { paseo, plan };
+}
+
+/**
+ * Resolves once `Date.now()`, the clock the RPC's one time limit is kept on, has moved `ms` on. A
+ * plain `setTimeout(ms)` can fire when `Date.now()` has moved only `ms - 1`, which leaves the next
+ * call 1 ms more of the RPC's limit than the test allows for.
+ */
+function wallClockDelay(ms: number): Promise<void> {
+  const until = Date.now() + ms;
+  return new Promise((resolve) => {
+    const step = () => (Date.now() >= until ? resolve() : setTimeout(step, until - Date.now()));
+    step();
+  });
 }
 
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
@@ -613,7 +626,7 @@ test("the settings screen's delete: the ls before it and the delete together sta
   const { plan } = inProcess(t);
   const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 1500 } });
   assert.equal((await create()).status, 202);
-  // The ls takes at least 900 ms on the test's timers, however loaded the machine is.
+  // The ls takes at least 900 ms by `Date.now()`, however loaded the machine is.
   plan.lsMs = 900;
   plan.delete = "hang";
   const started = Date.now();
