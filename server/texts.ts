@@ -278,6 +278,11 @@ export const requestText = {
     error === null
       ? `${PREFIX} agent ${agentId} was created for a message after the time limit and was archived`
       : `${PREFIX} agent ${agentId} was created for a message after the time limit and could not be archived: ${failureOf(error)}`,
+  /** A discarded message agent whose framing Paseo sent after the time limit, archived again. */
+  lateSend: (agentId: string, error: unknown | null) =>
+    error === null
+      ? `${PREFIX} agent ${agentId} got its message after the time limit and was archived again`
+      : `${PREFIX} agent ${agentId} got its message after the time limit and could not be archived again: ${failureOf(error)}`,
 };
 
 /** What the clean-up after a failed create found: Paseo's list unread, or the candidates it checked. */
@@ -306,6 +311,8 @@ export const detailText = {
   refusedAt: (effect: Effect) => `refused before ${EFFECT_WORDS[effect]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
+  /** A discarded message agent whose thread record could not be removed before its archive. */
+  recordNotRemoved: (agentId: string, error: unknown) => `thread record of agent ${agentId} not removed: ${failureOf(error)}`,
   /** A reply whose original chat is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
     `reply discarded, the original chat ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
