@@ -15,7 +15,8 @@ stands in for the integration branch, and no merger is needed.
 4. After the last ticket, the code review runs over `main..<tip>`. Its findings become one more link, the
    review fixes. Then every pull request of the chain is marked ready (see `issue-tracker.md`).
 5. Once the owner merged the chain, delete its handoff entries from `tmp/notes/`. Anything in them that stays
-   true and that the code does not say moves into the repo first (`testing.md`, `GLOSSARY.md`, a doc comment).
+   true and that the code does not say moves into the repo first (`testing.md`, `GLOSSARY.md`, a doc comment). A
+   class named in them or in a pull request text has its line in `CODING_STANDARDS.md` "Classes" by then.
 
 ## Pull request text
 
