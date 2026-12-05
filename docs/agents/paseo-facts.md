@@ -49,6 +49,15 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   document. Only `scope: "host"` is accepted on the server. The document lives in
   `$PASEO_HOME/plugin-settings/<plugin>/`, and uninstalling removes it. Source: `S/plugins/settings/index.ts:46-80`,
   `S/plugins/runtime.ts:1305`, `S/plugins/index.ts:625-629`. VM: checked (#12).
+- **Settings screen (client).** `useSettings(definition)` gives `loading`, `error`, `invalid` or `ready`. On `ready`
+  it also gives `save(values, revision)`, which writes the whole document and returns false on a conflict instead
+  of throwing. `addSettingsScreen({ id, title, icon, Component })` adds the screen, and `useRpc(contract)` calls
+  the server's handlers. Source: `NM/plugin/dist/client/contracts.d.ts`, `NM/plugin/dist/client/client-state.d.ts`.
+  VM: checked (#12, settings page in use). The page's look is still to be checked by sight.
+- **The client's own time limits.** Most session requests get 60 s on the client side (`DEFAULT_SESSION_RPC_TIMEOUT_MS`):
+  fetch, refresh, timeline and send. An agent create on a host with `creationLifecycle` (0.18.2 has it) gets none.
+  The plugin puts its own limit on every call. Source: `NM/client/dist/daemon-client-core.js:187`, `:481-486`, `:1246`.
+  VM: not needed.
 - **Notifications.** `send` answers `sent`, `deduplicated` or `rate_limited`, or throws:
   - the same key from the same plugin within 60 s is deduplicated (at most 512 keys are kept);
   - each plugin has 10 sends, and one more comes back every 6 s;
@@ -77,6 +86,22 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   why the sender must be the exact ID the badge was made for. Source: `S/session.ts:6060-6127`
   (`resolveAgentIdentifier`), `:8949-8981` (`handleFetchAgent`). Fake: `resolveAgent` in `test/harness.ts`.
   VM: not needed (only the exact ID counts).
+- **What `refresh()` returns.** It returns `{ agent, project }`. The agent snapshot has `id`, `labels` (default
+  `{}`), `metadata` (optional), `archivedAt` (optional), `pendingPermissions`, `workspaceId` (optional),
+  `background` (optional), `status` and `title`. The client throws when the answer carries an error. Source:
+  `NM/client/dist/index.js:458-462`, `NM/client/dist/daemon-client-core.js:2038-2068`, `NM/protocol` (`AgentSnapshotPayload`).
+  VM: checked (#12).
+- **Timeline, first turn.** `timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true })` returns
+  `{ entries: [{ item, turnId? }], hasOlder, … }`. With `wholeTurns`, the page reaches back to the start of its
+  turn, and `hasOlder` says whether rows lie before it. The client throws when the answer carries an error.
+  - Turn rule: when both rows have a turn ID, the IDs decide. Otherwise a `user_message`, or a tool call for a
+    prompt Paseo delivered (`heartbeat`, `agent_message`, `agent_finished`, `agent_errored`,
+    `agent_needs_permission`, `agent_closed`), starts a new turn.
+  - Item types: `user_message`, `assistant_message` (`text`), `reasoning`, `tool_call`, `todo`, `error`,
+    `notification`, `compaction`, `plugin`.
+
+  Source: `S/agent/timeline-projection.ts:467-490`, `P/timeline-turn.ts:2-23`, `P/agent-types.ts:424-443`.
+  VM: checked (#12, silent runs archived). Fake: `timeline.refetch` and `continues` in `test/harness.ts`.
 - **An archived agent stays readable.**
   - `refresh()` returns it with `archivedAt` set (`S/session.ts:6076-6148`).
   - Its timeline can be read. 0.18.2 loads the agent again in history mode and rebuilds the timeline from the
@@ -245,3 +270,17 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 
 - **Node turns an unpaired surrogate in a CLI argument into U+FFFD.** The plugin therefore passes the name and the
   prompt in that form already (`asArgument` in `server/cli.ts`, #100). VM: not needed.
+
+## Open on the VM
+
+Each item is described above under its fact.
+
+- The plugin's own `refresh()` and timeline read of an archived agent (owner side, after install).
+- A queued reply into a chat archived before delivery: 0.18.2's source says delivery unarchives it (#42).
+- A background agent in a run's workspace keeps the workspace.
+- Archiving a run from `agent.turn.after` while the schedule service still waits on it does not mark the run failed.
+- A run's timeline has nothing before its prompt.
+- The repeated wall-clock hour at the end of summer time.
+- The schedule push opens the settings screen. The report push reaches the phone and opens the run's chat.
+- The owner delete on the settings screen finishes within Paseo's 30 s.
+- Agents already open when stage 2 is switched on get no badge until Paseo opens them again.
