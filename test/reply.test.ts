@@ -406,3 +406,28 @@ test("a reply body over the limits gets 413 or 400 and uses up nothing", async (
   assert.equal(recordOf(host, holder).replies, 0);
   assert.deepEqual(sendsInto(host, "agent-1"), []);
 });
+
+// Issue #97: a reply is bound to the pair, not to the chat wherever Paseo places it now. The original
+// chat must be placed in the record's fromProject (GLOSSARY "Reply"); otherwise the reply is refused
+// by rule, unlike a reply to an archived or unknown chat, which is dropped with 202.
+
+test("a reply whose original chat is placed in another project, or in none, gets the common 404 before it counts", async (t) => {
+  const cases: Array<[string, (host: Host) => void]> = [
+    ["placed in Gamma", (host) => Object.assign(host.workspaces.get("ws-agent-1")!, { projectId: GAMMA.projectId, projectName: GAMMA.name })],
+    ["without a placement", (host) => void host.workspaces.delete("ws-agent-1")],
+  ];
+  for (const [what, change] of cases) {
+    await t.test(what, async (t) => {
+      const { host, thread, reply, refusal } = await ready(t);
+      const holder = await thread();
+      change(host);
+      const before = host.logs.length;
+      const answer = await reply(holder, { text: `a reply for a chat ${what}` });
+      assert.equal(answer.status, 404);
+      assert.equal(answer.body, (await refusal()).body);
+      assert.deepEqual(sendsInto(host, "agent-1"), [], "nothing sent into the chat");
+      assert.equal(recordOf(host, holder).replies, 0, "the thread's count is unchanged");
+      assert.ok(host.logs.slice(before).some((line) => line.includes("(recipient-moved)")), "the log line names the reason");
+    });
+  }
+});

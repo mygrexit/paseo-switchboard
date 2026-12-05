@@ -2,12 +2,12 @@
 // creating a schedule) passes through here immediately before its Paseo call: what must still hold
 // when the effect happens is decided again. The sender is looked up again (GLOSSARY "Sender": it must
 // still exist, not be archived and be placed in the project it was identified in), then a send's
-// recipient (it must still be open), then the settings are read again and the route's rule is decided
-// again on that read. A request may have waited in its project's queue or on a slow Paseo call since
-// it was first decided; what the owner saved, archived or moved meanwhile counts. A refusal here is a
-// refusal by rule. Paseo offers no compare-and-set, so a change made between the answer to a lookup
-// or to the settings read and the Paseo call itself still slips through: a few milliseconds. Once the
-// plugin stops, the gate refuses.
+// recipient (it must still be open and placed in the project the pair rule names for it), then the
+// settings are read again and the route's rule is decided again on that read. A request may have
+// waited in its project's queue or on a slow Paseo call since it was first decided; what the owner
+// saved, archived or moved meanwhile counts. A refusal here is a refusal by rule. Paseo offers no
+// compare-and-set, so a change made between the answer to a lookup or to the settings read and the
+// Paseo call itself still slips through: a few milliseconds. Once the plugin stops, the gate refuses.
 import { isDeepStrictEqual } from "node:util";
 import { agentScheduleRules, pairRule, type AgentScheduleRules, type PairRule, type Settings } from "../shared/settings";
 import type { Sender } from "./requests";
@@ -24,9 +24,15 @@ export type Effect = EffectCheck["effect"];
 export type EffectCheck = { sender: Sender } & (
   /** Creating the agent for a message: the pair rule must be unchanged. */
   | { effect: "create-agent"; fromProject: string; toProject: string; rule: PairRule }
-  /** Sending the framed text into the message's agent: it must still be open, the pair rule unchanged. */
+  /**
+   * Sending the framed text into the message's agent: it must still be open and placed in the target
+   * project, the pair rule unchanged.
+   */
   | { effect: "send-message"; fromProject: string; toProject: string; rule: PairRule; recipient: string }
-  /** Sending a reply into the chat that sent the message: it must still be open, the pair still allowed. */
+  /**
+   * Sending a reply into the chat that sent the message: it must still be open and placed in the
+   * sending project, the pair still allowed.
+   */
   | { effect: "send-reply"; fromProject: string; toProject: string; recipient: string }
   /** Running `paseo schedule create`: the project's stage-3 rules must be unchanged. */
   | { effect: "create-schedule"; project: string; rules: AgentScheduleRules }
@@ -38,6 +44,15 @@ export interface EffectRefusal {
   detail: string;
   /** For `recipient-gone`: whether Paseo has the recipient archived or does not know it. */
   recipient?: "archived" | "unknown";
+}
+
+/**
+ * The project a send's recipient must be placed in: the message's agent in the target project, the
+ * chat that sent the message in the sending project. A text goes into no project the pair rule does
+ * not name.
+ */
+function recipientProject(check: Extract<EffectCheck, { recipient: string }>): string {
+  return check.effect === "send-message" ? check.toProject : check.fromProject;
 }
 
 /** Null when the effect may go ahead, else why not. Never rejects. */
@@ -82,6 +97,7 @@ export function createEffectGate(current: CurrentSettings, lookUp: AgentLookup, 
         return refuse("lookup-failed");
       }
       if (recipient.state !== "open") return { ...refuse("recipient-gone"), recipient: recipient.state };
+      if (recipient.project?.id !== recipientProject(check)) return refuse("recipient-moved");
     }
     let settings: Settings | null;
     try {

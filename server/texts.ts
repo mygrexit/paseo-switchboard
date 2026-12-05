@@ -255,6 +255,7 @@ export type DecisionReason =
   | "sender-archived"
   | "sender-moved"
   | "recipient-gone"
+  | "recipient-moved"
   | "plugin-stopped"
   | "no-thread"
   | "thread-elsewhere"

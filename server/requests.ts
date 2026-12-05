@@ -143,7 +143,8 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
   let stopped = false;
   /**
    * The one lookup of an agent, under the time limit for one Paseo call: of the sender when a request
-   * is identified, and of the sender and a send's recipient again at the effect gate.
+   * is identified, of a reply's original chat, and of the sender and a send's recipient again at the
+   * effect gate.
    */
   async function agentNow(paseo: PaseoApi, agentId: string): Promise<AgentNow> {
     const found = await within(paseo.agents.ref(agentId).refresh(), deps.limits.paseoCallMs);
@@ -247,7 +248,11 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     // Check 8: the sending project's rate limit.
     if (counted.over(settings.values.rateLimitPerHour)) return decided(RESPONSES.tooMany, "rate-limited");
     if (route === "reply") {
-      const outcome = await reply({ ...routeDeps(paseo, settings.values), secret: deps.store.secret }, sender, text);
+      const outcome = await reply(
+        { ...routeDeps(paseo, settings.values), secret: deps.store.secret, lookUp: (agentId) => agentNow(paseo, agentId) },
+        sender,
+        text,
+      );
       subject.thread = outcome.thread;
       return decided(outcome.response, outcome.reason, outcome.detail);
     }
