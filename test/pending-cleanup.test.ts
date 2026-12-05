@@ -344,7 +344,7 @@ test("every create carries a random value of its own at the end of the schedule'
   );
 });
 
-test("the value of a failed create is kept in its pending clean-up and appears in no answer", async (t) => {
+test("the value of a failed create is kept in its pending clean-up and appears in no answer and no log line", async (t) => {
   const { host, create, list, cli, port } = await ready(t, {}, { limits: { cliMs: CLI_MS } });
   cli.answer("create", { kind: "hang" });
   const failed = await create();
@@ -358,6 +358,10 @@ test("the value of a failed create is kept in its pending clean-up and appears i
   const listed = await list();
   assert.equal(listed.status, 200);
   for (const answer of [failed, listed]) assert.ok(!answer.body.includes(mark), "the answer does not hold the value");
+  assert.ok(
+    host.logs.every((l) => !l.includes(mark)),
+    "no log line holds the value",
+  );
 });
 
 test("blocker: a schedule that carries a pending clean-up's mark but is not what its request sent is never deleted, and keeps the entry and its place", async (t) => {
