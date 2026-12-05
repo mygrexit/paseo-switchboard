@@ -14,6 +14,8 @@ function start(t: TestContext): Host {
 }
 
 function addAgent(host: Host, id: string, labels: Record<string, string>, over: Partial<FakeAgent> = {}) {
+  // Paseo lists only agents with a placement, so each sits in a workspace of Alpha.
+  host.workspaces.set(`ws-${id}`, { id: `ws-${id}`, projectId: "prj_aaaaaaaaaaaaaaaa", projectName: "Alpha", cwd: "/projects/alpha", archivedAt: null });
   host.agents.set(id, {
     id,
     workspaceId: `ws-${id}`,

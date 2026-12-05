@@ -86,6 +86,15 @@ test("the ID the badge was made for must be the agent's full ID, not a prefix Pa
   assert.deepEqual(identifiedLines(host), []);
 });
 
+test("the ID the badge was made for must be the agent's own ID, not another agent's title Paseo would resolve", async (t) => {
+  const { host, post } = await ready(t);
+  addAgent(host, "agent-7", ALPHA, { title: "Night shift" });
+  const reply = await post({ "x-switchboard-agent": "Night shift", "x-switchboard-badge": badgeOf(host, "Night shift") });
+  assert.equal(reply.status, 404);
+  assert.ok(host.ops("agent.refresh").some((c) => c.id === "Night shift"), "the badge passed and Paseo was asked");
+  assert.deepEqual(identifiedLines(host), []);
+});
+
 test("every refusal gets the same 404 body as an identified request", async (t) => {
   const { host, port, post } = await ready(t);
   addAgent(host, "archived-1", ALPHA, { archivedAt: "2026-12-04T09:00:00.000Z" });
