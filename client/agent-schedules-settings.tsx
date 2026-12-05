@@ -9,7 +9,6 @@ import {
   type ApprovedPair,
 } from "../shared/settings";
 import { limitField, limitFields, rulesOf } from "./draft";
-import { useLists } from "./lists";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const STAGE3_INFO =
@@ -19,14 +18,14 @@ const STAGE3_INFO =
   "default mode. You get a push for every new schedule.";
 
 const LIST_INFO =
-  "Schedules agents created through Switchboard. Their runs are tidied up like the schedules you enabled above, " +
+  "Schedules agents created through Switchboard. Their runs are tidied up like the schedules you enabled, " +
   'with push on. Switching push off here lists the schedule under "Enabled schedules" with push off. Delete removes the ' +
   "schedule from Paseo; entries Paseo no longer lists or has completed drop off this list when it is read.";
 
 const NONE = "";
 
 /** The recorded agent schedules, whether Paseo's list was read for them, or an error text. */
-function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; listed: boolean; error: string | null; refresh(): void } {
+export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean; listed: boolean; error: string | null; refresh(): void } {
   const fetchRows = useRpc(agentSchedulesRpc);
   const [rows, setRows] = useState<AgentScheduleRow[]>([]);
   const [usable, setUsable] = useState(true);
@@ -66,7 +65,8 @@ function scheduleHint(row: AgentScheduleRow): string {
 
 const pairKey = (pair: ApprovedPair) => `${pair.provider}|${pair.mode}`;
 
-function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists | null }) {
+/** A project's stage-3 rules in its dialog: the switch, the limits (typed, part of the draft) and the approved pairs. */
+export function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists }) {
   const page = usePage();
   const values = page.values;
   const rules = rulesOf(values, projectId);
@@ -83,9 +83,9 @@ function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists | 
     [projectId, save],
   );
 
-  const chosen = lists?.providers.find((p) => p.provider === provider) ?? null;
+  const chosen = lists.providers.find((p) => p.provider === provider) ?? null;
   const providerOptions = useMemo(
-    () => [{ label: "Choose a provider", value: NONE }, ...(lists?.providers ?? []).map((p) => ({ label: p.label, value: p.provider }))],
+    () => [{ label: "Choose a provider", value: NONE }, ...lists.providers.map((p) => ({ label: p.label, value: p.provider }))],
     [lists],
   );
   const modelOptions = [{ label: "Choose a model", value: NONE }, ...(chosen?.models ?? []).map((m) => ({ label: m.label, value: m.id }))];
@@ -106,7 +106,7 @@ function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists | 
   }, [provider, model, mode, rules, saveRules]);
 
   return (
-    <>
+    <SettingsSection title="Schedules by agents" info={STAGE3_INFO}>
       <SettingsCard>
         <SettingsSwitch
           label="Schedules by agents"
@@ -155,29 +155,30 @@ function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists | 
         <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={page.saving} onPress={addPair} />
         {pairError ? <SettingsRow label="Not added" error={pairError} /> : null}
       </SettingsCard>
-    </>
+    </SettingsSection>
   );
 }
 
-export function AgentSchedulesSettings() {
+export type AgentSchedulesState = ReturnType<typeof useAgentSchedules>;
+
+/**
+ * Recorded agent schedules (`rows`: one project's, or those of projects Paseo no longer lists) with Delete and
+ * their push switch, and what keeps the list from being complete. `projectName` names each row's project.
+ */
+export function AgentScheduleList({
+  title,
+  rows,
+  recorded,
+  projectName,
+}: {
+  title: string;
+  rows: readonly AgentScheduleRow[];
+  recorded: AgentSchedulesState;
+  projectName?(id: string): string;
+}) {
   const page = usePage();
   const values = page.values;
-  const { lists, error } = useLists();
-  const recorded = useAgentSchedules();
-  const [projectId, setProjectId] = useState(NONE);
-
   const { save } = page;
-
-  const projectName = useCallback(
-    (id: string) => lists?.projects.find((p) => p.projectId === id)?.name ?? `unknown project ${id}`,
-    [lists],
-  );
-  // Paseo's projects, then any project with stage 3 on that Paseo no longer lists, so it can be switched off.
-  const projectOptions = useMemo(() => {
-    const listed = (lists?.projects ?? []).map((p) => p.projectId);
-    const stale = Object.keys(values.agentSchedules).filter((id) => !listed.includes(id) && agentScheduleRules(values, id) !== null);
-    return [{ label: "Choose a project", value: NONE }, ...[...listed, ...stale].map((id) => ({ label: projectName(id), value: id }))];
-  }, [lists, values, projectName]);
 
   const ids = useMemo(() => new Set(recorded.rows.map((r) => r.id)), [recorded.rows]);
   const setPush = useCallback(
@@ -191,13 +192,6 @@ export function AgentSchedulesSettings() {
       }),
     [save],
   );
-
-  // The agent schedules per project, projects by name.
-  const byProject = useMemo(() => {
-    const groups = new Map<string, AgentScheduleRow[]>();
-    for (const row of recorded.rows) groups.set(row.projectId, [...(groups.get(row.projectId) ?? []), row]);
-    return [...groups.entries()].sort(([a], [b]) => projectName(a).localeCompare(projectName(b)));
-  }, [recorded.rows, projectName]);
 
   const deleteRow = useRpc(deleteAgentScheduleRpc);
   const refreshRecorded = recorded.refresh;
@@ -220,50 +214,40 @@ export function AgentSchedulesSettings() {
   );
 
   return (
-    <>
-      <SettingsSection title="Schedules by agents" info={STAGE3_INFO}>
+    <SettingsSection title={title} info={LIST_INFO}>
+      <SettingsCard>
+        {!recorded.usable ? <SettingsRow label="Agent schedules" error="The plugin's private folder cannot be used; see the plugin log" /> : null}
+        {recorded.error ? <SettingsRow label="Agent schedules" error={recorded.error} /> : null}
+        {recorded.usable && !recorded.listed ? (
+          <SettingsRow label="Paseo's schedules not read" error="Names, cron and next runs are missing; see the plugin log" />
+        ) : null}
+        {recorded.usable && !recorded.error && rows.length === 0 ? (
+          <SettingsRow label="No agent schedules" hint="None was created through Switchboard yet." />
+        ) : null}
+        {deleteError ? <SettingsRow label="Not deleted" error={deleteError} /> : null}
+        <SettingsAction label="Read the list again" actionLabel="Refresh" onPress={recorded.refresh} />
+      </SettingsCard>
+      {rows.length > 0 ? (
         <SettingsCard>
-          {error ? <SettingsRow label="Projects not loaded" error={error} /> : null}
-          <SettingsSelect label="Project" value={projectId} options={projectOptions} onValueChange={setProjectId} />
+          {rows.map((row) => (
+            <Fragment key={row.id}>
+              <SettingsAction
+                label={row.name ?? row.id}
+                hint={`${projectName ? `${projectName(row.projectId)}, ` : ""}${row.id}: ${scheduleHint(row)}`}
+                actionLabel={deleting === row.id ? "Deleting…" : "Delete"}
+                disabled={deleting !== null}
+                onPress={() => void remove(row.id)}
+              />
+              <SettingsSwitch
+                label="Push for report runs"
+                value={enabledSchedule(values, row.id, ids)?.push ?? true}
+                disabled={page.saving}
+                onValueChange={(push) => setPush(row.id, push)}
+              />
+            </Fragment>
+          ))}
         </SettingsCard>
-        {projectId === NONE ? null : <ProjectRules key={projectId} projectId={projectId} lists={lists} />}
-      </SettingsSection>
-      <SettingsSection title="Agent schedules" info={LIST_INFO}>
-        <SettingsCard>
-          {!recorded.usable ? <SettingsRow label="Agent schedules" error="The plugin's private folder cannot be used; see the plugin log" /> : null}
-          {recorded.error ? <SettingsRow label="Agent schedules" error={recorded.error} /> : null}
-          {recorded.usable && !recorded.listed ? (
-            <SettingsRow label="Paseo's schedules not read" error="Names, cron and next runs are missing; see the plugin log" />
-          ) : null}
-          {recorded.usable && !recorded.error && recorded.rows.length === 0 ? (
-            <SettingsRow label="No agent schedules" hint="None was created through Switchboard yet." />
-          ) : null}
-          {deleteError ? <SettingsRow label="Not deleted" error={deleteError} /> : null}
-          <SettingsAction label="Read the list again" actionLabel="Refresh" onPress={recorded.refresh} />
-        </SettingsCard>
-        {byProject.map(([project, rows]) => (
-          <SettingsCard key={project}>
-            <SettingsRow label={projectName(project)} hint={`${rows.length} agent schedule${rows.length === 1 ? "" : "s"}`} />
-            {rows.map((row) => (
-              <Fragment key={row.id}>
-                <SettingsAction
-                  label={row.name ?? row.id}
-                  hint={`${row.id}: ${scheduleHint(row)}`}
-                  actionLabel={deleting === row.id ? "Deleting…" : "Delete"}
-                  disabled={deleting !== null}
-                  onPress={() => void remove(row.id)}
-                />
-                <SettingsSwitch
-                  label="Push for report runs"
-                  value={enabledSchedule(values, row.id, ids)?.push ?? true}
-                  disabled={page.saving}
-                  onValueChange={(push) => setPush(row.id, push)}
-                />
-              </Fragment>
-            ))}
-          </SettingsCard>
-        ))}
-      </SettingsSection>
-    </>
+      ) : null}
+    </SettingsSection>
   );
 }

@@ -1,0 +1,131 @@
+import { useCallback, useMemo, useState } from "react";
+import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
+import { AgentScheduleList, ProjectRules, useAgentSchedules } from "./agent-schedules-settings";
+import { projectSummary, removedProjects, withoutProject } from "./draft";
+import { useLists } from "./lists";
+import { ProjectPairs, usePairNotes } from "./pairs-settings";
+import { SaveCard, usePage } from "./save";
+
+const PROJECTS_INFO =
+  "Stages 2 and 3 per project: which projects it may message and receives from, messages within the project, " +
+  "and whether its agents may create schedules. Pair rules are edited in the sending project.";
+
+const REMOVED_INFO =
+  "Projects Paseo no longer lists that still have settings here: pair rules from or to them, a switch for messages " +
+  "within the project, or rules for schedules by agents.";
+
+const REMOVE_HINT =
+  "Remove deletes the project's pair rules from and to it, its switch for messages within it and its rules for " +
+  "schedules by agents, in one save. It does not delete schedules in Paseo; delete its agent schedules one by one.";
+
+/** A project ID as a label; an empty one is named as such. */
+const idLabel = (id: string) => (id === "" ? "(empty project ID)" : id);
+
+/**
+ * The Projects section: every project of Paseo's list with a summary and Edit, which opens the project's stage-2
+ * and stage-3 settings in a dialog. Then, while Paseo's list was read, the projects it no longer lists that have
+ * settings left, each with Remove, and the agent schedules of projects it no longer lists.
+ */
+export function ProjectsSettings() {
+  const page = usePage();
+  const values = page.values;
+  const { lists: read, error, refresh } = useLists();
+  // A list that could not be read again counts as unread: nothing is known to be removed then.
+  const lists = error === null ? read : null;
+  const pairNotes = usePairNotes(values.pairs);
+  const recorded = useAgentSchedules();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  const projectName = useCallback(
+    (id: string) => lists?.projects.find((p) => p.projectId === id)?.name ?? `unknown project ${id}`,
+    [lists],
+  );
+  const listed = useMemo(() => (lists === null ? null : new Set(lists.projects.map((p) => p.projectId))), [lists]);
+  const removed = removedProjects(values, listed);
+  const recordedOf = (id: string) =>
+    recorded.error !== null || !recorded.usable ? null : recorded.rows.filter((row) => row.projectId === id).length;
+  const unlistedRows = listed === null ? [] : recorded.rows.filter((row) => !listed.has(row.projectId));
+
+  const { save } = page;
+  const remove = useCallback(
+    async (id: string) => {
+      setRemoving(id);
+      await save((v) => withoutProject(v, id));
+      setRemoving(null);
+    },
+    [save],
+  );
+
+  const project = editing === null ? undefined : lists?.projects.find((p) => p.projectId === editing);
+
+  return (
+    <>
+      <SettingsSection title="Projects" info={PROJECTS_INFO}>
+        <SettingsCard>
+          {error !== null ? (
+            <SettingsAction label="Paseo's projects not read" error={error} actionLabel="Retry" onPress={refresh} />
+          ) : lists === null ? (
+            <SettingsRow label="Reading Paseo's projects…" />
+          ) : lists.projects.length === 0 ? (
+            <SettingsRow label="No projects" hint="Paseo lists no project." />
+          ) : (
+            lists.projects.map((p) => (
+              <SettingsAction
+                key={p.projectId}
+                label={p.name}
+                hint={projectSummary(values, p.projectId, projectName, recordedOf(p.projectId))}
+                actionLabel="Edit"
+                onPress={() => {
+                  setEditing(p.projectId);
+                  setOpen(true);
+                }}
+              />
+            ))
+          )}
+          {lists !== null ? <SettingsAction label="Read Paseo's projects again" actionLabel="Refresh" onPress={refresh} /> : null}
+        </SettingsCard>
+      </SettingsSection>
+      {lists !== null && project !== undefined ? (
+        <Modal title={project.name} open={open} onOpenChange={setOpen}>
+          <Modal.Content>
+            <SaveCard />
+            <ProjectPairs key={project.projectId} projectId={project.projectId} lists={lists} pairNotes={pairNotes} projectName={projectName} />
+            <ProjectRules key={project.projectId} projectId={project.projectId} lists={lists} />
+            <AgentScheduleList
+              title="Agent schedules"
+              rows={recorded.rows.filter((row) => row.projectId === project.projectId)}
+              recorded={recorded}
+            />
+          </Modal.Content>
+        </Modal>
+      ) : null}
+      {removed.length > 0 ? (
+        <SettingsSection title="Removed projects" info={REMOVED_INFO}>
+          <SettingsCard>
+            <SettingsRow label="Settings only" hint={REMOVE_HINT} />
+            {removed.map((id) => (
+              <SettingsAction
+                key={id}
+                label={idLabel(id)}
+                hint={projectSummary(values, id, projectName, recordedOf(id))}
+                actionLabel={removing === id ? "Removing…" : "Remove"}
+                disabled={page.saving || removing !== null}
+                onPress={() => void remove(id)}
+              />
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
+      {unlistedRows.length > 0 ? (
+        <AgentScheduleList
+          title="Agent schedules of removed projects"
+          rows={unlistedRows}
+          recorded={recorded}
+          projectName={(id) => `project ${idLabel(id)}`}
+        />
+      ) : null}
+    </>
+  );
+}

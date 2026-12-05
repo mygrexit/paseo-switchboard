@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import { pairNotesRpc, type PairNotes } from "../shared/rpc";
+import { pairNotesRpc, type Lists, type PairNotes } from "../shared/rpc";
 import { sameProjectAllowed, type PairRule } from "../shared/settings";
-import { useLists } from "./lists";
 import { usePage } from "./save";
 
 const PAIRS_INFO =
-  "An agent in the first project may send a message to the second. Switchboard then starts a new agent in the " +
-  "second project's root with the provider, model and mode set here; nothing in the message changes them. " +
-  "Rules are stored by project ID: a project removed and added again needs its rules again. A pair from a " +
-  "project to itself also needs that project's switch under \"Messages within a project\".";
-
-const SAME_PROJECT_INFO =
-  "While a project's switch is on, a chat in it may wake another chat in the same project, under a pair " +
-  "from that project to itself below. Without such a pair nothing is allowed. Turning the switch off also " +
-  "stops replies on threads within the project.";
+  "An agent in this project may send a message to a project it has a pair rule for. Switchboard then starts a new " +
+  "agent in that project's root with the provider, model and mode of the rule; nothing in the message changes them. " +
+  "Rules are stored by project ID: a project removed and added again needs its rules again. A rule to this project " +
+  "itself also needs the switch for messages within this project.";
 
 const DEFAULT_MODE = "plan";
 const NONE = "";
@@ -23,7 +17,7 @@ const NONE = "";
 const ruleKey = (rule: PairRule) => `${rule.fromProject}→${rule.toProject}`;
 
 /** The server's notes on the pair rules, read again whenever `pairs` changes, or an error text. */
-function usePairNotes(pairs: readonly PairRule[]): { notes: PairNotes; error: string | null; refresh(): void } {
+export function usePairNotes(pairs: readonly PairRule[]): { notes: PairNotes; error: string | null; refresh(): void } {
   const fetchNotes = useRpc(pairNotesRpc);
   const [notes, setNotes] = useState<PairNotes>([]);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +44,7 @@ function usePairNotes(pairs: readonly PairRule[]): { notes: PairNotes; error: st
   const refresh = useCallback(() => setRound((r) => r + 1), []);
   return { notes, error, refresh };
 }
+export type PairNotesState = ReturnType<typeof usePairNotes>;
 
 /** The notes on `rule`, each a sentence; null when it has none or was not checked. */
 function notesOn(notes: PairNotes, rule: PairRule): string | null {
@@ -64,29 +59,43 @@ function notesOn(notes: PairNotes, rule: PairRule): string | null {
   return checked !== undefined && checked.notes.length > 0 ? checked.notes.map((n) => n.text).join(" ") : null;
 }
 
-export function PairsSettings() {
+const agentOf = (rule: PairRule) => `${rule.provider}/${rule.model}, mode ${rule.mode}`;
+
+/**
+ * A project's stage-2 settings in its dialog: its own-project switch, the pair rules from it (with their notes,
+ * Remove and a form to add one) and, read only, the pair rules to it. Pair rules are edited only here, in the
+ * sending project's dialog.
+ */
+export function ProjectPairs({
+  projectId,
+  lists,
+  pairNotes,
+  projectName,
+}: {
+  projectId: string;
+  lists: Lists;
+  pairNotes: PairNotesState;
+  projectName(id: string): string;
+}) {
   const page = usePage();
   const values = page.values;
-  const { lists, error, refresh } = useLists();
-  const pairNotes = usePairNotes(values.pairs);
-  const [from, setFrom] = useState(NONE);
   const [to, setTo] = useState(NONE);
   const [provider, setProvider] = useState(NONE);
   const [model, setModel] = useState(NONE);
   const [mode, setMode] = useState(DEFAULT_MODE);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const projectName = useCallback(
-    (id: string) => lists?.projects.find((p) => p.projectId === id)?.name ?? `unknown project ${id}`,
-    [lists],
+  const targets = lists.projects;
+  const targetOptions = useMemo(
+    () => [
+      { label: "Choose a project", value: NONE },
+      ...targets.map((p) => ({ label: p.projectId === projectId ? `${p.name} (this project)` : p.name, value: p.projectId })),
+    ],
+    [targets, projectId],
   );
-  const projectOptions = useMemo(
-    () => [{ label: "Choose a project", value: NONE }, ...(lists?.projects ?? []).map((p) => ({ label: p.name, value: p.projectId }))],
-    [lists],
-  );
-  const chosenProvider = lists?.providers.find((p) => p.provider === provider) ?? null;
+  const chosenProvider = lists.providers.find((p) => p.provider === provider) ?? null;
   const providerOptions = useMemo(
-    () => [{ label: "Choose a provider", value: NONE }, ...(lists?.providers ?? []).map((p) => ({ label: p.label, value: p.provider }))],
+    () => [{ label: "Choose a provider", value: NONE }, ...lists.providers.map((p) => ({ label: p.label, value: p.provider }))],
     [lists],
   );
   const modelOptions = [
@@ -102,98 +111,101 @@ export function PairsSettings() {
   const { save } = page;
 
   const add = useCallback(() => {
-    if (from === NONE || to === NONE || provider === NONE || model === NONE) {
-      setFormError("Choose both projects, a provider and a model.");
+    if (to === NONE || provider === NONE || model === NONE) {
+      setFormError("Choose a project, a provider and a model.");
       return;
     }
-    const rule: PairRule = { fromProject: from, toProject: to, provider, model, mode: mode || DEFAULT_MODE };
+    const rule: PairRule = { fromProject: projectId, toProject: to, provider, model, mode: mode || DEFAULT_MODE };
     if (values.pairs.some((r) => ruleKey(r) === ruleKey(rule))) {
       setFormError("This pair already has a rule; remove it first.");
       return;
     }
     setFormError(null);
     void save((v) => ({ ...v, pairs: [...v.pairs, rule] }));
-  }, [from, to, provider, model, mode, values, save]);
+  }, [projectId, to, provider, model, mode, values, save]);
 
   const remove = useCallback(
     (rule: PairRule) => void save((v) => ({ ...v, pairs: v.pairs.filter((r) => ruleKey(r) !== ruleKey(rule)) })),
     [save],
   );
 
+  const sameProject = sameProjectAllowed(values, projectId);
   const setSameProject = useCallback(
-    (projectId: string, on: boolean) => void save((v) => ({ ...v, allowSameProject: { ...v.allowSameProject, [projectId]: on } })),
-    [save],
+    (on: boolean) => void save((v) => ({ ...v, allowSameProject: { ...v.allowSameProject, [projectId]: on } })),
+    [projectId, save],
   );
-  // Paseo's projects, then any project whose switch is on but which Paseo no longer lists, so it
-  // can still be switched off.
-  const sameProjectIds = useMemo(() => {
-    const listed = (lists?.projects ?? []).map((p) => p.projectId);
-    const stale = Object.keys(values.allowSameProject).filter((id) => !listed.includes(id) && sameProjectAllowed(values, id));
-    return [...listed, ...stale];
-  }, [lists, values]);
-  const ruleHint = (rule: PairRule) => {
-    const agent = `${rule.provider}/${rule.model}, mode ${rule.mode}`;
-    if (rule.fromProject !== rule.toProject) return agent;
-    return `${agent}; ${sameProjectAllowed(values, rule.fromProject) ? "within the project, switched on" : "within the project, switched off below"}`;
-  };
+
+  const outgoing = values.pairs.filter((rule) => rule.fromProject === projectId);
+  const listed = (id: string) => lists.projects.some((p) => p.projectId === id);
+  const incoming = values.pairs.filter((rule) => rule.toProject === projectId && rule.fromProject !== projectId);
+  const ruleHint = (rule: PairRule) =>
+    rule.toProject !== projectId
+      ? agentOf(rule)
+      : `${agentOf(rule)}; within the project, ${sameProject ? "switched on" : "switched off above"}`;
 
   return (
-    <>
-      <SettingsSection title="Messages within a project" info={SAME_PROJECT_INFO}>
-        <SettingsCard>
-          {sameProjectIds.length === 0 ? <SettingsRow label="No projects" hint={error ?? "Paseo lists no project."} /> : null}
-          {sameProjectIds.map((id) => (
-            <SettingsSwitch
-              key={id}
-              label={projectName(id)}
-              hint="Off by default."
-              value={sameProjectAllowed(values, id)}
-              disabled={page.saving}
-              onValueChange={(on) => setSameProject(id, on)}
-            />
-          ))}
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Allowed pairs" info={PAIRS_INFO}>
-        <SettingsCard>
-          {values.pairs.length === 0 ? <SettingsRow label="No pair is allowed" hint="No project can message another." /> : null}
-          {values.pairs.length > 0 && pairNotes.error ? (
-            <SettingsAction label="Rules not checked" error={pairNotes.error} actionLabel="Retry" onPress={pairNotes.refresh} />
-          ) : null}
-          {values.pairs.map((rule) => (
-            <SettingsAction
-              key={ruleKey(rule)}
-              label={`${projectName(rule.fromProject)} → ${projectName(rule.toProject)}`}
-              hint={ruleHint(rule)}
-              error={notesOn(pairNotes.notes, rule)}
-              actionLabel="Remove"
-              disabled={page.saving}
-              onPress={() => remove(rule)}
-            />
-          ))}
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Allow a pair">
-        <SettingsCard>
-          {error ? <SettingsAction label="Lists not loaded" error={error} actionLabel="Retry" onPress={refresh} /> : null}
-          <SettingsSelect label="From project" value={from} options={projectOptions} onValueChange={setFrom} />
-          <SettingsSelect label="To project" value={to} options={projectOptions} onValueChange={setTo} />
-          <SettingsSelect
-            label="Provider"
-            value={provider}
-            options={providerOptions}
-            onValueChange={(next) => {
-              setProvider(next);
-              setModel(NONE);
-              setMode(DEFAULT_MODE);
-            }}
+    <SettingsSection title="Messages" info={PAIRS_INFO}>
+      <SettingsCard>
+        <SettingsSwitch
+          label="Messages within this project"
+          hint="Off by default. While on, a chat here may wake another chat here, under a pair rule to this project itself; turning it off also stops replies on threads within the project."
+          value={sameProject}
+          disabled={page.saving}
+          onValueChange={setSameProject}
+        />
+      </SettingsCard>
+      <SettingsCard>
+        {outgoing.length === 0 ? <SettingsRow label="May message no project" hint="Add a pair rule below." /> : null}
+        {outgoing.length > 0 && pairNotes.error ? (
+          <SettingsAction label="Rules not checked" error={pairNotes.error} actionLabel="Retry" onPress={pairNotes.refresh} />
+        ) : null}
+        {outgoing.map((rule) => (
+          <SettingsAction
+            key={ruleKey(rule)}
+            label={`May message ${projectName(rule.toProject)}`}
+            hint={ruleHint(rule)}
+            error={notesOn(pairNotes.notes, rule)}
+            actionLabel="Remove"
+            disabled={page.saving}
+            onPress={() => remove(rule)}
           />
-          <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
-          <SettingsSelect label="Mode" hint="Plan mode unless you choose another." value={mode} options={modeOptions} onValueChange={setMode} />
-          <SettingsAction label="Allow this pair" actionLabel="Add" disabled={page.saving} onPress={add} />
-          {formError ? <SettingsRow label="Not added" error={formError} /> : null}
-        </SettingsCard>
-      </SettingsSection>
-    </>
+        ))}
+      </SettingsCard>
+      <SettingsCard>
+        <SettingsSelect
+          label="To project"
+          value={to}
+          options={targetOptions}
+          onValueChange={setTo}
+        />
+        <SettingsSelect
+          label="Provider"
+          value={provider}
+          options={providerOptions}
+          onValueChange={(next) => {
+            setProvider(next);
+            setModel(NONE);
+            setMode(DEFAULT_MODE);
+          }}
+        />
+        <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
+        <SettingsSelect label="Mode" hint="Plan mode unless you choose another." value={mode} options={modeOptions} onValueChange={setMode} />
+        <SettingsAction label="Allow messages to the chosen project" actionLabel="Add" disabled={page.saving} onPress={add} />
+        {formError ? <SettingsRow label="Not added" error={formError} /> : null}
+      </SettingsCard>
+      <SettingsCard>
+        {incoming.length === 0 ? (
+          <SettingsRow label="Receives from no project" hint="A rule to this project is added in the sending project." />
+        ) : null}
+        {incoming.map((rule) => (
+          <SettingsRow
+            key={ruleKey(rule)}
+            label={`Receives from ${projectName(rule.fromProject)}`}
+            hint={`${agentOf(rule)}. ${listed(rule.fromProject) ? `Edited in ${projectName(rule.fromProject)}.` : "Removed with that project under Removed projects."}`}
+            error={notesOn(pairNotes.notes, rule)}
+          />
+        ))}
+      </SettingsCard>
+    </SettingsSection>
   );
 }

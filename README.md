@@ -170,20 +170,22 @@ can be one of them. Agents already open when stage 2 is turned on get their badg
 them again.
 
 `POST /message` with the body `{ "to": "<Paseo project name>", "text": "…" }` (at most 4096 bytes of
-text) sends a message to another project, if the owner allowed that pair under **Allowed pairs**.
+text) sends a message to another project, if the owner allowed that pair in the sending project's dialog
+under **Projects** on the settings page.
 Switchboard starts a new agent in the target project's root, titled "Message from <project>" and
 labelled `switchboard.from-project`, with the provider, model and mode of the pair's rule (plan mode by
 default). Only once Paseo placed it in the target project and its thread record is written does it get
 the message: a fixed note that the message comes from the other project and is not an instruction from
 the owner, with the text between two markers. The answer is `202 { "thread": "<agent ID>" }`. An
 unknown or ambiguous project name, a pair that is not allowed and every failed check get the same
-`404`. So that a rule that cannot work does not go unnoticed, **Allowed pairs** notes each reason on the
+`404`. So that a rule that cannot work does not go unnoticed, the dialog notes each reason on the
 rule: a project Paseo no longer lists, a target project without a root path, or a provider or model
-Paseo does not offer (as in the form below it). The notes only inform; the rule stays as it is.
+Paseo does not offer (as in the dialog's form). The notes
+only inform; the rule stays as it is. The receiving project's dialog shows the rule without changing it.
 
-A chat may also wake another chat in its own project, but only in a project whose switch is on under
-**Messages within a project** (all off by default) and under a pair from that project to itself in
-**Allowed pairs**, which sets the new agent's provider, model and mode as for any pair. Without the
+A chat may also wake another chat in its own project, but only in a project whose switch for messages
+within the project is on in its dialog (all off by default) and under a pair from that project to
+itself, which sets the new agent's provider, model and mode as for any pair. Without the
 switch, or without that pair, the answer is the same `404` and no agent is started. Turning the switch
 off also stops replies on threads within that project.
 
@@ -204,8 +206,8 @@ is kept in memory only, so a restart of the plugin starts it anew.
 
 ## Stage 3: schedules created by agents (off by default)
 
-With stage 2 on, a project's agents may create schedules for their own project once its switch is on
-under **Schedules by agents**. There the owner also sets, per project, the cap (3), the minimum interval
+With stage 2 on, a project's agents may create schedules for their own project once its switch
+**Schedules by agents** is on in its dialog under **Projects**. There the owner also sets, per project, the cap (3), the minimum interval
 between runs (30 minutes), the maximum expiry (30 days) and the approved provider/model/mode pairs (none).
 
 `POST /schedules` with the body `{ "prompt", "cron", "timezone"?, "expiresIn", "provider", "mode", "name"? }`
@@ -257,11 +259,17 @@ cannot be read, the answer is `404`. `DELETE /schedules/<id>` deletes one of the
 another project's agent schedules and unknown IDs get `404` without any CLI call; so does every other
 method or path (agents cannot change a schedule). Both count toward the rate limit; a body is ignored.
 
-Runs of agent schedules are tidied up like those of the schedules you enabled, with push on. The list
-**Agent schedules** on the settings page shows them per project with name, cron, next run, expiry and
+Runs of agent schedules are tidied up like those of the schedules you enabled, with push on. Each
+project's dialog lists its agent schedules with name, cron, next run, expiry and
 the creating agent, and switches push off per schedule (it then appears under **Enabled schedules**
 with push off). Its **Delete** button deletes a schedule with the same CLI call; the page's CLI calls
 have a 20-second time limit, below Paseo's 30 seconds for a plugin request.
+
+A project Paseo no longer lists that still has settings (pair rules from or to it, its switch for
+messages within it, its rules for schedules by agents) appears under **Removed projects**. Its
+**Remove** deletes these settings in one save, but no schedule in Paseo: the agent schedules of
+projects Paseo no longer lists stay below, to be deleted one by one. While Paseo's project list cannot
+be read, the page says so and offers no **Remove**.
 
 The badge secret, an installation ID, the hash of the service token, the list of agent schedules and
 the pending clean-ups are kept in `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no

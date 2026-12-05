@@ -2,10 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
-import { AgentSchedulesSettings } from "./agent-schedules-settings";
 import { LISTENER_FIELDS } from "./draft";
 import { ListenerStatus } from "./listener-status";
-import { PairsSettings } from "./pairs-settings";
+import { ProjectsSettings } from "./projects-settings";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const STAGE2_INFO =
@@ -132,8 +131,7 @@ export function Stage2Settings() {
         <SectionSaveCard fields={LISTENER_FIELDS} />
       </SettingsSection>
       <ServiceToken />
-      <PairsSettings />
-      <AgentSchedulesSettings />
+      <ProjectsSettings />
     </>
   );
 }
