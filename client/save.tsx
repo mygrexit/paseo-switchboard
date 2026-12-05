@@ -17,7 +17,7 @@ import {
   type Draft,
   type Field,
 } from "./draft";
-import { useLists } from "./lists";
+import { latest, useReads, type Reads } from "./reads";
 import { AttentionCard, count } from "./visuals";
 
 export type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
@@ -52,6 +52,8 @@ export interface Page {
   error: string | null;
   inputRound: number;
   edit(field: Field, text: string): void;
+  /** The page's status reads, each read once for the page; every section shows these. */
+  reads: Reads;
 }
 
 const PageContext = createContext<Page | null>(null);
@@ -63,14 +65,15 @@ export function usePage(): Page {
   return page;
 }
 
-/** Holds the draft and the error of the last failed save for everything below it. */
+/** Holds the draft, the error of the last failed save and the status reads for everything below it. */
 export function SettingsPage({ settings, theme, children }: { settings: Ready; theme: PluginTheme; children: ReactNode }) {
   const [draft, setDraft] = useState<Draft>(NO_DRAFT);
   const [error, setError] = useState<string | null>(null);
   // Inputs keep their own text; a new round remounts them with the text they should show.
   const [inputRound, setInputRound] = useState(0);
   const { values, revision, saving } = settings;
-  const { lists } = useLists();
+  const reads = useReads(values, revision);
+  const lists = latest(reads.lists);
 
   // A failed save: keep its error (reading the settings again clears the hook's `saveError`) and read the
   // settings again, so a stale revision is replaced. The draft stays on top of the values read.
@@ -117,8 +120,8 @@ export function SettingsPage({ settings, theme, children }: { settings: Ready; t
   const edit = useCallback((field: Field, text: string) => setDraft((d) => withEdit(d, values, field, text)), [values]);
 
   const page = useMemo<Page>(
-    () => ({ values, revision, saving, theme, save, changed, label, saveChanges, discardChanges, draft, error, inputRound, edit }),
-    [values, revision, saving, theme, save, changed, label, saveChanges, discardChanges, draft, error, inputRound, edit],
+    () => ({ values, revision, saving, theme, save, changed, label, saveChanges, discardChanges, draft, error, inputRound, edit, reads }),
+    [values, revision, saving, theme, save, changed, label, saveChanges, discardChanges, draft, error, inputRound, edit, reads],
   );
   return <PageContext.Provider value={page}>{children}</PageContext.Provider>;
 }

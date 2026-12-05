@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useCallback, useMemo, useState } from "react";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import { pairNotesRpc, type Lists, type PairNotes } from "../shared/rpc";
+import type { Lists, PairNotes } from "../shared/rpc";
 import { sameProjectAllowed, type PairRule } from "../shared/settings";
 import { pairTargets } from "./draft";
+import { latest } from "./reads";
 import { usePage } from "./save";
 
 const PAIRS_INFO =
@@ -16,36 +16,6 @@ const DEFAULT_MODE = "plan";
 const NONE = "";
 
 const ruleKey = (rule: PairRule) => `${rule.fromProject}→${rule.toProject}`;
-
-/** The server's notes on the pair rules, read again whenever `pairs` changes, or an error text. */
-export function usePairNotes(pairs: readonly PairRule[]): { notes: PairNotes; error: string | null; refresh(): void } {
-  const fetchNotes = useRpc(pairNotesRpc);
-  const [notes, setNotes] = useState<PairNotes>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  const pairsKey = JSON.stringify(pairs);
-  useEffect(() => {
-    let current = true;
-    fetchNotes({}).then(
-      (result) => {
-        if (!current) return;
-        setNotes(result.rules);
-        setError(null);
-      },
-      (e: unknown) => {
-        if (!current) return;
-        setNotes([]);
-        setError(e instanceof Error ? e.message : "The pair rules could not be checked");
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [fetchNotes, pairsKey, round]);
-  const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return { notes, error, refresh };
-}
-export type PairNotesState = ReturnType<typeof usePairNotes>;
 
 /** The notes on `rule`, each a sentence; null when it has none or was not checked. */
 function notesOn(notes: PairNotes, rule: PairRule): string | null {
@@ -70,16 +40,17 @@ const agentOf = (rule: PairRule) => `${rule.provider}/${rule.model}, mode ${rule
 export function ProjectPairs({
   projectId,
   lists,
-  pairNotes,
   projectName,
 }: {
   projectId: string;
   lists: Lists;
-  pairNotes: PairNotesState;
   projectName(id: string): string;
 }) {
   const page = usePage();
   const values = page.values;
+  // The page's one pair-note read; notes read before stay while it is read again.
+  const pairNotes = page.reads.pairNotes;
+  const notes = latest(pairNotes) ?? [];
   const [to, setTo] = useState(NONE);
   const [provider, setProvider] = useState(NONE);
   const [model, setModel] = useState(NONE);
@@ -158,15 +129,15 @@ export function ProjectPairs({
       </SettingsCard>
       <SettingsCard>
         {outgoing.length === 0 ? <SettingsRow label="May message no project" hint="Add a pair rule below." /> : null}
-        {outgoing.length > 0 && pairNotes.error ? (
-          <SettingsAction label="Rules not checked" error={pairNotes.error} actionLabel="Retry" onPress={pairNotes.refresh} />
+        {outgoing.length > 0 && pairNotes.state === "failed" ? (
+          <SettingsAction label="Rules not checked" error={pairNotes.error} actionLabel="Retry" onPress={page.reads.refresh} />
         ) : null}
         {outgoing.map((rule) => (
           <SettingsAction
             key={ruleKey(rule)}
             label={`May message ${projectName(rule.toProject)}`}
             hint={ruleHint(rule)}
-            error={notesOn(pairNotes.notes, rule)}
+            error={notesOn(notes, rule)}
             actionLabel="Remove"
             disabled={page.saving}
             onPress={() => remove(rule)}
@@ -205,7 +176,7 @@ export function ProjectPairs({
             key={ruleKey(rule)}
             label={`Receives from ${projectName(rule.fromProject)}`}
             hint={`${agentOf(rule)}. ${listed(rule.fromProject) ? `Edited in ${projectName(rule.fromProject)}.` : "Removed with that project under Removed projects."}`}
-            error={notesOn(pairNotes.notes, rule)}
+            error={notesOn(notes, rule)}
           />
         ))}
       </SettingsCard>

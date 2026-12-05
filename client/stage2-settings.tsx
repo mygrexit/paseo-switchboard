@@ -12,7 +12,8 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
 import { LISTENER_FIELDS, README_LINKS, setupView, stage3State } from "./draft";
-import { ListenerStatus, useListener } from "./listener-status";
+import { ListenerStatus } from "./listener-status";
+import { latest } from "./reads";
 import { ProjectsSettings } from "./projects-settings";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
 
@@ -147,13 +148,14 @@ function ServiceToken({
  */
 export function Stage2Settings() {
   const page = usePage();
-  const listener = useListener(page.revision);
+  // The listener read before stays while it is read again, so the setup does not unfold on every save.
+  const listener = latest(page.reads.listener);
   const token = useTokenStatus();
   const [tokenTyped, setTokenTyped] = useState(false);
   const [shown, setShown] = useState(false);
   const state = {
     stage2Enabled: page.values.stage2Enabled,
-    listening: listener.status?.state === "listening",
+    listening: listener?.state === "listening",
     tokenSet: token.status?.set === true,
     changed: page.changed,
     tokenTyped,
@@ -192,7 +194,7 @@ export function Stage2Settings() {
         ) : null}
         {view === "open" ? (
           <>
-            <ListenerStatus listener={listener} />
+            <ListenerStatus />
             <SettingsCard>
               <DraftInput field="listenAddress" label="Listen address" hint={ADDRESS_HINT} placeholder="for example 100.64.0.1" />
               <DraftInput field="listenPort" label="Listen port" placeholder="for example 8787" />

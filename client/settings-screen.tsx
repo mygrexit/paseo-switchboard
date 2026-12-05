@@ -11,8 +11,9 @@ import {
   SettingsSelect,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
-import { scheduleNotesRpc, seenSchedulesRpc } from "../shared/rpc";
+import { seenSchedulesRpc } from "../shared/rpc";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
+import { latest, SCHEDULE_LIST_UNREAD } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
 import { Stage2Settings } from "./stage2-settings";
@@ -61,43 +62,6 @@ function useSeenSchedules(): { ids: string[]; error: string | null; refresh(): v
 }
 
 const UNLISTED_NOTE = "Paseo does not list this schedule";
-const LIST_UNREAD = "Paseo's schedule list could not be read; see the plugin log";
-
-/**
- * The enabled schedule IDs Paseo does not list, or an error text when its list could not be read.
- * Read again when the enabled IDs (`idsKey`) change and on refresh.
- */
-function useScheduleNotes(idsKey: string): { unlisted: ReadonlySet<string>; error: string | null; refresh(): void } {
-  const fetchNotes = useRpc(scheduleNotesRpc);
-  const [unlisted, setUnlisted] = useState<ReadonlySet<string>>(new Set());
-  const [error, setError] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    let current = true;
-    if (idsKey === "") {
-      setUnlisted(new Set());
-      setError(null);
-      return;
-    }
-    fetchNotes({}).then(
-      (result) => {
-        if (!current) return;
-        setUnlisted(new Set(result.unlisted));
-        setError(result.listed ? null : LIST_UNREAD);
-      },
-      (e: unknown) => {
-        if (!current) return;
-        setUnlisted(new Set());
-        setError(e instanceof Error ? e.message : LIST_UNREAD);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [fetchNotes, idsKey, round]);
-  const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return { unlisted, error, refresh };
-}
 
 function Schedules() {
   const page = usePage();
@@ -106,13 +70,17 @@ function Schedules() {
   const schedules = page.values.schedules.filter((s) => s.scheduleId !== "");
   const enabled = new Set(schedules.map((s) => s.scheduleId));
   const seen = useSeenSchedules();
-  const notes = useScheduleNotes(schedules.map((s) => s.scheduleId).join("\n"));
+  // The page's one schedule-note read; notes read before stay while it is read again.
+  const notesRead = page.reads.scheduleNotes;
+  const unlisted = new Set(latest(notesRead)?.unlisted);
+  const notesError =
+    notesRead.state === "failed" ? notesRead.error : notesRead.state === "read" && !notesRead.value.listed ? SCHEDULE_LIST_UNREAD : null;
   const { refresh: refreshSeen } = seen;
-  const { refresh: refreshNotes } = notes;
+  const { refresh: refreshReads } = page.reads;
   const refreshAll = useCallback(() => {
     refreshSeen();
-    refreshNotes();
-  }, [refreshSeen, refreshNotes]);
+    refreshReads();
+  }, [refreshSeen, refreshReads]);
   const [draft, setDraft] = useState("");
   const [inputKey, setInputKey] = useState(0);
 
@@ -162,7 +130,7 @@ function Schedules() {
                 <SettingsSwitch
                   label={s.scheduleId}
                   hint="Push for report runs"
-                  error={notes.unlisted.has(s.scheduleId) ? UNLISTED_NOTE : null}
+                  error={unlisted.has(s.scheduleId) ? UNLISTED_NOTE : null}
                   value={s.push}
                   disabled={page.saving}
                   onValueChange={(push) => setPush(s.scheduleId, push)}
@@ -177,7 +145,7 @@ function Schedules() {
               </Fragment>
             ))
           )}
-          {schedules.length > 0 && notes.error ? <SettingsRow label="Paseo's schedules" error={notes.error} /> : null}
+          {schedules.length > 0 && notesError ? <SettingsRow label="Paseo's schedules" error={notesError} /> : null}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Push" info={PUSH_INFO}>

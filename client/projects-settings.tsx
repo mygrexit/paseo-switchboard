@@ -2,8 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { AgentScheduleList, ProjectRules, useAgentSchedules } from "./agent-schedules-settings";
 import { projectSummary, removedProjects, withoutProject } from "./draft";
-import { useLists } from "./lists";
-import { ProjectPairs, usePairNotes } from "./pairs-settings";
+import { latest } from "./reads";
+import { ProjectPairs } from "./pairs-settings";
 import { SaveCard, usePage } from "./save";
 
 const PROJECTS_INFO =
@@ -29,10 +29,11 @@ const idLabel = (id: string) => (id === "" ? "(empty project ID)" : id);
 export function ProjectsSettings() {
   const page = usePage();
   const values = page.values;
-  const { lists: read, error, refresh } = useLists();
+  // The page's one read of Paseo's lists; Refresh reads every status again.
+  const { lists: read, refresh } = page.reads;
+  const error = read.state === "failed" ? read.error : null;
   // A list that could not be read again counts as unread: nothing is known to be removed then.
-  const lists = error === null ? read : null;
-  const pairNotes = usePairNotes(values.pairs);
+  const lists = latest(read);
   const recorded = useAgentSchedules();
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -91,7 +92,7 @@ export function ProjectsSettings() {
         <Modal title={project.name} open={open} onOpenChange={setOpen}>
           <Modal.Content>
             <SaveCard />
-            <ProjectPairs key={project.projectId} projectId={project.projectId} lists={lists} pairNotes={pairNotes} projectName={projectName} />
+            <ProjectPairs key={project.projectId} projectId={project.projectId} lists={lists} projectName={projectName} />
             <ProjectRules key={project.projectId} projectId={project.projectId} lists={lists} />
             <AgentScheduleList
               title="Agent schedules"
