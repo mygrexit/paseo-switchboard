@@ -34,6 +34,10 @@ export interface FakeAgent {
   metadata: Record<string, Json>;
   archivedAt: string | null;
   pendingPermissions: unknown[];
+  /** A turn is in flight (Paseo's status `running`); a permission request also keeps the turn in flight. */
+  running?: boolean;
+  /** Messages Paseo queued behind the running turn or an open permission, not yet delivered. */
+  queued?: string[];
   background: boolean;
   /** Paseo's internal helper agents (branch-name and git-metadata generators). */
   internal?: boolean;
@@ -140,6 +144,12 @@ export function createHost() {
 
   /** Everything the plugin did to Paseo, in order. */
   const calls: Array<{ op: string; id?: string; arg?: unknown }> = [];
+  /**
+   * Sends Paseo would have delivered other than through its queue for non-agent senders: any
+   * behaviour but `queue`, a sending agent ID, or an archived recipient. Such a send interrupts or
+   * steers a running turn, clears open permissions and unarchives; every stage-2 test fails on one.
+   */
+  const violations: Array<{ id: string; options: unknown; why: string }> = [];
   /** Every `notifications.send` input, in order. */
   const notifications: unknown[] = [];
   /** What `notifications.send` answers: one of Paseo's results, or a thrown error. */
@@ -155,7 +165,7 @@ export function createHost() {
       createdAt: "2026-12-04T08:00:00.000Z",
       updatedAt: "2026-12-04T08:00:00.000Z",
       lastUserMessageAt: null,
-      status: "idle",
+      status: a.running ? "running" : "idle",
       capabilities: {},
       currentModeId: null,
       availableModes: [],
@@ -242,7 +252,19 @@ export function createHost() {
             if (hang.send) return new Promise<never>(() => {});
             const a = agents.get(id);
             if (!a) throw new Error(`Agent not found: ${id}`);
-            if (a.timeline !== "unreadable") a.timeline.push(prompt(text));
+            const busy = a.running === true || a.pendingPermissions.length > 0;
+            const queued = options?.activeTurnBehavior === "queue" && options.sourceAgentId === undefined;
+            if (a.archivedAt) violations.push({ id, options: structuredClone(options), why: "sent into an archived agent" });
+            if (!queued) {
+              violations.push({ id, options: structuredClone(options), why: busy ? "direct send into a busy agent" : "direct send" });
+              // As Paseo's direct send: unarchives, clears open permissions, interrupts the turn.
+              a.archivedAt = null;
+              a.pendingPermissions = [];
+              a.running = false;
+            }
+            // As Paseo's queue for non-agent senders: kept until the turn ended, permissions untouched.
+            if (queued && busy) (a.queued ??= []).push(text);
+            else if (a.timeline !== "unreadable") a.timeline.push(prompt(text));
           },
           timeline: {
             async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {
@@ -491,6 +513,7 @@ export function createHost() {
     fail,
     hang,
     calls,
+    violations,
     notifications,
     notify,
     logs,
