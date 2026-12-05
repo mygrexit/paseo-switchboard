@@ -1,7 +1,15 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { agentSchedulesRpc, deleteAgentScheduleRpc, listsRpc, seenSchedulesRpc, setTokenRpc, tokenStatusRpc } from "../shared/rpc";
+import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
+  listsRpc,
+  scheduleNotesRpc,
+  seenSchedulesRpc,
+  setTokenRpc,
+  tokenStatusRpc,
+} from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
-import { deleteSchedule, readCurrent, scheduleRow, type ListedSchedule } from "./agent-schedules";
+import { deleteSchedule, readCurrent, readListed, scheduleRow, type ListedSchedule } from "./agent-schedules";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
 import { readLists } from "./lists";
@@ -11,6 +19,7 @@ import { SCHEDULE_LABEL, createStage1 } from "./stage1";
 import { createStage2, type Stage2Limits } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
 import { log, rpcText, stage2Text } from "./texts";
+import { within } from "./within";
 
 export interface RpcLimits {
   /** Time limit for one CLI call of an RPC; below Paseo's 30 s limit for a plugin request. */
@@ -54,7 +63,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
   const env = deps.env ?? process.env;
   /** The CLI for an RPC: the RPC's own time limit, below Paseo's limit for a plugin request. */
-  const rpcCli = (s: PrivateStore) => ({ store: s, env, limits: { cliMs: limits.rpcCliMs, cliMaxBufferBytes: limits.cliMaxBufferBytes } });
+  const rpcCliLimits = { cliMs: limits.rpcCliMs, cliMaxBufferBytes: limits.cliMaxBufferBytes };
+  const rpcCli = (s: PrivateStore) => ({ store: s, env, limits: rpcCliLimits });
   const stage2 = createStage2({ store, settings, now, limits, notifications: server.notifications, env });
 
   const removers = [
@@ -138,6 +148,27 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
     log(rpcText.scheduleDeleted(entry.id, deleted.removeFailed));
     return { deleted: true as const };
+  });
+
+  server.handle(scheduleNotesRpc, async (_input, { paseo }) => {
+    stage2.keepPaseo(paseo);
+    let state;
+    try {
+      state = await within(settings.read(), limits.paseoCallMs);
+    } catch (error) {
+      log(rpcText.failed(scheduleNotesRpc.name, error));
+      throw new Error(rpcText.settingsUnread);
+    }
+    if (state.status !== "ready") throw new Error(rpcText.settingsUnread);
+    const ids = state.values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
+    if (ids.length === 0) return { listed: true, unlisted: [] };
+    // One `ls`, which needs no private folder; it drops no recorded agent schedule.
+    const read = await readListed({ env, limits: rpcCliLimits });
+    if (!read.ok) {
+      log(rpcText.cliFailed(scheduleNotesRpc.name, "ls", read.why));
+      return { listed: false, unlisted: [] };
+    }
+    return { listed: true, unlisted: [...new Set(ids.filter((id) => !read.rows.has(id)))] };
   });
 
   server.handle(tokenStatusRpc, (_input, { paseo }) => {

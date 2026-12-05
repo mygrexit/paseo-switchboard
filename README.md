@@ -95,7 +95,8 @@ the run, and your chat list stays empty. One hour it finds a reply with a deadli
 
 1. Install the plugin in Paseo.
 2. Open **Settings → Switchboard** and add the IDs of the schedules to handle. The page offers the
-   schedule IDs it sees on open run agents, or take them from `paseo schedule ls`.
+   schedule IDs it sees on open run agents, or take them from `paseo schedule ls`. An added ID that
+   `paseo schedule ls` does not list is marked "Paseo does not list this schedule".
 3. Turn **Archive on finish** off for those schedules. Otherwise Paseo archives each run itself and
    Switchboard leaves it alone.
 4. Push is on for each added schedule; switch it off per schedule on the same page. The language of

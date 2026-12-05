@@ -531,6 +531,7 @@ export const rpcText = {
   failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${brief(error)}`,
   agentsUnlisted: "The agents could not be listed",
   listsUnread: "Paseo's projects and providers could not be read",
+  settingsUnread: "The settings could not be read; see the plugin log",
   storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
   tokenNotStored: "The service token could not be stored; see the plugin log",
   notAnAgentSchedule: "This is not an agent schedule of Switchboard's",

@@ -82,3 +82,14 @@ export const deleteAgentScheduleRpc = defineRpc({
   input: z.object({ id: z.string().min(1).max(200) }),
   output: z.object({ deleted: z.literal(true) }),
 });
+
+/**
+ * Notes on the owner's enabled schedules: whether Paseo's schedule list (`paseo schedule ls`) was
+ * read, and the IDs of the owner's `schedules` list it does not contain (none when it was not read).
+ * Schedule IDs only: nothing else of Paseo's list, and never a prompt.
+ */
+export const scheduleNotesRpc = defineRpc({
+  name: "switchboard.schedule-notes",
+  input: z.object({}),
+  output: z.object({ listed: z.boolean(), unlisted: z.array(z.string()) }),
+});

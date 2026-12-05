@@ -10,7 +10,7 @@ import {
   SettingsSelect,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
-import { seenSchedulesRpc } from "../shared/rpc";
+import { scheduleNotesRpc, seenSchedulesRpc } from "../shared/rpc";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry, type Settings } from "../shared/settings";
 import { Stage2Settings } from "./stage2-settings";
 
@@ -59,11 +59,57 @@ function useSeenSchedules(): { ids: string[]; error: string | null; refresh(): v
   return { ids, error, refresh };
 }
 
+const UNLISTED_NOTE = "Paseo does not list this schedule";
+const LIST_UNREAD = "Paseo's schedule list could not be read; see the plugin log";
+
+/**
+ * The enabled schedule IDs Paseo does not list, or an error text when its list could not be read.
+ * Read again when the enabled IDs (`idsKey`) change and on refresh.
+ */
+function useScheduleNotes(idsKey: string): { unlisted: ReadonlySet<string>; error: string | null; refresh(): void } {
+  const fetchNotes = useRpc(scheduleNotesRpc);
+  const [unlisted, setUnlisted] = useState<ReadonlySet<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let current = true;
+    if (idsKey === "") {
+      setUnlisted(new Set());
+      setError(null);
+      return;
+    }
+    fetchNotes({}).then(
+      (result) => {
+        if (!current) return;
+        setUnlisted(new Set(result.unlisted));
+        setError(result.listed ? null : LIST_UNREAD);
+      },
+      (e: unknown) => {
+        if (!current) return;
+        setUnlisted(new Set());
+        setError(e instanceof Error ? e.message : LIST_UNREAD);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [fetchNotes, idsKey, round]);
+  const refresh = useCallback(() => setRound((r) => r + 1), []);
+  return { unlisted, error, refresh };
+}
+
 function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceProps["theme"] }) {
   const textStyle = useMemo(() => ({ color: theme.colors.foreground }), [theme]);
   const schedules = settings.values.schedules.filter((s) => s.scheduleId !== "");
   const enabled = new Set(schedules.map((s) => s.scheduleId));
   const seen = useSeenSchedules();
+  const notes = useScheduleNotes(schedules.map((s) => s.scheduleId).join("\n"));
+  const { refresh: refreshSeen } = seen;
+  const { refresh: refreshNotes } = notes;
+  const refreshAll = useCallback(() => {
+    refreshSeen();
+    refreshNotes();
+  }, [refreshSeen, refreshNotes]);
   const [draft, setDraft] = useState("");
   const [inputKey, setInputKey] = useState(0);
 
@@ -121,6 +167,7 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
                 <SettingsSwitch
                   label={s.scheduleId}
                   hint="Push for report runs"
+                  error={notes.unlisted.has(s.scheduleId) ? UNLISTED_NOTE : null}
                   value={s.push}
                   disabled={settings.saving}
                   onValueChange={(push) => setPush(s.scheduleId, push)}
@@ -135,6 +182,7 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
               </Fragment>
             ))
           )}
+          {schedules.length > 0 && notes.error ? <SettingsRow label="Paseo's schedules" error={notes.error} /> : null}
           {settings.saveError ? <SettingsRow label="Not saved" error={settings.saveError} /> : null}
         </SettingsCard>
       </SettingsSection>
@@ -181,7 +229,7 @@ function Schedules({ settings, theme }: { settings: Ready; theme: PluginSurfaceP
               onPress={() => enable(id)}
             />
           ))}
-          <SettingsAction label="Look for schedule IDs again" actionLabel="Refresh" onPress={seen.refresh} />
+          <SettingsAction label="Look for schedule IDs again" actionLabel="Refresh" onPress={refreshAll} />
         </SettingsCard>
       </SettingsSection>
     </>
