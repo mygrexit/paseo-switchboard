@@ -1,9 +1,14 @@
 # Switchboard for Paseo
 
-A [Paseo](https://github.com/getpaseo/paseo) plugin that tidies up scheduled runs. For each schedule
-you enable, it reads the first answer of every run. A run that answers `silent` is archived, with its
-workspace when no other agent is in it. Every other run stays open for you to read and, if push is on
-for its schedule, sends you a short push.
+A [Paseo](https://github.com/getpaseo/paseo) plugin in three stages:
+
+1. **Tidy up scheduled runs.** For each schedule you enable, it reads the first answer of every run. A
+   run that answers `silent` is archived, with its workspace when no other agent is in it. Every other
+   run stays open for you to read and, if push is on for its schedule, sends you a short push.
+2. **Messages between projects** (off by default). An agent can send a message to another project
+   under rules you set per pair of projects, and the agent started for it can reply.
+3. **Schedules created by agents** (off by default, per project). An agent can create, list and delete
+   schedules for its own project within limits you set.
 
 Requires Paseo 0.18.2 or later. Plugin id `switchboard`, npm package `paseo-switchboard`.
 
@@ -55,15 +60,19 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 Each run is handled at most once, also across restarts: the plugin marks it with the metadata entry
 `switchboard/handled` before it acts.
 
-## Stage 2: messages between projects (in progress, off by default)
+## Stage 2: messages between projects (off by default)
 
-Stage 2 delivers new messages and their replies. Turned on under **Settings → Switchboard → Messages between projects**, it:
+Stage 2 delivers new messages and their replies. Turned on under **Settings → Switchboard → Messages
+between projects**, it:
 
 - gives every agent Paseo starts its own badge in the environment variable `SWITCHBOARD_BADGE`;
 - listens on the address and port set there (the IP address of one interface; a busy port or a bad
   address leaves it off with a log entry);
 - accepts a request only with the service token set on the same page (`Authorization: Bearer …`), the
   agent's ID in `X-Switchboard-Agent` and its badge in `X-Switchboard-Badge`.
+
+Agents reach the listener only through Agent Vault, which adds the service token. Agents already open
+when stage 2 is turned on get their badge only once Paseo opens them again.
 
 `POST /message` with the body `{ "to": "<Paseo project name>", "text": "…" }` (at most 4096 bytes of
 text) sends a message to another project, if the owner allowed that pair under **Allowed pairs**.
@@ -91,10 +100,10 @@ it until that chat's running turn has ended and leaves an open permission untouc
 missing, edited or copied record, an old or used-up thread and every failed check get the same `404`.
 
 Misuse is refused: a body over 16 KB or a text over 4096 bytes gets `413`, a body that is not a JSON
-object with a string `text` gets `400`. Each project's agents may make 6 requests (messages and replies) within any hour
-(**Requests per hour** on the same page), refused ones included; further ones get `429`. Requests from
-one project are handled one at a time. The count is kept in memory only, so a restart of the plugin
-starts it anew.
+object with a string `text` gets `400`. Each project's agents may make 6 requests (messages, replies
+and the schedule requests of stage 3) within any hour (**Requests per hour** on the same page), refused
+ones included; further ones get `429`. Requests from one project are handled one at a time. The count
+is kept in memory only, so a restart of the plugin starts it anew.
 
 ## Stage 3: schedules created by agents (off by default)
 
