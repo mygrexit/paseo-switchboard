@@ -77,6 +77,10 @@ Requires Paseo 0.18.2 or later. Plugin id `switchboard`, npm package `paseo-swit
 4. Push is on for each added schedule; switch it off per schedule on the same page. The language of
    push texts (English or German) is set there too.
 
+Paseo keeps one source per plugin ID: to move Switchboard to another source (for example from a
+local checkout to the npm package), you remove the plugin and install it again, and its settings are
+lost on the way. Note your enabled schedules, rules and stage-2 address and port before you do.
+
 ## Answer protocol for scheduled runs
 
 The first non-empty line of a run's first answer decides:
