@@ -111,6 +111,12 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 - **Left-behind schedule**: one Paseo may have made although `paseo schedule create` failed (no answer
   in time, no usable ID, an error exit). Found through `ls` and `inspect` by everything the request sent
   and a creation time no earlier than the request, never one Switchboard recorded, and deleted.
+- **Effect**: a call by which a request reaches beyond the plugin. There are exactly three: creating an
+  agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
+  deleting a schedule, writing a thread record and a push to the owner are not effects.
+- **Refusal by rule**: a refusal because stage 2 or stage 3 is off, the pair, thread or placement does
+  not allow the request, or the settings are unknown. Every refusal by rule has the same 404 body;
+  `400`, `413` and `429` are kept for the body, its size, the rate limit and the cap.
 
 ## Everywhere
 
