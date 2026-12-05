@@ -230,7 +230,7 @@ test("when Paseo's delete fails or answers in another shape, the answer is 404 a
   }
 });
 
-test("a schedule Paseo deleted whose entry cannot be removed still answers 202; the next read drops the entry", async (t) => {
+test("a schedule Paseo deleted whose entry cannot be removed still answers 202; it no longer shows, and the next write leaves it out", async (t) => {
   const { host, create, remove, list } = await ready(t);
   assert.equal((await create()).status, 202);
   assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202);
@@ -241,7 +241,8 @@ test("a schedule Paseo deleted whose entry cannot be removed still answers 202; 
   assert.ok(host.logs.some((l) => l.includes("schedule a0000001 deleted, its entry not removed")));
   rmSync(recordFile(host), { recursive: true });
   assert.deepEqual(ids(await list()), ["a0000002"]);
-  assert.deepEqual(recordedIds(host), ["a0000002"]);
+  assert.equal((await create({ ...VALID, cron: "0 20 * * *" })).status, 202);
+  assert.deepEqual(recordedIds(host), ["a0000002", "a0000003"]);
 });
 
 // --- Methods and paths ----------------------------------------------------------------------------

@@ -228,8 +228,33 @@ test("when a pending clean-up cannot be kept, the failed request's log line says
   cli.answer("create", { kind: "hang" });
   assert.equal((await create()).status, 404);
   const line = host.logs.find((l) => l.includes(": 404 (cli-failed)"));
-  assert.ok(line?.includes("left behind: none found; not kept for a later look"), `log line: ${line}`);
+  assert.ok(line?.includes("left behind: none found; not written, error (EISDIR)"), `log line: ${line}`);
   assert.ok(line?.includes("check `paseo schedule ls` by hand"), `log line: ${line}`);
+});
+
+test("regression: a pending clean-up that cannot be written still holds its place, so a retry cannot go over the cap", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
+  // A folder where the list belongs: the atomic write cannot replace it.
+  mkdirSync(pendingFile(host));
+  cli.answer("create", { kind: "late" });
+  assert.equal((await create()).status, 404);
+  assert.deepEqual(
+    cli.schedules().map((s) => s.id),
+    ["a0000001"],
+  );
+  cli.answer("create", { kind: "paseo" });
+  const from = cli.calls().length;
+  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202);
+  assert.deepEqual(callsSince(cli, from), ["ls", "inspect a0000001", "delete a0000001", "create"]);
+  assert.deepEqual(
+    cli.schedules().map((s) => s.id),
+    ["a0000002"],
+  );
+  cli.answer("create", { kind: "paseo" });
+  assert.equal((await create({ ...VALID, cron: "0 20 * * *" })).status, 429);
+  assert.equal(cli.schedules().length, 1);
+  const line = host.logs.find((l) => l.includes(": 404 (cli-failed)"));
+  assert.ok(line?.includes("looked for again at the project's next schedule request, not after a restart"), `log line: ${line}`);
 });
 
 test("a malformed pending clean-up list is refused, not overwritten: stage 2 stays off", async (t) => {

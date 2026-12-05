@@ -118,14 +118,16 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   expiry the schedule would have. Looked for again, in the project's queue, right after the failure, at
   the project's next stage-3 request before its own work, and when the plugin stops. Cleared once its
   schedule was deleted or a list read that began after the due time did not show it; dropped a minute
-  after the expiry. Until then it counts toward the cap.
+  after the expiry. Until then it counts toward the cap, also when the file cannot be written: it is
+  then kept in memory until the plugin stops.
 - **Effect**: a call by which a request reaches beyond the plugin. There are exactly three: creating an
   agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
   deleting a schedule, writing a thread record and a push to the owner are not effects.
 - **Refusal by rule**: a refusal because stage 2 or stage 3 is off, the pair, thread or placement does
-  not allow the request, the recipient of a send is no longer open, the settings are unknown, or the
-  plugin is stopping. Every refusal by rule has the same 404 body; `400`, `413` and `429` are kept for the
-  body, its size, the rate limit and the cap.
+  not allow the request, the agent a message created is no longer open before its text is sent, the
+  settings are unknown, or the plugin is stopping. Every refusal by rule has the same 404 body; `400`,
+  `413` and `429` are kept for the body, its size, the rate limit and the cap. A reply whose original
+  chat is archived or gone is not refused: it is counted, dropped and answered `202` (see Reply).
 
 ## Everywhere
 

@@ -102,16 +102,20 @@ export interface PrivateStore {
   setTokenHash(hash: Buffer): void;
   /** The recorded agent schedules, oldest first. */
   agentSchedules(): readonly AgentScheduleEntry[];
-  /** Records one more agent schedule; throws when the list cannot be written, and then records nothing. */
+  /**
+   * Records one more agent schedule. Throws when the list cannot be written; the entry is then kept in
+   * memory only, until the plugin stops. Throws without recording an entry that is malformed or over
+   * the list's limit.
+   */
   addAgentSchedule(entry: AgentScheduleEntry): void;
   /**
    * Removes the agent schedules with these IDs, keeping every other entry, also one recorded since the
-   * caller read the list. Throws when the list cannot be written, and then removes nothing.
+   * caller read the list. Throws when the list cannot be written; they are then removed in memory only.
    */
   removeAgentSchedules(ids: ReadonlySet<string>): void;
   /** The pending clean-ups, oldest first. */
   pendingCleanUps(): readonly PendingCleanUp[];
-  /** Keeps one more pending clean-up; throws when the list cannot be written, and then keeps nothing. */
+  /** Keeps one more pending clean-up, as `addAgentSchedule`. */
   addPendingCleanUp(entry: PendingCleanUp): void;
   /** Removes the pending clean-ups with these IDs, as `removeAgentSchedules`. */
   removePendingCleanUps(ids: ReadonlySet<string>): void;
@@ -217,16 +221,18 @@ export function openPrivateStore(dir: string, uid: number | undefined): PrivateS
 }
 
 /**
- * One list file of entries with an `id`. A malformed file is refused, not overwritten. Adding and
- * removing write the whole list first; only what is on disk counts, so memory changes after the write.
+ * One list file of entries with an `id`. A malformed file is refused, not overwritten. The list in
+ * memory follows every add and remove, also when the file cannot be written: an entry stands for a
+ * schedule Paseo may hold, so a failed write must never make the plugin forget one it added or keep
+ * one it is done with. The file then lags behind until the next write succeeds, and the call throws.
  */
 function openList<T extends { id: string }>(dir: string, uid: number | undefined, file: string, valid: (value: unknown) => value is T) {
   const path = join(dir, file);
   let entries = parseList(path, readPrivate(path, uid), valid);
   const write = (next: readonly T[]) => {
+    entries = next;
     ensurePrivateDir(dir, uid);
     writePrivate(path, `${JSON.stringify(next, null, 2)}\n`);
-    entries = next;
   };
   return {
     all: (): readonly T[] => entries,

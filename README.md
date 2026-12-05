@@ -241,7 +241,9 @@ page.
 At the cap, Switchboard reads `paseo schedule ls --json` first: agent schedules Paseo no longer lists
 or lists as completed no longer count. If the list cannot be read, the recorded count stands (`429`).
 Each pending clean-up of the project counts as one schedule until it is cleared or dropped, so a retry
-after a failed create cannot go over the cap.
+after a failed create cannot go over the cap. When the private folder cannot be written, a pending
+clean-up or a created schedule that could not be deleted again is kept in memory and counts the same
+way until the plugin stops; the request's log line then says what to check by hand.
 
 `GET /schedules` answers `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt",
 "expiresAt" }] }` with the agent schedules of the sender's own project: name, cron, time zone and next

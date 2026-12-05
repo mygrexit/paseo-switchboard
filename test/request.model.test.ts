@@ -33,6 +33,7 @@ const changeArb: fc.Arbitrary<Change> = fc.oneof(
   { weight: 2, arbitrary: fc.record({ k: fc.constant("stage3" as const), project }) },
   { weight: 2, arbitrary: fc.record({ k: fc.constant("cap" as const), project, cap: fc.integer({ min: 1, max: 3 }) }) },
   { weight: 1, arbitrary: fc.record({ k: fc.constant("approve" as const), project }) },
+  { weight: 2, arbitrary: fc.record({ k: fc.constant("rate" as const), limit: fc.constantFrom(1, 2, 1000) }) },
 );
 
 const bodyArb = fc.oneof(

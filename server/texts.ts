@@ -162,6 +162,7 @@ export const requestError = {
   clientClosed: () => new RequestError("CLIENT_CLOSED", "the client closed the request before its end"),
   noAgentId: () => new RequestError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
   timeLimit: (ms: number) => new RequestError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
+  noPaseoApi: () => new RequestError("NO_PASEO_API", "the plugin has no Paseo API to look the agent up"),
 };
 
 const where = (target: { address: string; port: number }) =>
@@ -345,7 +346,7 @@ export const detailText = {
       : failed === null
         ? `dropped ${ids.join(", ")} as gone or completed`
         : `could not drop ${ids.join(", ")} (gone or completed): ${failureOf(failed)}`,
-  /** A schedule Paseo deleted whose entry could not be removed; the next read drops it. */
+  /** A schedule Paseo deleted whose entry could not be removed from the file; removed in memory, the next write leaves it out. */
   notRemoved: (scheduleId: string, error: unknown) => `schedule ${scheduleId} deleted, its entry not removed: ${failureOf(error)}`,
   /** A create whose answer carries no usable schedule ID: the schedule may exist without a record. */
   noScheduleId: "paseo schedule create answered without a usable schedule ID",
@@ -361,13 +362,13 @@ export const detailText = {
     const failure = result.failure === null ? "" : `; ${detailText.cli(result.failure.command, result.failure.why)}; ${byHand}`;
     return `left behind: ${parts.length === 0 ? "none found" : parts.join(", ")}${failure}`;
   },
-  /** Whether a failed create's pending clean-up stays for a later look; null once it is settled. */
+  /** Whether a failed create's pending clean-up stays for a later look, also after a restart; null once it is settled. */
   later: (later: { kept: true } | { kept: false; error: unknown } | null) =>
     later === null
       ? null
       : later.kept
         ? "looked for again at the project's next schedule request"
-        : `not kept for a later look, ${failureOf(later.error)}; check \`paseo schedule ls\` by hand`,
+        : `not written, ${failureOf(later.error)}; looked for again at the project's next schedule request, not after a restart; check \`paseo schedule ls\` by hand`,
   /** What the look for earlier failed creates' schedules found and did: IDs and counts only. */
   pendingLooked: (looked: PendingLooked) =>
     `pending clean-up: ${looked.deleted.length > 0 ? `${looked.deleted.join(", ")} deleted, ` : ""}` +

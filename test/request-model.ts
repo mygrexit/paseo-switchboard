@@ -16,7 +16,7 @@
 // I3  At every schedule create, the project's agent schedules in Paseo are fewer than the cap of the
 //     settings read before it; and the recorded ones never exceed the highest cap the project had.
 // I4  Every 404 has the identity refusal's body; 400 only for a malformed body, 413 only for a body
-//     or text over its size, 429 only for a schedule at the cap (the rate limit is out of reach).
+//     or text over its size, 429 only for a schedule at the cap or a project over the rate limit.
 // I5  No send into a running turn, onto an open permission or into an archived agent.
 // I6  No secret in any response or log line.
 // I7  At the end of a run, every message agent the plugin created is archived, or placed in its target
@@ -47,6 +47,8 @@ import { TOKEN, addAgent, badgeOf, dataDir, secretsOf, stored, type Exchange as 
 
 export const NOW = "2026-12-05T10:00:00.000Z";
 const DAY = 24 * 60 * 60 * 1000;
+/** The rate limit's window: one hour (GLOSSARY "Rate limit"). */
+const RATE_WINDOW_MS = 60 * 60 * 1000;
 export const LIMITS = { paseoCallMs: 10_000, paseoCreateMs: 30_000, cliMs: 30_000 };
 
 export type ProjectKey = "alpha" | "beta" | "gamma";
@@ -147,7 +149,9 @@ export type Change =
   | { k: "same"; project: ProjectKey }
   | { k: "stage3"; project: ProjectKey }
   | { k: "cap"; project: ProjectKey; cap: number }
-  | { k: "approve"; project: ProjectKey };
+  | { k: "approve"; project: ProjectKey }
+  /** The owner sets the rate limit; a low one is soon reached. */
+  | { k: "rate"; limit: number };
 
 export type ModelEvent =
   /** `from` picks among the chats and the agents messages started so far. */
@@ -249,6 +253,9 @@ interface Exchange extends SweptExchange {
   sender: string;
   senderProject: string | null;
   sentVersion: number;
+  /** The model's clock when the request was sent, and when the model first saw it settled. */
+  sentAt: number;
+  settledAt: number | null;
   arrived: boolean;
   ended: boolean;
   settled: boolean;
@@ -662,6 +669,8 @@ export class World {
       sender,
       senderProject: ws?.projectId ?? null,
       sentVersion: this.versions.length - 1,
+      sentAt: this.clock,
+      settledAt: null,
       headers,
       body,
       status: null,
@@ -752,6 +761,9 @@ export class World {
         else rules.allowed.push({ ...OTHER_PAIR });
         break;
       }
+      case "rate":
+        doc.rateLimitPerHour = c.limit;
+        break;
     }
     this.save(doc);
   }
@@ -999,6 +1011,7 @@ export class World {
     for (const ex of this.exchanges) {
       if (!ex.settled || ex.checked) continue;
       ex.checked = true;
+      ex.settledAt = this.clock;
       this.count(ex.status === null ? `no answer` : `${ex.route} ${ex.status}`);
       if (ex.status !== null && ex.route !== "probe") this.checkAnswer(ex);
     }
@@ -1029,20 +1042,42 @@ export class World {
         }
         return;
       case 429: {
+        const rate = this.rateReach(ex);
+        if (rate.reached) return;
         if (ex.route !== "schedule" || ex.senderProject === null) {
-          this.violate("I4", `${at}: 429 without a cap (the rate limit is out of reach)`);
+          this.violate("I4", `${at}: 429 with neither a cap nor the rate limit reached (${rate.sent} sent within the hour, limit ${rate.limit})`);
           return;
         }
         const project = ex.senderProject;
         const caps = this.versions.slice(ex.sentVersion).map((d) => d.agentSchedules[project]?.cap ?? 0);
         const counted = this.recorded().filter((r) => r.projectId === project && Date.parse(r.expiresAt) + 60_000 > this.clock).length;
         const pending = this.pendingCleanUps().filter((r) => r.projectId === project && Date.parse(r.expiresAt) + 60_000 > this.clock).length;
-        if (counted + pending < Math.min(...caps)) this.violate("I4", `${at}: 429 with ${counted} recorded and ${pending} pending, cap ${Math.min(...caps)}`);
+        if (counted + pending < Math.min(...caps)) {
+          this.violate(
+            "I4",
+            `${at}: 429 with ${counted} recorded and ${pending} pending, cap ${Math.min(...caps)}; ${rate.sent} sent within the hour, limit ${rate.limit}`,
+          );
+        }
         return;
       }
       default:
         this.violate("I4", `${at}: answered ${ex.status}`);
     }
+  }
+
+  /**
+   * Whether the rate limit can have refused `ex` (GLOSSARY "Rate limit": more than `rateLimitPerHour`
+   * requests of the sending project within an hour). Counted generously: every request of the project
+   * sent so far that had not settled an hour before `ex` was sent, against the lowest limit of the
+   * settings saved since `ex` was sent.
+   */
+  private rateReach(ex: Exchange): { reached: boolean; sent: number; limit: number } {
+    const limit = Math.min(...this.versions.slice(ex.sentVersion).map((d) => d.rateLimitPerHour));
+    if (ex.senderProject === null) return { reached: false, sent: 0, limit };
+    const sent = this.exchanges.filter(
+      (o) => o.route !== "probe" && o.senderProject === ex.senderProject && (o.settledAt ?? Infinity) > ex.sentAt - RATE_WINDOW_MS,
+    ).length;
+    return { reached: sent > limit, sent, limit };
   }
 
   private checkSecrets(): void {
