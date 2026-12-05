@@ -89,6 +89,23 @@ export function turnAfter(agent: FakeAgent, over: Record<string, unknown> = {}) 
   };
 }
 
-export const archivedAgents = (host: Host) => host.ops("agent.archive").map((c) => c.id);
+/**
+ * Runs `meanwhile` when the plugin writes a run's marker, before the write takes effect: what
+ * happens between stage 1's decision and its last check.
+ */
+export function duringMarkerWrite(host: Host, meanwhile: () => void): void {
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const handle = ref(id);
+    const setMetadata = handle.setMetadata;
+    handle.setMetadata = async (patch) => {
+      meanwhile();
+      return setMetadata(patch);
+    };
+    return handle;
+  };
+}
+
+export const archivedAgents =(host: Host) => host.ops("agent.archive").map((c) => c.id);
 export const archivedWorkspaces = (host: Host) => host.ops("workspace.archive").map((c) => c.id);
 export const marker = (host: Host, id = "run-1") => host.agents.get(id)?.metadata[MARKER];
