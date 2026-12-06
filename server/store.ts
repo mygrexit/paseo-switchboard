@@ -1,9 +1,7 @@
 // The plugin's private folder, `$PASEO_HOME/plugin-data/switchboard` (Paseo has no data-folder
 // API). It holds the secret and the SHA-256 hash of the service token, nothing else; stage 3 keeps
-// nothing here (ticket #115), and the files earlier versions kept (`installation-id`,
-// `agent-schedules.json`, `pending-cleanups.json`) are neither read nor deleted. The folder is 0700
-// and every file 0600, written through a temporary file and a rename. A symlinked folder or file, or
-// one of another user, is refused rather than used.
+// nothing here (ticket #115). The folder is 0700 and every file 0600, written through a temporary
+// file and a rename. A symlinked folder or file, or one of another user, is refused rather than used.
 //
 // Everything here is synchronous: the folder is opened once when the plugin starts, so that the
 // `agent.open.before` hook can compute badges without waiting for anything.

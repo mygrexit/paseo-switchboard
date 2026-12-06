@@ -5,7 +5,7 @@
 // counts toward the cap in memory for two CLI time limits; nothing is looked for or deleted after it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { inProcessPaseo, type InProcessCall } from "./fake-paseo";
 import { createHost } from "./harness";
@@ -44,7 +44,7 @@ function lookalikes(name: string): Array<{ what: string; name: string }> {
     { what: "a changed signature", name: `${plain} #${project}.${random}.${expiry}.${flip(signed!)}` },
     { what: "a changed expiry", name: `${plain} #${project}.${random}.${Number(expiry) + 1000}.${signed}` },
     { what: "a changed random value", name: `${plain} #${project}.${flip(random!)}.${expiry}.${signed}` },
-    // An earlier version's mark: the same signature, but no project in the mark.
+    // The same signature, but no project in the mark.
     { what: "a mark without its project", name: `${plain} #${random}.${expiry}.${signed}` },
   ];
 }
@@ -329,17 +329,13 @@ test("stage 1: a run of an agent schedule placed in another project than the mar
   assert.deepEqual(archivedAgents(host), []);
 });
 
-test("stage 3 writes nothing into the private folder; files an earlier version kept there are neither read nor changed", async (t) => {
+test("stage 3 writes nothing into the private folder", async (t) => {
   const host = createHost();
-  mkdirSync(dataDir(host), { recursive: true });
-  const old = { "agent-schedules.json": "not a list\n", "installation-id": "not an installation ID\n", "pending-cleanups.json": '[{"id":"x"}]\n' };
-  for (const [file, content] of Object.entries(old)) writeFileSync(join(dataDir(host), file), content, { mode: 0o600 });
   const { create, list, remove } = await ready(t, {}, {}, host);
-  assert.equal((await create()).status, 202, "stage 2 is on: the old files were not read");
+  assert.equal((await create()).status, 202);
   assert.equal((await list()).status, 200);
   assert.equal((await remove("a0000001")).status, 202);
-  assert.deepEqual(readdirSync(dataDir(host)).sort(), ["agent-schedules.json", "installation-id", "pending-cleanups.json", "secret", "token-sha256"]);
-  for (const [file, content] of Object.entries(old)) assert.equal(readFileSync(join(dataDir(host), file), "utf8"), content, file);
+  assert.deepEqual(readdirSync(dataDir(host)).sort(), ["secret", "token-sha256"]);
 });
 
 test("a name or prompt sent with an unpaired surrogate reaches the CLI with U+FFFD in its place; the mark arrives whole and the schedule is an agent schedule", async (t) => {

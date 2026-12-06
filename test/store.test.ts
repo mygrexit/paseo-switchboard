@@ -23,7 +23,7 @@ test("the folder holds a 32-byte secret, 0600", (t) => {
   assert.equal(mode(join(dataDir(host), "secret")), 0o600);
 });
 
-test("files are written atomically: no temporary file is left in the folder, and no installation ID is created", (t) => {
+test("files are written atomically: no temporary file is left in the folder", (t) => {
   const { host } = start(t);
   assert.deepEqual(readdirSync(dataDir(host)).sort(), ["secret"]);
 });

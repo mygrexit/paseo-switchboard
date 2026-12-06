@@ -82,13 +82,7 @@ const CASES: Case[] = [
     pattern: /\b(?:effect|decision|write|request|stage|the|a|an|its|each|every)[- ]gates?\b|\bgated\b|\bgating\b/i,
   },
   { term: "Secret", avoid: "badge secret", pattern: /\bbadge[ -]?secret\b/i },
-  {
-    term: "Secret",
-    avoid: "installation ID",
-    pattern: /\binstallation[ -]?id\b/i,
-    // The file an earlier version kept, named so that it is not used and may be deleted, and the tests of that.
-    allowed: ["`installation-id`", '"installation-id"', "not an installation ID", "no installation ID is created"],
-  },
+  { term: "Secret", avoid: "installation ID", pattern: /\binstallation[ -]?id\b/i },
   {
     term: "Run record, Framing, Mark",
     avoid: "marker",
