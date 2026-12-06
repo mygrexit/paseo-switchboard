@@ -1,7 +1,7 @@
 {
   "name": "paseo-switchboard",
   "version": "0.1.0",
-  "description": "Paseo plugin: archives silent scheduled runs, notifies about reports, and lets agents message other projects and schedule runs in their own, under the owner's rules",
+  "description": "Paseo plugin: lets agents in isolated projects message other projects and schedule checks in their own, under your rules; also archives quiet scheduled runs and notifies you about the ones with a report",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,6 +14,8 @@
   "keywords": [
     "paseo",
     "paseo-plugin",
+    "isolation",
+    "agent-vault",
     "schedules"
   ],
   "type": "module",
