@@ -141,6 +141,58 @@ test("error texts as literals in server/texts.ts, passed on by name elsewhere, a
   assert.ok(result.ok, result.stderr);
 });
 
+// Rule 2 widened (issue #109): server/texts.ts is exempt only from the literal and console patterns it needs.
+for (const [what, line] of [
+  ["a read of an error's message", "const text = (error as Error).message;"],
+  ["a read of an error's stack", "const text = (error as Error).stack;"],
+] as const) {
+  test(`in server/texts.ts too, ${what} is refused`, (t) => {
+    const result = checkTree(t, { "server/texts.ts": `export const x = 1;\n${line}\n` });
+    assert.equal(result.ok, false);
+    assert.match(result.stderr, /server\/texts\.ts:2: /);
+    assert.doesNotMatch(result.stderr, /shortens/);
+  });
+}
+
+for (const [what, line] of [
+  ["a string literal", 'throw "The list is incomplete";'],
+  ["a string literal in single quotes", "throw 'The list is incomplete';"],
+  ["a template literal", "throw `The list is incomplete: ${1}`;"],
+] as const) {
+  test(`a throw of ${what} is refused, in server/texts.ts too`, (t) => {
+    for (const file of ["server/x.ts", "shared/x.ts", "server/texts.ts"]) {
+      const result = checkTree(t, { [file]: `export function refuse(): never {\n  ${line}\n}\n` });
+      assert.equal(result.ok, false, file);
+      assert.match(result.stderr, new RegExp(`${file.replace(".", "\\.")}:2: `), file);
+    }
+  });
+}
+
+test("in server/texts.ts, a literal passed to log() and log()'s write to the console are allowed", (t) => {
+  const result = checkTree(t, {
+    "server/texts.ts": [
+      'export const started = () => log("switchboard: started");',
+      "export function log(line: string): void {",
+      "  console.log(line);",
+      "}",
+      "",
+    ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
+
+test("a throw of an error built in server/texts.ts, or of a value by name, is allowed", (t) => {
+  const result = checkTree(t, {
+    "server/x.ts": [
+      'import { refused } from "./texts";',
+      "export const a = () => { throw refused(); };",
+      "export const b = (error: unknown) => { throw error; };",
+      "",
+    ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
+
 // Rule 3: every write is made in server/writes.ts (issue #104).
 for (const [what, line] of [
   ["an agent archive", "await paseo.agents.ref(id).archive();"],
