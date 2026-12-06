@@ -81,3 +81,10 @@ such a behaviour, read the source first and update the facts in the same pull re
   while stage 2 is off.
 - **Invisible characters.** Write them as code points (`String.fromCodePoint`), not as `\uXXXX` escapes in an
   edit: the file-writing tool can turn escapes into the literal characters.
+- **Files of the fake `paseo`.** It rewrites a file only through `put` in `test/fake-paseo.ts` (a temporary file in
+  the same folder, renamed over the target), and `calls()` reads only the lines of `calls.jsonl` that ended: a
+  read of a half-written file failed a run with "Unexpected end of JSON input" (#147). A new file the fake
+  rewrites goes through `put` too.
+- **Delays against a time limit.** The plugin keeps its time limits on `Date.now()`, and `setTimeout(n)` can fire
+  when `Date.now()` has moved only `n - 1` ms. A test that bounds what is left of a limit by a delay it set waits
+  until `Date.now()` has moved on, as `wallClockDelay` in `test/list-delete.test.ts` does (#123).

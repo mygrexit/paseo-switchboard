@@ -51,9 +51,11 @@ a whole class of errors impossible. A constructed edge case without a realistic 
 
 ## Classes
 
-A class a pull request names gets its line here in that pull request. A new line, or a new question above, comes
-with one pass over the whole code (all three stages) in the same pull request. Each line gives the class's
-instances, what goes wrong, what makes it impossible ("none yet" if nothing) and what enforces it.
+A class of the plugin's code gets its line here in the pull request that makes it impossible: by a module, a type
+or a `check:rules` rule. A class nothing makes impossible yet stays in its pull request text, as a one-off does,
+and a class of the test code goes to `docs/agents/testing.md`. A new line, or a new question above, comes with one
+pass over the whole code (all three stages) in the same pull request. Each line gives the class's instances, what
+goes wrong, what makes it impossible and what enforces it.
 
 - **Stale decision** (#77, #78, #86, #97, and in #104 a report's push, the workspace archive, a message's thread
   record, a reply's count and `DELETE /schedules/<id>`; in #128 the clock read when the request began: a schedule
@@ -97,8 +99,6 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   (#126). Enforced by: `check:rules` rule 2 (#109, #126): outside `server/texts.ts` no error is built or defined,
   whatever its argument; nowhere a `.message` or `.stack` read or a thrown literal. Not seen: a log line passed
   to `log()` through a variable (a typed line was decided against in #109).
-- **Limit off at its bound** (#80): a limit does not hold at the value the owner sets. Impossible by: none.
-  Enforced by: the question "Bounds" and its tests (`test/bounds.test.ts`, the rate-limit tests named there).
 - **Outlives the stop** (#117, and in #126 three stop flags that could disagree): the plugin's stop resolves while
   something the stopped instance began can still take effect: a listener bound after the stop (#117), a CLI call
   that completes after it (see "Lost intent"). Impossible by: one stop flag, `stopped` in `createStage2`, set
@@ -120,12 +120,6 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   by: no read of `server/reads.ts` rejects for a failed or late call; each answers a type with a "not read" case
   that carries the error, so a caller cannot reach the value without handling it (#146). Enforced by: the types,
   and the tests of both instances (`test/message.test.ts`, `test/identity.test.ts`).
-- **Half-written file read by a test** (#147: the fake `paseo` rewrote its schedule store, plan, counter and
-  late-create file in place, and one run failed with "Unexpected end of JSON input"): a test or another call of a
-  fake reads a file another process is still writing. Impossible by: every file the fake `paseo` and its host side
-  rewrite goes through `put`, a temporary file in the same folder renamed over the target; `calls()` reads only
-  the lines of `calls.jsonl` that ended (#147). The plugin's own files are written atomically already (GLOSSARY
-  "Private folder"); no other fake writes files. Enforced by: none (no test can make the race happen on purpose).
 
 ## README
 
