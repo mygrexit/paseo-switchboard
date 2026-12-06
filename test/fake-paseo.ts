@@ -6,6 +6,9 @@
 // `delete` removes one, `ls` prints them all. Unlike Paseo's `ls`,
 // every row also carries the schedule's prompt, so a prompt passed on to an agent would show, and
 // errors are printed on one line, not pretty-printed. Facts in `docs/agents/paseo-facts.md`.
+// Every file the fake and its host side rewrite is written to a temporary file in the same folder and
+// renamed over the target, so no reader, in a test or in another call of the fake, sees half a file.
+// `calls.jsonl` is appended to; `calls()` reads only the lines that ended.
 //
 // What blocker tests rely on, as in Paseo 0.18.2 (CLI = `packages/cli/src/commands/schedule/`,
 // daemon = `packages/server/src/server/`):
@@ -22,7 +25,7 @@
 // - A delete answers `{ id, status: "deleted" }`, for an unknown ID too (CLI delete.ts:30-41; daemon
 //   schedule/store.ts:257 removes the file with `force`).
 import childProcess from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 
@@ -75,6 +78,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const dir = __dirname;
 const argv = process.argv.slice(2);
+function put(file, text) {
+  const temporary = file + "." + process.pid + ".tmp";
+  fs.writeFileSync(temporary, text);
+  fs.renameSync(temporary, file);
+}
 fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ argv, env: process.env }) + "\n");
 const plan = JSON.parse(fs.readFileSync(path.join(dir, "plan.json"), "utf8"));
 const store = path.join(dir, "schedules.json");
@@ -100,7 +108,7 @@ if (answer.kind === "hang") {
   const then = answer.kind === "created-then" ? answer.then : null;
   const counter = path.join(dir, "counter");
   const n = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
-  fs.writeFileSync(counter, String(n));
+  put(counter, String(n));
   const id = (0xa0000000 + n).toString(16);
   const tz = value("--timezone");
   const row = {
@@ -113,8 +121,8 @@ if (answer.kind === "hang") {
     lastRunAt: null,
   };
   const kept = { ...row, prompt: argv[argv.length - 1].trim(), cwd: value("--cwd") };
-  if (answer.kind === "late") fs.writeFileSync(lateFile, JSON.stringify(kept));
-  else fs.writeFileSync(store, JSON.stringify([...schedules, kept]));
+  if (answer.kind === "late") put(lateFile, JSON.stringify(kept));
+  else put(store, JSON.stringify([...schedules, kept]));
   if (then === "hang" || answer.kind === "late") setInterval(() => {}, 1 << 30);
   else if (then === "not-json") process.stdout.write("Created schedule " + id + "\n");
   else if (then === "no-id") process.stdout.write(JSON.stringify({ ...row, id: undefined }) + "\n");
@@ -128,16 +136,23 @@ if (answer.kind === "hang") {
     if (!fs.existsSync(lateFile)) return;
     const late = JSON.parse(fs.readFileSync(lateFile, "utf8"));
     fs.rmSync(lateFile);
-    fs.writeFileSync(store, JSON.stringify([...JSON.parse(fs.readFileSync(store, "utf8")), late]));
+    put(store, JSON.stringify([...JSON.parse(fs.readFileSync(store, "utf8")), late]));
   }), answer.delayMs || 0);
 } else if (sub === "delete") {
-  fs.writeFileSync(store, JSON.stringify(schedules.filter((s) => s.id !== argv[2])));
+  put(store, JSON.stringify(schedules.filter((s) => s.id !== argv[2])));
   process.stdout.write(JSON.stringify({ id: argv[2], status: "deleted" }) + "\n");
 } else {
   process.stderr.write(JSON.stringify({ error: { code: "UNKNOWN", message: "unknown command" } }));
   process.exit(1);
 }
 `;
+
+/** Writes `text` to `file` through a temporary file renamed over it, as the fake's script does. */
+function put(file: string, text: string): void {
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, text);
+  renameSync(temporary, file);
+}
 
 /** Puts a fake `paseo` into `<dir>/bin` and returns how to steer and read it. */
 export function installFakePaseo(dir: string) {
@@ -154,10 +169,10 @@ export function installFakePaseo(dir: string) {
     ls: { kind: "paseo" },
     delete: { kind: "paseo" },
   };
-  writeFileSync(planFile, JSON.stringify(plan));
-  writeFileSync(storeFile, "[]");
+  put(planFile, JSON.stringify(plan));
+  put(storeFile, "[]");
   const schedules = (): ScheduleRow[] => JSON.parse(readFileSync(storeFile, "utf8")) as ScheduleRow[];
-  const keep = (rows: ScheduleRow[]) => writeFileSync(storeFile, JSON.stringify(rows));
+  const keep = (rows: ScheduleRow[]) => put(storeFile, JSON.stringify(rows));
   return {
     bin,
     /** The PATH with the fake first. */
@@ -165,7 +180,7 @@ export function installFakePaseo(dir: string) {
     /** How the fake answers `schedule <sub>` from now on. */
     answer(sub: "create" | "ls" | "delete", answer: CliAnswer) {
       plan[sub] = answer;
-      writeFileSync(planFile, JSON.stringify(plan));
+      put(planFile, JSON.stringify(plan));
     },
     /** Paseo's schedules as the fake keeps them, with their prompts. */
     schedules,
@@ -196,9 +211,10 @@ export function installFakePaseo(dir: string) {
     /** Every call so far, in order. */
     calls(): CliCall[] {
       if (!existsSync(callsFile)) return [];
+      // The piece after the last line feed is a call still being appended, or nothing.
       return readFileSync(callsFile, "utf8")
         .split("\n")
-        .filter((line) => line !== "")
+        .slice(0, -1)
         .map((line) => JSON.parse(line) as CliCall);
     },
   };

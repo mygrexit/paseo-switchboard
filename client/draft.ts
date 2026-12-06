@@ -207,8 +207,8 @@ function namesOf(ids: readonly string[], self: string, name: (projectId: string)
 
 /**
  * One line about a project's stages 2 and 3: the projects it may message and receives from (by pair rule, itself
- * left out), its own-project switch, and stage 3 with its recorded agent schedules (`recorded`, null when they
- * could not be read) of the cap.
+ * left out), its own-project switch, and stage 3 with the number of its agent schedules in Paseo's list (`recorded`,
+ * null when the list could not be read) of the cap.
  */
 export function projectSummary(values: Settings, projectId: string, name: (projectId: string) => string, recorded: number | null): string {
   const to = values.pairs.filter((rule) => rule.fromProject === projectId).map((rule) => rule.toProject);

@@ -120,6 +120,12 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   by: no read of `server/reads.ts` rejects for a failed or late call; each answers a type with a "not read" case
   that carries the error, so a caller cannot reach the value without handling it (#146). Enforced by: the types,
   and the tests of both instances (`test/message.test.ts`, `test/identity.test.ts`).
+- **Half-written file read by a test** (#147: the fake `paseo` rewrote its schedule store, plan, counter and
+  late-create file in place, and one run failed with "Unexpected end of JSON input"): a test or another call of a
+  fake reads a file another process is still writing. Impossible by: every file the fake `paseo` and its host side
+  rewrite goes through `put`, a temporary file in the same folder renamed over the target; `calls()` reads only
+  the lines of `calls.jsonl` that ended (#147). The plugin's own files are written atomically already (GLOSSARY
+  "Private folder"); no other fake writes files. Enforced by: none (no test can make the race happen on purpose).
 
 ## README
 

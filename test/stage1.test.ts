@@ -368,7 +368,7 @@ test("a silent run without a workspace: only the agent is archived", async (t) =
   assert.deepEqual(archivedWorkspaces(host), []);
 });
 
-test("archiving never touches the project folder on disk", async (t) => {
+test("archiving a run and its workspace never touches the files on disk", async (t) => {
   const host = start(t);
   const folder = join(host.dir, "alpha");
   mkdirSync(folder);

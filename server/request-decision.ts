@@ -7,9 +7,10 @@
 // between a decision's reads and the write itself still slips through. Once the plugin stops, every
 // decision refuses. Every rule about time is decided on the decision's own decision time (GLOSSARY
 // "Write"): one read of the clock right after its last read, before anything else is awaited. Only
-// the rate limit keeps the request's arrival (`counted`). A decision's refusal names in its detail the
-// write it did not reach, except for the request's own body and, for a delete, a list that cannot be
-// read or an ID that is no agent schedule of the project.
+// the rate limit keeps the time the request was counted, when its turn in its project's queue came
+// (`counted`). A decision's refusal names in its detail the write it did not reach, except for the
+// request's own body and, for a delete, a list that cannot be read or an ID that is no agent schedule
+// of the project.
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import { pairRule, sameProjectAllowed, stage3Rules, type AgentScheduleRules, type PairRule, type PushLanguage, type Settings } from "../shared/settings";
@@ -37,7 +38,7 @@ export interface RequestContext extends CliDeps {
   reads: Reads;
   /** Whether the plugin has begun to stop. */
   stopped(): boolean;
-  /** This request in its project's rate window, counted at its arrival. */
+  /** This request in its project's rate window, counted when its turn in its project's queue came. */
   counted: Counted;
   /** The plugin's clock: each decision reads it once, after its last read, for its decision time. */
   clock(): Date;
