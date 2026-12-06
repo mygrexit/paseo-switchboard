@@ -71,9 +71,11 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   starts with "Switchboard" and ends in a hex digit), and the name reaches the CLI in the form Node passes on
   (`asArgument`, #100). Enforced by: the question "Round trip", and fakes that normalise as the cited Paseo
   0.18.2 sources do (`docs/agents/paseo-facts.md`; `test/fake-paseo.test.ts` and `test/fake-host.test.ts`, #108).
-- **One command, two success criteria** (the schedule delete in #100): call sites of one CLI command count
-  different answers as success. Impossible by: one function per CLI command (`deleteInPaseo`). Enforced by: none
-  yet.
+- **One command, two success criteria** (the schedule delete in #100, the schedule create's ID read by its flow
+  until #130): call sites of one CLI command count different answers as success. Impossible by: one function per
+  CLI command that runs it and decides from its answer whether it succeeded (`createSchedule`, `deleteInPaseo`,
+  `readListed`). Enforced by: `check:rules` rule 4 (#130): `runPaseo(` is called only in `server/writes.ts` and
+  in `readListed`.
 - **Error text outside `server/texts.ts`** (#81, #87, and in #126 the workspace archive's error from Paseo's own
   error string, the listener's from `String(error)`, the store's refusals and the incomplete agent list without a
   code): a log line or error carries text from an error message or is built elsewhere. Impossible by: the plugin
@@ -113,3 +115,6 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
 - Every write is made in `server/writes.ts`. Elsewhere in `server/` and `shared/`, no call of `.archive(`,
   `.send(`, `.setMetadata(` or `agents.create(`, and no CLI argument list that names `schedule` then `create` or
   `delete`.
+- Each CLI command has one function that decides whether it succeeded. In `server/` and `shared/`, `runPaseo(` is
+  called only in `server/writes.ts` and in `readListed` (`server/agent-schedules.ts`), the reader of Paseo's
+  schedule list.

@@ -32,12 +32,6 @@ export interface CliDeps {
   limits: CliLimits;
 }
 
-/** What stage 3 needs: the CLI, the secret its marks are signed with, and the unclear creates. */
-export interface Stage3Deps extends CliDeps {
-  secret: Buffer;
-  unclear: UnclearCreates;
-}
-
 /** A schedule whose mark verifies: Paseo's row, the project the mark names, its random value and its expiry. */
 export interface AgentSchedule {
   listed: ListedSchedule;

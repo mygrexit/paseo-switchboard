@@ -1,6 +1,6 @@
 // CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only, and
 // the settings page through its pure draft module `client/draft` only; log lines and errors are built in
-// `server/texts.ts` only; every write is made in `server/writes.ts`.
+// `server/texts.ts` only; every write is made in `server/writes.ts`; `runPaseo` runs only there and in `readListed`.
 // The script runs as a child process against a fixture tree; a test may not import it (that is the rule).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -265,15 +265,50 @@ for (const [what, line] of [
   });
 }
 
-test("reads stay allowed outside server/writes.ts: a CLI list or inspect, an agent refresh, a comment that names a write", (t) => {
+// Since #130 a CLI list is allowed only in readListed (rule 4), so the list sits there.
+test("reads stay allowed outside server/writes.ts: the CLI list in readListed, an agent refresh, a comment that names a write", (t) => {
   const result = checkTree(t, {
+    "server/agent-schedules.ts": LIST_READER,
     "server/x.ts": [
-      'await runPaseo(["schedule", "ls", "--json"], env, limits);',
-      'await runPaseo(["schedule", "inspect", id, "--json"], env, limits);',
       "await paseo.agents.ref(id).refresh();",
       "// agent.archive() is made in server/writes.ts",
       "",
     ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
+
+// Rule 4: each CLI command has one function that decides whether it succeeded (issue #130). `runPaseo(` is called
+// only in server/writes.ts and in `readListed` of server/agent-schedules.ts, the reader of Paseo's schedule list.
+const LIST_READER = [
+  'import { runPaseo } from "./cli";',
+  "export async function readListed(deps: CliDeps): Promise<Listed> {",
+  '  const result = await runPaseo(["schedule", "ls", "--json"], deps.env, deps.limits);',
+  "  return result;",
+  "}",
+  "",
+].join("\n");
+
+for (const [what, file, content, line] of [
+  ["a CLI list in another module", "server/x.ts", 'await runPaseo(["schedule", "ls", "--json"], env, limits);', 2],
+  ["a CLI inspect in another module", "shared/x.ts", 'await runPaseo(["schedule", "inspect", id, "--json"], env, limits);', 2],
+  ["a call in server/texts.ts", "server/texts.ts", "await runPaseo(args, env, limits);", 2],
+  ["a call with its arguments on the next line", "server/x.ts", "await runPaseo(\n  args, env, limits);", 2],
+  ["a call in server/agent-schedules.ts outside readListed", "server/agent-schedules.ts", `${LIST_READER}export const inspect = () => runPaseo(["schedule", "inspect", id], env, limits);`, 7],
+] as const) {
+  test(`outside server/writes.ts and readListed, ${what} is refused`, (t) => {
+    const result = checkTree(t, { [file]: `export const x = 1;\n${content}\n` });
+    assert.equal(result.ok, false);
+    assert.match(result.stderr, new RegExp(`${file.replace(".", "\\.")}:${line}: .*runPaseo`));
+  });
+}
+
+test("runPaseo( in server/writes.ts, in readListed, its definition and its import are allowed", (t) => {
+  const result = checkTree(t, {
+    "server/writes.ts": 'export const a = () => runPaseo(["schedule", "delete", id, "--json"], env, limits);\n',
+    "server/agent-schedules.ts": LIST_READER,
+    "server/cli.ts": "export function runPaseo(args: readonly string[], env: NodeJS.ProcessEnv, limits: CliLimits): Promise<CliResult> {\n  return run(args);\n}\n",
+    "server/x.ts": 'import { runPaseo } from "./cli";\n// runPaseo(args) is called in server/writes.ts\nexport const y = 1;\n',
   });
   assert.ok(result.ok, result.stderr);
 });
