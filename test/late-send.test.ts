@@ -1,6 +1,7 @@
 // A message discarded after its thread record was written, and a send of its framing that Paseo
 // completes after the plugin's time limit; issue #42. Paseo cannot cancel a call: the late send may
-// still reach the discarded agent. Real HTTP requests to 127.0.0.1 on a fake host.
+// still reach the discarded agent. A create that completes after its limit, issue #126: the agent
+// appears after the request was refused. Real HTTP requests to 127.0.0.1 on a fake host.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginDeps } from "../server/plugin";
@@ -72,6 +73,24 @@ test("if the archive after a late send fails, that is logged with a fixed word a
   host.fail.archiveAgent = false;
   host.late.send = false;
   assert.equal((await message()).status, 202);
+});
+
+test("an agent create that completes after its time limit: the agent is archived once it appears, and that is logged", async (t) => {
+  const { host, message } = await ready(t, { limits: { paseoCallMs: LIMIT_MS, paseoCreateMs: LIMIT_MS } });
+  host.late.create = true;
+  assert.equal((await message()).status, 404);
+  assert.deepEqual(archives(host), [], "no agent yet");
+  const before = host.logs.length;
+
+  host.releaseCreates();
+  await waitFor(() => archives(host).length === 1, "the archive after the late create");
+  assert.deepEqual(archives(host), ["created-1"]);
+  assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
+  await waitFor(() => host.logs.length > before, "the log line");
+  const lines = host.logs.slice(before);
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(lines[0]!, /^switchboard: agent created-1 was created for a message after the time limit and was archived$/);
+  assert.deepEqual(host.ops("agent.send"), [], "nothing sent into it");
 });
 
 /** The ways a message is discarded after its thread record was written. */

@@ -5,7 +5,7 @@
 // must not keep is archived. Nothing in the request affects the agent's configuration.
 import type { DecisionContext } from "./request-decision";
 import type { Sender } from "./requests";
-import { RESPONSES, type DecisionReason, type Response } from "./texts";
+import { RESPONSES, detailText, type DecisionReason, type Response } from "./texts";
 import { createMessageAgent, discardMessageAgent, sendMessage, writeThreadRecord } from "./writes";
 
 export interface MessageDeps {
@@ -37,7 +37,7 @@ export async function newMessage(deps: MessageDeps, sender: Sender, to: unknown,
       response: refusal.response,
       targetProject: made.targetProject,
       reason: refusal.reason,
-      detail: refusal.detail === null ? discarded : `${refusal.detail}; ${discarded}`,
+      detail: detailText.joined([refusal.detail, discarded]),
     };
   };
 

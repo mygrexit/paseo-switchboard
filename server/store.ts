@@ -25,7 +25,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { storeText } from "./texts";
+import { storeError } from "./texts";
 
 const SECRET_FILE = "secret";
 const INSTALLATION_FILE = "installation-id";
@@ -54,15 +54,12 @@ export interface PrivateStore {
   /** Stores the hash of a new service token, replacing the old one. */
   setTokenHash(hash: Buffer): void;
 }
-/** Thrown for any folder or file the plugin refuses; the message names no secret. */
-export class StoreRefused extends Error {}
-
 /** Makes sure `dir` is a real folder of `uid` that only its owner can open. */
 function ensurePrivateDir(dir: string, uid: number | undefined): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const st = lstatSync(dir);
-  if (st.isSymbolicLink() || !st.isDirectory()) throw new StoreRefused(storeText.notAFolder(dir));
-  if (uid !== undefined && st.uid !== uid) throw new StoreRefused(storeText.otherUser(dir, st.uid));
+  if (st.isSymbolicLink() || !st.isDirectory()) throw storeError.notAFolder(dir);
+  if (uid !== undefined && st.uid !== uid) throw storeError.otherUser(dir, st.uid);
   if ((st.mode & 0o777) !== 0o700) chmodSync(dir, 0o700);
 }
 
@@ -73,13 +70,13 @@ function readPrivate(path: string, uid: number | undefined): string | null {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    if ((error as NodeJS.ErrnoException).code === "ELOOP") throw new StoreRefused(storeText.symlink(path));
+    if ((error as NodeJS.ErrnoException).code === "ELOOP") throw storeError.symlink(path);
     throw error;
   }
   try {
     const st = fstatSync(fd);
-    if (!st.isFile()) throw new StoreRefused(storeText.notAFile(path));
-    if (uid !== undefined && st.uid !== uid) throw new StoreRefused(storeText.otherUser(path, st.uid));
+    if (!st.isFile()) throw storeError.notAFile(path);
+    if (uid !== undefined && st.uid !== uid) throw storeError.otherUser(path, st.uid);
     if ((st.mode & 0o777) !== 0o600) fchmodSync(fd, 0o600);
     return readFileSync(fd, "utf8");
   } finally {
@@ -117,13 +114,13 @@ function readOrCreate(path: string, uid: number | undefined, valid: RegExp, crea
     writePrivate(path, value);
     return value;
   }
-  if (!valid.test(existing)) throw new StoreRefused(storeText.malformed(path));
+  if (!valid.test(existing)) throw storeError.malformed(path);
   return existing;
 }
 
 /**
  * Opens the private folder, creating it and its secret and installation ID on first start. Throws
- * `StoreRefused` (or a file-system error) when the folder cannot be used safely.
+ * an error of `storeError` (or a file-system error) when the folder cannot be used safely.
  */
 export function openPrivateStore(dir: string, uid: number | undefined): PrivateStore {
   ensurePrivateDir(dir, uid);
@@ -131,7 +128,7 @@ export function openPrivateStore(dir: string, uid: number | undefined): PrivateS
   const installationId = readOrCreate(join(dir, INSTALLATION_FILE), uid, INSTALLATION_ID, () => randomUUID());
   const tokenPath = join(dir, TOKEN_HASH_FILE);
   const storedHash = readPrivate(tokenPath, uid);
-  if (storedHash !== null && !HEX_32.test(storedHash)) throw new StoreRefused(storeText.malformed(tokenPath));
+  if (storedHash !== null && !HEX_32.test(storedHash)) throw storeError.malformed(tokenPath);
   let tokenHash = storedHash === null ? null : Buffer.from(storedHash, "hex");
   return {
     secret,

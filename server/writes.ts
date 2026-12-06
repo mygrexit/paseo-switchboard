@@ -70,6 +70,7 @@ import {
   log,
   messageText,
   nonceFor,
+  paseoError,
   replyText,
   requestError,
   requestText,
@@ -194,7 +195,7 @@ export async function archiveRunWorkspace(
   }
   try {
     const result = await within(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs);
-    if (result.error) return { kind: "failed", workspaceId, error: new Error(result.error) };
+    if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };
     return { kind: "archived", workspaceId };
   } catch (error) {
     return { kind: "failed", workspaceId, error };
@@ -216,8 +217,8 @@ export interface WriteRefused {
  * which write it did not reach (not for a refused body).
  */
 function refusedAt(refusal: Refusal, write: WriteKind): WriteRefused {
-  const parts = [refusal.detail ?? null, refusal.body ? null : detailText.refusedAt(write)].filter((part) => part !== null);
-  return { ok: false, reason: refusal.reason, response: refusal.response, detail: parts.length === 0 ? null : parts.join("; ") };
+  const detail = detailText.joined([refusal.detail ?? null, refusal.body ? null : detailText.refusedAt(write)]);
+  return { ok: false, reason: refusal.reason, response: refusal.response, detail };
 }
 
 const failed = (reason: DecisionReason, detail: string | null): WriteRefused => ({ ok: false, reason, response: RESPONSES.notFound, detail });
@@ -262,20 +263,34 @@ export async function createMessageAgent(
   try {
     return { ok: true, made: { agentId: idOf(await within(creating, paseoCreateMs)), targetProject, rule } };
   } catch (error) {
-    // Detached, so it must never reject: an unhandled rejection would end the daemon's plugin process.
-    void creating
-      .then(async (late) => {
-        const lateId = idOf(late);
-        try {
-          await within(ctx.paseo.agents.ref(lateId).archive(), ctx.paseoCallMs);
-          log(requestText.lateAgent(lateId, null));
-        } catch (archiveError) {
-          log(requestText.lateAgent(lateId, archiveError));
-        }
-      })
-      .catch(() => undefined);
+    archiveWhenLate(ctx, creating, idOf, requestText.lateAgent);
     return { ...failed("create-failed", detailText.error(error)), targetProject };
   }
+}
+
+/**
+ * A call into a message's agent that completed after its time limit, when the request was already
+ * refused: once `call` completes, archives the agent `agentOf` names and logs the outcome with `line`.
+ * A call that fails, or an answer without an agent, ends it without a line. Detached, so it never
+ * rejects: an unhandled rejection would end the daemon's plugin process.
+ */
+function archiveWhenLate<T>(
+  ctx: DecisionContext,
+  call: Promise<T>,
+  agentOf: (completed: T) => string,
+  line: (agentId: string, error: unknown | null) => string,
+): void {
+  void call
+    .then(async (completed) => {
+      const agentId = agentOf(completed);
+      try {
+        await within(ctx.paseo.agents.ref(agentId).archive(), ctx.paseoCallMs);
+        log(line(agentId, null));
+      } catch (archiveError) {
+        log(line(agentId, archiveError));
+      }
+    })
+    .catch(() => undefined);
 }
 
 /** The message decided again for the agent it created: placed in the target project, target and rule unchanged. */
@@ -323,17 +338,7 @@ export async function sendMessage(ctx: DecisionContext, request: MessageRequest,
     await within(sending, ctx.paseoCallMs);
     return null;
   } catch (error) {
-    // Detached, so it must never reject.
-    void sending
-      ?.then(async () => {
-        try {
-          await within(ctx.paseo.agents.ref(agentId).archive(), ctx.paseoCallMs);
-          log(requestText.lateSend(agentId, null));
-        } catch (archiveError) {
-          log(requestText.lateSend(agentId, archiveError));
-        }
-      })
-      .catch(() => undefined);
+    if (sending !== undefined) archiveWhenLate(ctx, sending, () => agentId, requestText.lateSend);
     return failed("send-failed", detailText.error(error));
   }
 }
@@ -343,21 +348,21 @@ export async function sendMessage(ctx: DecisionContext, request: MessageRequest,
  * An agent that holds its thread record loses it first: Paseo may open an archived agent again (a
  * send that completes after its time limit), and without the record it can never reply.
  */
-export async function discardMessageAgent(ctx: DecisionContext, agentId: string, recorded: boolean): Promise<string> {
-  let removal = "";
+export async function discardMessageAgent(ctx: DecisionContext, agentId: string, recorded: boolean): Promise<string | null> {
+  let removal: string | null = null;
   if (recorded) {
     try {
       await within(ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }), ctx.paseoCallMs);
     } catch (error) {
       // The archive below still runs.
-      removal = `${detailText.recordNotRemoved(agentId, error)}; `;
+      removal = detailText.recordNotRemoved(agentId, error);
     }
   }
   try {
     await within(ctx.paseo.agents.ref(agentId).archive(), ctx.paseoCallMs);
-    return `${removal}${detailText.archived(agentId)}`;
+    return detailText.joined([removal, detailText.archived(agentId)]);
   } catch (error) {
-    return `${removal}${detailText.notArchived(agentId, error)}`;
+    return detailText.joined([removal, detailText.notArchived(agentId, error)]);
   }
 }
 

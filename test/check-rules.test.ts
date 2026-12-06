@@ -1,5 +1,5 @@
 // CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only, and
-// the settings page through its pure draft module `client/draft` only; an error text is a literal in
+// the settings page through its pure draft module `client/draft` only; log lines and errors are built in
 // `server/texts.ts` only; every write is made in `server/writes.ts`.
 // The script runs as a child process against a fixture tree; a test may not import it (that is the rule).
 import { test } from "node:test";
@@ -114,7 +114,7 @@ for (const [what, line] of [
   });
 }
 
-test("error texts as literals in server/texts.ts, passed on by name elsewhere, are allowed", (t) => {
+test("error classes and errors with literal texts in server/texts.ts are allowed", (t) => {
   const result = checkTree(t, {
     "server/texts.ts": [
       'export const text = { incomplete: "The list is incomplete" };',
@@ -124,11 +124,19 @@ test("error texts as literals in server/texts.ts, passed on by name elsewhere, a
       "  }",
       "}",
       'export const refused = () => Error("refused");',
+      "export const wrapped = (why: string) => new Refused(why);",
       "",
     ].join("\n"),
+  });
+  assert.ok(result.ok, result.stderr);
+});
+
+// Rule 2 widened (issue #126): outside server/texts.ts no error is built at all, whatever its argument.
+test("error texts from server/texts.ts, built into an error elsewhere, are refused at each line", (t) => {
+  const result = checkTree(t, {
     "server/x.ts": [
       'import { text } from "./texts";',
-      "// new Error(\"in a comment\")",
+      '// new Error("in a comment")',
       "export class IncompleteListError extends Error {",
       "  constructor() {",
       "    super(text.incomplete);",
@@ -136,6 +144,43 @@ test("error texts as literals in server/texts.ts, passed on by name elsewhere, a
       "}",
       "export const again = (error: unknown) => new Error(String(error));",
       "export const plain = () => Error(text.incomplete);",
+      "",
+    ].join("\n"),
+  });
+  assert.equal(result.ok, false);
+  for (const line of [3, 5, 8, 9]) assert.match(result.stderr, new RegExp(`server/x\\.ts:${line}: `), `line ${line}`);
+  assert.doesNotMatch(result.stderr, /server\/x\.ts:2: /, "a comment");
+});
+
+for (const [what, line] of [
+  ["new of a class whose name ends in Error, with a variable", "throw new Error(reason);"],
+  ["new of a class whose name ends in Refused, with a text from server/texts.ts", "throw new StoreRefused(storeText.malformed(path));"],
+  ["new of such a class without arguments", "throw new IncompleteListError();"],
+  ["new of such a class on the line after new", "throw new\n  TypeError(reason);"],
+  ["a call of a name that ends in Error, with a variable", "throw TypeError(reason);"],
+  ["a call of a name that ends in Refused, without arguments", "throw storeRefused();"],
+  ["extends Error", "export class Refused extends Error {}"],
+  ["super( with a variable", "class A extends B { constructor(why: string) { super(why); } }"],
+  ["super( without arguments", "class A extends B { constructor() { super(); } }"],
+] as const) {
+  test(`outside server/texts.ts, ${what} is refused`, (t) => {
+    for (const file of ["server/x.ts", "shared/x.ts"]) {
+      const result = checkTree(t, { [file]: `export const x = 1;\n${line}\n` });
+      assert.equal(result.ok, false, file);
+      assert.match(result.stderr, new RegExp(`${file.replace(".", "\\.")}:2: .*server/texts\\.ts`), file);
+    }
+  });
+}
+
+test("outside server/texts.ts, a factory of server/texts.ts, an instanceof check and a type that names an error class are allowed", (t) => {
+  const result = checkTree(t, {
+    "server/x.ts": [
+      'import { requestError } from "./texts";',
+      "export const a = () => { throw requestError.noAgentId(); };",
+      "export const b = (error: unknown) => error instanceof Error;",
+      "export const c = (error: unknown) => (error as NodeJS.ErrnoException).code;",
+      "export let d: TypeError | null = null;",
+      "export const e = (error: unknown) => errorCode(error);",
       "",
     ].join("\n"),
   });
