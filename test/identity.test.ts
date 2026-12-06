@@ -100,7 +100,7 @@ test("every refusal gets the same 404 body as an identified request", async (t) 
   addAgent(host, "archived-1", ALPHA, { archivedAt: "2026-12-04T09:00:00.000Z" });
   addAgent(host, "homeless-1", null);
   const otherSecret = randomBytes(32);
-  const foreignBadge = createHmac("sha256", otherSecret).update(`${stored(host).installationId}:agent-1`).digest("hex");
+  const foreignBadge = createHmac("sha256", otherSecret).update(JSON.stringify(["badge", "agent-1"])).digest("hex");
   const identified = await post();
   const refusals: Record<string, Reply> = {
     "no service token": await post({ authorization: undefined }),
