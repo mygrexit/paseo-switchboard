@@ -33,10 +33,21 @@ itself. Push is on per schedule and can be switched off there; push texts are in
 
 Stages 2 and 3 are for projects that run apart, in separate containers or as separate users. They need
 [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way
-to the listener, and a network path from its proxy to the listener. You set the listen address (the IP address
-of one interface), the port and the service token Agent Vault attaches, and, in each project's dialog under
-**Projects**, which projects it may message and its rules for schedules. Details are in the
+to the listener, and a protected network path from its proxy to the listener. You set the listen address (the IP
+address of one interface), the port and the service token Agent Vault attaches, and, in each project's dialog
+under **Projects**, which projects it may message and its rules for schedules. Details are in the
 [README](https://github.com/mygrexit/paseo-switchboard#readme).
+
+**The path to the listener must be protected.** The listener speaks plain HTTP and has no TLS of its own. Every
+request carries the service token and the agent's badge, and both can be used again by whoever reads them: the
+token until you change it, the badge for as long as that agent is open. So keep the hop from Agent Vault's proxy
+to the listener either
+
+- on the same host: run the proxy on the daemon's host and set the listen address to `127.0.0.1`; or
+- inside an encrypted tunnel (for example WireGuard or Tailscale): set the listen address to the host's address
+  in that tunnel.
+
+Never set the listen address to an address on a shared network such as a LAN or a public interface.
 
 ## Data access and permissions
 
@@ -62,9 +73,10 @@ It runs the `paseo` CLI for schedules only, without a shell and without an agent
   the settings page. A schedule without Switchboard's signed mark is never deleted.
 
 **Network.** Switchboard makes no outgoing network requests of its own. Stage 1 opens no port. While stage 2 is
-on, Switchboard runs a plain HTTP listener on the address and port you set (one interface, never a wildcard).
-Every request needs the service token, the agent's ID and its badge, an HMAC of the agent's ID with
-Switchboard's secret. Requests are limited per project and hour (6 by default).
+on, Switchboard runs a plain HTTP listener on the address and port you set (one interface, never a wildcard);
+it does not encrypt, which is why **Setup** asks for a protected path to it. Every request needs the service
+token, the agent's ID and its badge, an HMAC of the agent's ID with Switchboard's secret. Requests are limited
+per project and hour (6 by default).
 
 **Where text goes.** A message, a reply or a schedule's prompt that an agent sends becomes input to another
 agent (the agent started for the message, the agent that sent it, or the schedule's runs), and so reaches that

@@ -8,6 +8,19 @@ Turned on under **Settings → Switchboard → Messages between projects**, stag
 its own badge in `SWITCHBOARD_BADGE` (agents already open get it only once Paseo opens them again) and listens on
 the address (the IP address of one interface) and port set there; if it cannot, the **Listener** line says why.
 
+## The path to the listener
+
+The listener speaks plain HTTP and has no TLS of its own. Every request carries the service token and the agent's
+badge, and both can be used again by whoever reads them: the token until you change it, the badge for as long as
+that agent is open. The hop from Agent Vault's proxy to the listener must therefore stay
+
+- on the same host: the proxy runs on the daemon's host and the listen address is `127.0.0.1`; or
+- inside an encrypted tunnel (for example WireGuard or Tailscale): the listen address is the host's address in
+  that tunnel.
+
+Never set the listen address to an address on a shared network such as a LAN or a public interface. Switchboard
+cannot tell what kind of network an address belongs to, so it does not check this.
+
 ## Headers
 
 A request needs the service token set on that page (`Authorization: Bearer …`), the agent's ID in
