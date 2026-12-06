@@ -9,14 +9,31 @@ stands in for the integration branch, and no merger is needed.
 1. Order the tickets so every ticket comes after the tickets it builds on.
 2. Per ticket, one implementer in its own worktree. Its branch starts at the previous ticket's branch (`main`
    for the first). It writes the pull request text to `tmp/pr/<branch>.md` in its own worktree, pushes the
-   branch, and ends its report with a handoff entry. Done when the branch is pushed and its checks are green.
+   branch, and ends its report with a handoff entry. Done when the branch is pushed, its checks are green, and
+   the GLOSSARY and the README say what its code does (see "GLOSSARY in step").
 3. The main agent copies the text to `tmp/pr/` of the main checkout, opens a draft pull request against `main`,
-   and appends the handoff entry to `tmp/notes/`. The next implementer starts on that branch.
+   and appends the handoff entry to `tmp/notes/`. The next implementer starts on that branch once the pull
+   request's CI is green and each GLOSSARY question of the report is decided on the owner side. A red CI goes
+   back to the branch that brought the failing code or test: fixed there and merged forward into every branch
+   built on it.
 4. After the last ticket, the code review runs over `main..<tip>`. Its findings become one more link, the
    review fixes. Then every pull request of the chain is marked ready (see `issue-tracker.md`).
 5. Once the owner merged the chain, delete its handoff entries from `tmp/notes/`. Anything in them that stays
    true and that the code does not say moves into the repo first (`testing.md`, `GLOSSARY.md`, a doc comment). A
-   class named in them or in a pull request text has its line in `CODING_STANDARDS.md` "Classes" by then.
+   class named in them or in a pull request text is in `CODING_STANDARDS.md` "Classes" by then, under the rule
+   at the top of that section.
+
+## GLOSSARY in step
+
+The GLOSSARY is normative, so it stays true at every link, not only after the review:
+
+- A link that changes behaviour searches the GLOSSARY and the README for the terms of that behaviour, not only
+  the entries its ticket names, and makes each sentence say what its code does. A sentence it leaves as it is,
+  because the ticket does not decide it, is a question in its report.
+- A link that puts GLOSSARY text in place ahead of the code (a glossary pass) checks every sentence it writes
+  against the code on its own tip. A sentence the code does not do yet names the link that builds it, in the Merge
+  Danger; every other sentence holds already, or the pass changes it.
+- The term test (`test/avoid-terms.test.ts`) covers the _Avoid_ lists; a new _Avoid_ entry gets its case there.
 
 ## Handoff entry
 
