@@ -10,7 +10,8 @@ are shorthand; write the commands out in full.
 
 ## Writing style
 
-Titles and bodies are in English, short and neutral, and describe the work only. No attribution lines, no
+Everything on GitHub is in English: issues, pull requests, comments and reports. Only the chat with the owner
+is in German. Titles and bodies are short and neutral, and describe the work only. No attribution lines, no
 mention of the tools that wrote the text. Write multi-line bodies to a file under `tmp/` and pass it with
 `-F body=@tmp/<file>.md`.
 
