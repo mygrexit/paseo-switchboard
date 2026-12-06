@@ -7,10 +7,10 @@ import type { NotListeningReason, listenerStatusRpc } from "../shared/rpc";
 import type { settingsDefinition } from "../shared/settings";
 import { BADGE_VARIABLE, badgeFor } from "./badge";
 import { createListener, listenTarget, type ListenTarget, type ListenerLimits } from "./listener";
+import type { ReadsModule } from "./reads";
 import { createRequestHandler, type RequestLimits } from "./requests";
 import type { PrivateStore } from "./store";
 import { listenerText, log, stage2Text } from "./texts";
-import { within } from "./within";
 
 type PaseoApi = PluginHookContext["paseo"];
 type OpenRequest = PluginHookRequests["agent.open.before"];
@@ -32,7 +32,9 @@ const notListening = (reason: NotListeningReason, code: string | null = null): L
 
 interface Stage2Deps {
   store: PrivateStore | null;
+  /** The settings document, for its changes; it is read through `reads`. */
   settings: PluginSettings<typeof settingsDefinition.schema>;
+  reads: ReadsModule;
   now: () => Date;
   limits: Stage2Limits;
   notifications: PluginNotifications;
@@ -60,7 +62,7 @@ export function createStage2(deps: Stage2Deps) {
       ? null
       : createRequestHandler({
           store,
-          settings: deps.settings,
+          reads: deps.reads,
           paseo: () => paseo,
           stopped: isStopped,
           now: deps.now,
@@ -75,15 +77,13 @@ export function createStage2(deps: Stage2Deps) {
    * listener status that says why.
    */
   async function wanted(): Promise<{ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }> {
-    let state;
-    try {
-      // A read that fails or runs over the limit counts as an invalid document; a late result is ignored.
-      state = await within(deps.settings.read(), deps.limits.paseoCallMs);
-    } catch {
+    // A read that fails or runs over the limit counts as an invalid document; a late result is ignored.
+    const state = await deps.reads.settings();
+    if (state.state === "unread") {
       log(stage2Text.settingsUnread);
       return { enabled: false, target: null, status: notListening("settings-unread") };
     }
-    if (state.status !== "ready") {
+    if (state.state === "invalid") {
       log(stage2Text.settingsInvalid);
       return { enabled: false, target: null, status: notListening("settings-invalid") };
     }

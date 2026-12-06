@@ -33,7 +33,8 @@ Everything else is minor and does not hold up a release.
 - **Bounds.** Does every limit the owner can set hold at its schema minimum and maximum, and every fixed limit of
   the plugin at its value?
 - **Time limit.** Does every call into Paseo or the `paseo` CLI end within a limit, and does a late result stay
-  without effect?
+  without effect? Reads need no reading: each has its limit inside `server/reads.ts`, and `check:rules` rule 5
+  keeps them there. The writes in `server/writes.ts` and the CLI calls are read one by one.
 - **Fail closed.** When the plugin cannot tell what state it is in, does it refuse rather than act?
 - **Round trip.** When the plugin sends a value to Paseo and later compares it with what Paseo returns, does it
   compare the value in the form Paseo stores it? And does the fake normalise it as the Paseo source cited in
@@ -94,6 +95,13 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   Paseo disposes its API before the cleanup, so later Paseo calls fail. Enforced by: the stop test in
   `test/listener.test.ts` and "a request under way when the plugin stops makes no write" in
   `test/decided-before-write.test.ts`.
+- **Read beside the one reader** (#131: stage 1 read its run with its own `refresh()` and took the placement's
+  `projectKey` itself, without the exact-ID check of the one agent lookup, so an ID Paseo resolved as a prefix
+  of another agent's was acted on as that agent; the time limit was wrapped by hand around every read): a read
+  of Paseo made apart from the one function for it misses that function's checks or its limit. Impossible by:
+  every Paseo read is a function of `server/reads.ts` with its checks and its time limit inside (#131).
+  Enforced by: `check:rules` rule 5 (#131) and the stage-1 test of an agent Paseo answers for with another ID
+  (`test/stage1.test.ts`).
 
 ## README
 
@@ -116,5 +124,8 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
   `.send(`, `.setMetadata(` or `agents.create(`, and no CLI argument list that names `schedule` then `create` or
   `delete`.
 - Each CLI command has one function that decides whether it succeeded. In `server/` and `shared/`, `runPaseo(` is
-  called only in `server/writes.ts` and in `readListed` (`server/agent-schedules.ts`), the reader of Paseo's
-  schedule list.
+  called only in `server/writes.ts` and in `readListed` (`server/reads.ts`), the reader of Paseo's schedule
+  list.
+- Every Paseo read is made in `server/reads.ts`, which gives each its time limit. Elsewhere in `server/` and
+  `shared/`, no call of `.refresh(`, `agents.list(`, `projects.list(`, `providers.snapshot(` or `settings.read(`,
+  and no `timeline.` access; `server/writes.ts` is no exception. A read through a renamed variable is not seen.

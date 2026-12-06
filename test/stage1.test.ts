@@ -428,6 +428,15 @@ test("when Paseo cannot be reached for the agent, nothing happens and the hook d
   assertUntouched(host);
 });
 
+test("when Paseo answers the run's lookup with another agent (an ID prefix), nothing more is read or written (fail closed)", async (t) => {
+  const host = start(t);
+  const other = addRun(host, { id: "run-1-other" });
+  // The event's agent is gone; its ID is a prefix of another silent run of the same enabled schedule.
+  await host.fire("agent.turn.after", turnAfter({ ...other, id: "run-1" }));
+  assert.deepEqual(host.calls, [{ op: "agent.refresh", id: "run-1" }]);
+  assertUntouched(host);
+});
+
 test("two turn.after events for the same run at once are handled once", async (t) => {
   const host = start(t);
   const run = addRun(host);

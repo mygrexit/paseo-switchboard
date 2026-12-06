@@ -3,26 +3,11 @@
 // handler that throws is answered by the handler's own catch (see `requests.ts`).
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, isIP } from "node:net";
+import type { Limits } from "./limits";
 import type { ListenerStatus } from "./stage2";
 import { errorCode, listenerError, listenerText, log } from "./texts";
 
-export interface ListenerLimits {
-  /** Time for a client to send its headers. */
-  headersTimeoutMs: number;
-  /** Time for a client to send its whole request. */
-  requestTimeoutMs: number;
-  /** How often Node checks the two timeouts above. */
-  checkIntervalMs: number;
-  /** Idle time before a kept-alive connection is closed. */
-  keepAliveTimeoutMs: number;
-}
-
-export const DEFAULT_LISTENER_LIMITS: ListenerLimits = {
-  headersTimeoutMs: 5_000,
-  requestTimeoutMs: 10_000,
-  checkIntervalMs: 1_000,
-  keepAliveTimeoutMs: 1_000,
-};
+export type ListenerLimits = Pick<Limits, "headersTimeoutMs" | "requestTimeoutMs" | "checkIntervalMs" | "keepAliveTimeoutMs">;
 
 export interface ListenTarget {
   address: string;
