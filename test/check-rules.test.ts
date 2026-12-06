@@ -1,7 +1,7 @@
 // CODING_STANDARDS.md "Checked by `npm run check:rules`": tests reach the plugin through `server/plugin` only, and
 // the settings page through its pure draft module `client/draft` only; log lines and errors are built in
 // `server/texts.ts` only; every write is made in `server/writes.ts`; `runPaseo` runs only there and in `readListed`; every
-// Paseo read is made in `server/reads.ts`.
+// Paseo read is made in `server/reads.ts`; `within(` is called only there and in `timedWrite`.
 // The script runs as a child process against a fixture tree; a test may not import it (that is the rule).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -337,4 +337,33 @@ for (const [what, line] of [
 test("a comment that names a read is allowed anywhere", (t) => {
   const result = checkTree(t, { "server/x.ts": "// agents.list( and settings.read( are made in server/reads.ts\nexport const y = 1;\n" });
   assert.ok(result.ok, result.stderr);
+});
+
+// Rule 6: every Paseo call gets its time limit in server/reads.ts or in the timed-write helper of server/writes.ts,
+// whose type requires the write's late handling (issue #145).
+const TIMED_WRITE = [
+  "function timedWrite<T>(call: Promise<T>, ms: number, late: LateHandling<T>): Promise<T> {",
+  "  const result = within(call, ms);",
+  "  return result;",
+  "}",
+  "",
+].join("\n");
+
+test("within( is refused outside server/reads.ts and the timed-write helper, and allowed in both", (t) => {
+  for (const [file, content, line] of [
+    ["server/x.ts", "await within(paseo.agents.ref(id).archive(), ms);", 2],
+    ["shared/x.ts", "await within(\n  call, ms);", 2],
+    ["server/writes.ts", `${TIMED_WRITE}export const late = () => within(agent.archive(), ms);`, 6],
+  ] as const) {
+    const result = checkTree(t, { [file]: `export const x = 1;\n${content}\n` });
+    assert.equal(result.ok, false, file);
+    assert.match(result.stderr, new RegExp(`${file.replace(".", "\\.")}:${line}: .*timedWrite`), file);
+  }
+  const allowed = checkTree(t, {
+    "server/writes.ts": TIMED_WRITE,
+    "server/reads.ts": "export const read = () => within(paseo.projects.list(), ms);\n",
+    "server/within.ts": "export function within<T>(promise: Promise<T>, ms: number): Promise<T> {\n  return promise;\n}\n",
+    "server/y.ts": 'import { within } from "./within";\n// within(call, ms) is called in server/writes.ts\nexport const y = 1;\n',
+  });
+  assert.ok(allowed.ok, allowed.stderr);
 });

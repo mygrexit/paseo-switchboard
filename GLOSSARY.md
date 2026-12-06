@@ -174,7 +174,8 @@ project name>", label `switchboard.from-project=<sender project ID>`, provider, 
 rule. It is created idle, without a prompt. Its thread record and its framed message (a queued send) are each
 written only when the message, decided again, still names the same target project under the same pair rule and
 the agent is open and placed there. If either is refused or fails, the agent is archived, after its thread
-record, once written, was removed. A send that completes after its time limit archives it again.
+record, once written, was removed. A record write that failed or ran over its time limit counts as written. A send
+that completes after its time limit archives it again.
 
 **Framing**:
 What wraps every text an agent gets through Switchboard. A message: the fixed line "Message from project <A> via

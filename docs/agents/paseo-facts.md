@@ -154,6 +154,11 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   `S/record-patch.ts:1-15`, `NM/client/dist/daemon-client-core.js:2070-2073`, `S/websocket-server.ts:2145`.
   VM: checked (#12, thread records and the stage-1 run record). Open, and nothing depends on it: whether `refresh()`
   right after `setMetadata` shows the write.
+- **One agent's changes run in order.** Paseo runs every change to one agent (metadata, archive, labels, mode and
+  more) in the order the calls reach it, each after the one before, and there is no cancel. So a thread record's
+  removal the plugin sends after a record write that ran over its time limit is applied after that write. Source:
+  `S/agent/agent-manager.ts:3303-3319` (`runLifecycleMutation`), `:2970` (`setMetadata`), `:2518`
+  (`archiveAgent`). VM: open. Fake: the late record test in `test/message.test.ts` keeps this order itself.
 - **Sending into an agent (`ref.send`).**
   - A send without `sourceAgentId` and with `activeTurnBehavior: "queue"` is queued: it waits behind a running
     turn or an open permission, which stays open (`clearPendingPermissions: false`).
@@ -287,3 +292,4 @@ Each item is described above under its fact.
 - The schedule push opens the settings screen. The report push reaches the phone and opens the run in the app.
 - The owner delete on the settings screen finishes within Paseo's 30 s.
 - Agents already open when stage 2 is switched on get no badge until Paseo opens them again.
+- A thread record's removal sent after a record write still under way is applied after it.

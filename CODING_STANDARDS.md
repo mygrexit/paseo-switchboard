@@ -15,6 +15,10 @@ Fixed before a release, each with its test:
 
 Everything else is minor and does not hold up a release.
 
+A finding is fixed only when it can realistically happen and then triggers a blocker, or when its fix cheaply makes
+a whole class of errors impossible. A constructed edge case without a realistic trigger is recorded as accepted (in
+`.out-of-scope/`, or a GLOSSARY sentence where the docs would promise more), not built.
+
 ## Questions for every diff
 
 - **The spec too.** Do the GLOSSARY definitions the diff relies on allow a blocker? Tests follow the spec and
@@ -28,13 +32,18 @@ Everything else is minor and does not hold up a release.
   call before it, by the same decision function as the flow's first decision, called in full and not a selection
   of its checks? Between those reads and the write lies nothing else. Another call there is a finding, also when
   the README names the window.
+- **Named premise.** Does every exception from the fresh decision name the premise it rests on where it is made?
+  An exception is a check left out, an earlier read kept, a write without a read, or a late result left alone. A
+  premise whose breach can realistically happen and then trigger a blocker gets a test that attacks it. Any other
+  breach is recorded as accepted. A premise about Paseo is a fact in `docs/agents/paseo-facts.md` with its source.
 - **Complete or unknown.** Does a read cut short by a limit (pages, candidates, time) count as unknown, so the
   plugin fails closed?
 - **Bounds.** Does every limit the owner can set hold at its schema minimum and maximum, and every fixed limit of
   the plugin at its value?
 - **Time limit.** Does every call into Paseo or the `paseo` CLI end within a limit, and does a late result stay
   without effect? Reads need no reading: each has its limit inside `server/reads.ts`, and `check:rules` rule 5
-  keeps them there. The writes in `server/writes.ts` and the CLI calls are read one by one.
+  keeps them there. A timed Paseo write goes through `timedWrite` in `server/writes.ts`, whose type requires its
+  late handling (a clean-up or a reason word); read that the reason holds. The CLI calls are read one by one.
 - **Fail closed.** When the plugin cannot tell what state it is in, does it refuse rather than act?
 - **Round trip.** When the plugin sends a value to Paseo and later compares it with what Paseo returns, does it
   compare the value in the form Paseo stores it? And does the fake normalise it as the Paseo source cited in
@@ -59,10 +68,13 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
 - **Recognised by resemblance** (#85, #98): the plugin acts on something because it looks like its own: fields
   the owner can reproduce, or the form of a value. Impossible by: a signed mark in the schedule's name, checked
   against `paseo schedule ls` (#115). Enforced by: the question "Own mark".
-- **Lost intent** (#83, #112): a write completes after the answer was lost or the process ended, and nothing
-  records it. Impossible by: stage 3 keeps no intent; Paseo's list is the truth, and a create with an unclear
-  outcome counts in memory until the list shows it (#115). Enforced by: none yet. Decided exception:
-  `.out-of-scope/message-agent-clean-up.md`.
+- **Lost intent** (#83, #112, and in #145 a thread record write over its limit that the discard did not remove):
+  a write completes after the answer was lost or the process ended, and nothing records it. Impossible by: stage 3
+  keeps no intent; Paseo's list is the truth, and a create with an unclear outcome counts in memory until the list
+  shows it (#115). Every timed Paseo write goes through `timedWrite`, whose type requires its late handling: a
+  clean-up when the call completes after its limit, or the reason word why none is needed (#145). Enforced by:
+  `check:rules` rule 6 (#145): `within(` is called only in `server/reads.ts` and in `timedWrite`. Decided
+  exception: `.out-of-scope/message-agent-clean-up.md`.
 - **Partial read taken as complete** (#84): a read cut short by a limit is used as if it had seen everything.
   Impossible by: the agent list throws when it does not end; the clean-up look of #84 went with #115. Enforced
   by: the question "Complete or unknown".
@@ -129,3 +141,5 @@ These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
 - Every Paseo read is made in `server/reads.ts`, which gives each its time limit. Elsewhere in `server/` and
   `shared/`, no call of `.refresh(`, `agents.list(`, `projects.list(`, `providers.snapshot(` or `settings.read(`,
   and no `timeline.` access; `server/writes.ts` is no exception. A read through a renamed variable is not seen.
+- Every Paseo call gets its time limit in `server/reads.ts` or in `timedWrite` (`server/writes.ts`), which requires a
+  write's late handling. Elsewhere in `server/` and `shared/`, `within(` is not called.
