@@ -76,7 +76,7 @@ to `hits.txt`; its `surface` pattern follows this list.
 5. **State.** `tmp/upstream-watch/state.json`: `{ "paseo": "<newest tag>", "checkedAt": "<ISO time>" }`;
    unchanged after `PASEO ERROR`.
 6. **Answer**, as your last message, after every tool call: exactly `silent` when nothing is reported;
-   otherwise the German report in the standard's layout ("A run", step 6), "Check not possible" as its `Q0`
+   otherwise the English report in the standard's layout ("A run", step 6), "Check not possible" as its `Q0`
    block.
 
 ## Keeping this skill current
