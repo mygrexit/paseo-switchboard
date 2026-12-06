@@ -1,7 +1,7 @@
-// GLOSSARY "_Avoid_" lists: the terms of code, tests, issues and logs. One test per avoided term, over every
-// file of `server/`, `shared/`, `client/`, `test/`, the README and `docs/*.md`, so every failing test names its
-// uses. Terms that are ordinary words elsewhere (folder, workspace, tag, effect, gate, pair) are matched only in
-// the phrases that misuse them. Identifiers are not renamed (`ProjectKey`, the client prop `recorded`), so the patterns
+// GLOSSARY "_Avoid_" lists: the terms of code, tests, issues and logs. One test per avoided term, over every file of
+// `server/`, `shared/`, `client/`, `test/`, the README, `OVERVIEW.md` and `docs/*.md`, so every failing test names its
+// uses. Terms that are ordinary words elsewhere (folder, workspace, tag, effect, gate, pair) are matched only in the
+// phrases that misuse them. Identifiers are not renamed (`ProjectKey`, the client prop `recorded`), so the patterns
 // match words, not identifiers. This file names the terms on purpose and is not read.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,9 +11,12 @@ import { join, relative } from "node:path";
 const ROOT = join(import.meta.dirname, "..");
 const SELF = relative(ROOT, import.meta.filename);
 
-/** Every file of the folders the terms hold for, relative to the repository, the README and `docs/*.md`. */
+/**
+ * Every file of the folders the terms hold for, relative to the repository, the README, `OVERVIEW.md` and
+ * `docs/*.md`.
+ */
 function files(): string[] {
-  const found = ["README.md"];
+  const found = ["README.md", "OVERVIEW.md"];
   for (const entry of readdirSync(join(ROOT, "docs"), { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith(".md")) found.push(join("docs", entry.name));
   }
