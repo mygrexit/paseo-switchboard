@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import type { FakeProject } from "./harness";
 import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
+import { clock } from "./stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -15,17 +16,6 @@ const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provid
 const B_TO_A = { fromProject: BETA.projectId, toProject: ALPHA.projectId, provider: "claude", model: "opus", mode: "plan" };
 
 const MINUTE = 60_000;
-
-/** A clock the test moves by hand. */
-function clock(start = NOW) {
-  let ms = Date.parse(start);
-  return {
-    now: () => new Date(ms),
-    advance(by: number) {
-      ms += by;
-    },
-  };
-}
 
 /**
  * Stage 2 on and listening with A → B and B → A allowed, a token set, agent-1 and agent-3 in Alpha,
@@ -57,11 +47,6 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
   const refusal = () => send(port, { headers: { ...headers(), authorization: "Bearer wrong" }, body: JSON.stringify({ to: "Beta", text: "x" }) });
   return { ...started, port, time, headers, message, allowed, refusal };
 }
-
-test("settings: rateLimitPerHour is 6 by default", async (t) => {
-  const { host } = await ready(t);
-  assert.equal(host.settingsDefinition().schema.parse({}).rateLimitPerHour, 6);
-});
 
 test("the seventh request of a sending project within an hour gets 429, and no agent is created for it", async (t) => {
   const { host, allowed } = await ready(t);
@@ -152,18 +137,34 @@ test("a restart resets the window", async (t) => {
   assert.equal((await first.allowed()).status, 202);
 });
 
-test("the limit follows the setting", async (t) => {
-  const { allowed } = await ready(t, { rateLimitPerHour: 2 });
-  assert.equal((await allowed()).status, 202);
-  assert.equal((await allowed()).status, 202);
-  assert.equal((await allowed()).status, 429);
-});
-
 test("at the lowest rate limit, 1 per hour, the second request of a project within the hour gets 429 and creates no agent", async (t) => {
   const { host, allowed } = await ready(t, { rateLimitPerHour: 1 });
   assert.equal((await allowed()).status, 202);
   assert.equal((await allowed()).status, 429);
   assert.equal(host.ops("agent.create").length, 1, "only the first request created an agent");
+});
+
+// Spec #1 "Stage 2: endpoint": the first check that fails decides, and the rate limit (check 8) comes before
+// the target and the thread record (check 9). Ticket #127.
+const WRITES = new Set(["agent.create", "agent.archive", "agent.send", "agent.setMetadata", "workspace.archive", "notifications.send"]);
+
+test("a message over the rate limit to a project Paseo does not list gets 429, before the project list is read, with no write", async (t) => {
+  const { host, message, allowed } = await ready(t);
+  for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
+  const listReads = host.ops("projects.list").length;
+  const writes = host.calls.filter((c) => WRITES.has(c.op)).length;
+  assert.equal((await message({ to: "Nowhere", text: "hello" })).status, 429);
+  assert.equal(host.ops("projects.list").length, listReads, "no project-list read");
+  assert.equal(host.calls.filter((c) => WRITES.has(c.op)).length, writes, "no write");
+});
+
+test("a reply over the rate limit from an agent without a thread record gets 429, with no write", async (t) => {
+  const { host, port, headers, allowed } = await ready(t);
+  for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
+  const writes = host.calls.filter((c) => WRITES.has(c.op)).length;
+  const reply = await send(port, { path: "/reply", headers: headers("agent-1"), body: JSON.stringify({ text: "a reply without a thread" }) });
+  assert.equal(reply.status, 429);
+  assert.equal(host.calls.filter((c) => WRITES.has(c.op)).length, writes, "no write");
 });
 
 test("requests from one sending project are handled one at a time; other projects are not held up", async (t) => {

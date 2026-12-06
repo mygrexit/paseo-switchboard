@@ -1,6 +1,7 @@
-node_modules/
+node_modules
 *.log
 .env
 CLAUDE.md
 tmp/
-.claude/
+.claude/*
+!.claude/skills/

@@ -100,7 +100,7 @@ test("every refusal gets the same 404 body as an identified request", async (t) 
   addAgent(host, "archived-1", ALPHA, { archivedAt: "2026-12-04T09:00:00.000Z" });
   addAgent(host, "homeless-1", null);
   const otherSecret = randomBytes(32);
-  const foreignBadge = createHmac("sha256", otherSecret).update(`${stored(host).installationId}:agent-1`).digest("hex");
+  const foreignBadge = createHmac("sha256", otherSecret).update(JSON.stringify(["badge", "agent-1"])).digest("hex");
   const identified = await post();
   const refusals: Record<string, Reply> = {
     "no service token": await post({ authorization: undefined }),
@@ -169,17 +169,6 @@ test("a wrong token or a wrong badge is refused without asking Paseo about the a
   assert.deepEqual(host.ops("agent.refresh"), []);
 });
 
-test("when Paseo fails to look up the agent, the answer is 404, it is logged, and the next request is served", async (t) => {
-  const { host, post } = await ready(t);
-  host.fail.refresh = true;
-  const failed = await post();
-  assert.equal(failed.status, 404);
-  assert.ok(host.logs.some((line) => line.includes("request failed, answered 404")), "the failure is logged");
-  host.fail.refresh = false;
-  assert.equal((await post()).status, 404);
-  assert.equal(identifiedLines(host).length, 1);
-});
-
 test("when Paseo does not answer the agent lookup in time, the answer is 404", async (t) => {
   const { host, post } = await ready(t, { limits: { paseoCallMs: 50 } });
   host.hang.refresh = true;
@@ -187,6 +176,18 @@ test("when Paseo does not answer the agent lookup in time, the answer is 404", a
   assert.notEqual(reply, "hung");
   assert.equal((reply as Reply).status, 404);
   assert.deepEqual(identifiedLines(host), []);
+});
+
+test("a request whose sender lookup fails is refused with a reason word in its one log line", async (t) => {
+  // GLOSSARY "Sender": a lookup that fails refuses; "Refusal by rule": the reason goes into the log.
+  const { host, post } = await ready(t);
+  host.fail.refresh = true;
+  const from = host.logs.length;
+  const answer = await post();
+  assert.equal(answer.status, 404);
+  const lines = host.logs.slice(from).filter((line) => line.includes("request"));
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(lines[0]!, /request refused \(lookup-failed\): 404/);
 });
 
 test("an agent becomes unidentifiable once archived, even with its correct badge", async (t) => {

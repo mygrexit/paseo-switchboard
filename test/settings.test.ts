@@ -62,7 +62,7 @@ test("the settings screen gets the schedule IDs seen on visible run agents, each
   addAgent(host, "run-1", { "paseo.schedule-id": "sched-b" });
   addAgent(host, "run-2", { "paseo.schedule-id": "sched-a" });
   addAgent(host, "run-3", { "paseo.schedule-id": "sched-b" });
-  addAgent(host, "chat-1", {});
+  addAgent(host, "agent-1", {});
   addAgent(host, "run-old", { "paseo.schedule-id": "sched-archived" }, { archivedAt: "2026-12-01T10:00:00.000Z" });
   addAgent(host, "helper", { "paseo.schedule-id": "sched-background" }, { background: true });
   addAgent(host, "run-blank", { "paseo.schedule-id": "  " });

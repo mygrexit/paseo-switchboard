@@ -14,16 +14,16 @@
 //     before its call, on new reads of everything its flow's rules rest on: the sender (GLOSSARY
 //     "Sender": it exists, is not archived and is placed in the project it was identified in), the
 //     recipient of a send and of a message's thread record (the agent the message created, open and
-//     placed in the target project; for a reply, the chat that sent the message, open and placed in
-//     the sending project), for a reply also the chat that sent the message when its count is written
-//     (open there or not open), and the settings (the route's rules allow the write; the owner's own
-//     delete needs only the settings read). Each of these reads answered, the last of each kind
+//     placed in the target project; for a reply, the thread's origin agent, open and placed in
+//     the sending project), for a reply also the origin agent when its count is written
+//     (open there or not open), and the settings (the route's rules allow the write); the owner's own
+//     delete needs only Paseo's schedule list, and no settings read (#129). Each of these reads answered, the last of each kind
 //     allows the write, and the flow made no other Paseo or CLI call between the first of them and
 //     the write. Writes that need no read, as `server/writes.ts` says: archiving an agent the same
 //     message request created, removing its thread record first, and the owner's push about a schedule
 //     the same request created. A write of stage 2 or 3 outside a request or the owner's delete
 //     violates I1; stage 1's writes are not part of the model.
-// I2  A thread takes at most 5 replies, and only from its holder, into the chat that sent its message.
+// I2  A thread takes at most 5 replies, and only from its holder, into its origin agent.
 // I3  At every schedule create, the project's agent schedules in Paseo are fewer than the cap of the
 //     settings read before it.
 // I4  Every 404 has the identity refusal's body; 400 only for a malformed body, 413 only for a body
@@ -39,7 +39,7 @@
 // counts it in memory (#115). A restart forgets that count (the README's remaining window), so the
 // model checks the cap at each create (I3), not the number of schedules Paseo holds afterwards.
 //
-// Before the events, Alpha's first chat creates one agent schedule through a request like any other,
+// Before the events, Alpha's first owner agent creates one agent schedule through a request like any other,
 // so that deletes find one.
 //
 // Two narrowings of I7, for agents the plugin cannot archive and nothing looks for later: an agent of
@@ -79,15 +79,15 @@ const projectById = (id: string | null | undefined) => PROJECT_KEYS.find((k) => 
 /** The names a message may be addressed to: every project's name before and after a rename. */
 export const TARGET_NAMES = ["Alpha", "Beta", "Beta Two", "Gamma", "Gamma Two"];
 
-/** The owner's chats: two in Alpha, one in Beta. */
-export const CHATS: Array<{ id: string; project: ProjectKey }> = [
-  { id: "chat-a1", project: "alpha" },
-  { id: "chat-a2", project: "alpha" },
-  { id: "chat-b1", project: "beta" },
+/** The owner agents (the owner's own, no message started them): two in Alpha, one in Beta. */
+export const OWNER_AGENTS: Array<{ id: string; project: ProjectKey }> = [
+  { id: "owner-a1", project: "alpha" },
+  { id: "owner-a2", project: "alpha" },
+  { id: "owner-b1", project: "beta" },
 ];
 
-const SCHEDULE_PAIR = { provider: "claude/sonnet", mode: "default" };
-const OTHER_PAIR = { provider: "claude/opus", mode: "default" };
+const SCHEDULE_PROVIDER_MODE = { provider: "claude/sonnet", mode: "default" };
+const OTHER_PROVIDER_MODE = { provider: "claude/opus", mode: "default" };
 /** The cron expressions requests use, with the shortest gap between two runs in minutes. */
 const CRONS = { daily: { cron: "0 9 * * *", minutes: 24 * 60 }, tight: { cron: "*/10 * * * *", minutes: 10 } };
 
@@ -124,7 +124,7 @@ const pair = (from: ProjectKey, to: ProjectKey, model = "sonnet"): Pair => ({
   model,
   mode: "plan",
 });
-const scheduleRules = (): ScheduleRules => ({ enabled: true, cap: 2, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [{ ...SCHEDULE_PAIR }] });
+const scheduleRules = (): ScheduleRules => ({ enabled: true, cap: 2, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [{ ...SCHEDULE_PROVIDER_MODE }] });
 
 export function initialDoc(port: number): Doc {
   return {
@@ -171,11 +171,11 @@ export type Change =
   | { k: "rate"; limit: number };
 
 export type ModelEvent =
-  /** `from` picks among the chats and the agents messages started so far. */
+  /** `from` picks among the owner agents and the agents messages started so far. */
   | { t: "message"; from: number; to: string; body: BodyKind }
-  /** `from` picks among the agents messages started, -1 the latest (a chat while there is none). */
+  /** `from` picks among the agents messages started, -1 the latest (an owner agent while there is none). */
   | { t: "reply"; from: number; body: BodyKind }
-  | { t: "schedule"; from: number; pair: "approved" | "other"; cron: "daily" | "tight"; expiry: "7d" | "60d"; body: "ok" | "bad" | "huge" }
+  | { t: "schedule"; from: number; providerMode: "approved" | "other"; cron: "daily" | "tight"; expiry: "7d" | "60d"; body: "ok" | "bad" | "huge" }
   | { t: "list"; from: number }
   /** `pick` picks among the schedules Paseo has, then an unknown ID. */
   | { t: "delete"; from: number; pick: number }
@@ -187,9 +187,9 @@ export type ModelEvent =
   | { t: "owner-list" }
   | { t: "rename"; project: "beta" | "gamma" }
   | { t: "remove"; project: "beta" | "gamma" }
-  /** The owner archives a chat or an agent a message started. */
+  /** The owner archives an owner agent or an agent a message started. */
   | { t: "archive"; agent: number }
-  /** A chat's turn starts or ends, with or without an open permission. */
+  /** An owner agent's turn starts or ends, with or without an open permission. */
   | { t: "turn"; agent: number; running: boolean; permission: boolean }
   | { t: "restart" };
 
@@ -200,7 +200,7 @@ export function describeEvent(e: ModelEvent): string {
     case "reply":
       return `reply from holder ${e.from} (${e.body} body)`;
     case "schedule":
-      return `schedule from sender ${e.from}: ${e.pair} pair, ${e.cron} cron, expiry ${e.expiry}, ${e.body} body`;
+      return `schedule from sender ${e.from}: ${e.providerMode} provider and mode, ${e.cron} cron, expiry ${e.expiry}, ${e.body} body`;
     case "list":
       return `list schedules from sender ${e.from}`;
     case "delete":
@@ -220,7 +220,7 @@ export function describeEvent(e: ModelEvent): string {
     case "archive":
       return `owner archives agent pick ${e.agent}`;
     case "turn":
-      return `chat ${e.agent}: running ${e.running}, permission ${e.permission}`;
+      return `owner agent ${e.agent}: running ${e.running}, permission ${e.permission}`;
     case "restart":
       return "the plugin restarts on the same data";
   }
@@ -275,7 +275,7 @@ interface AgentSeen {
 type WriteKind = "create-agent" | "write-record" | "send" | "count-reply" | "create-schedule" | "delete-schedule" | "owner-delete";
 
 /** A read a write's decision rests on: the sender, a recipient (by agent ID) or the settings. */
-type Need = { what: "sender" | "recipient" | "original"; id: string } | { what: "settings" };
+type Need = { what: "sender" | "recipient" | "origin"; id: string } | { what: "settings" } | { what: "list" };
 
 interface Exchange extends SweptExchange {
   n: number;
@@ -457,10 +457,10 @@ export class World {
       const p = PROJECTS[key];
       this.host.projects.set(p.id, { projectId: p.id, name: p.name, rootPath: p.root });
     }
-    for (const chat of CHATS) {
-      const p = PROJECTS[chat.project];
-      addAgent(this.host, chat.id, { id: p.id, name: p.name });
-      this.host.workspaces.get(`ws-${chat.id}`)!.cwd = p.root;
+    for (const owned of OWNER_AGENTS) {
+      const p = PROJECTS[owned.project];
+      addAgent(this.host, owned.id, { id: p.id, name: p.name });
+      this.host.workspaces.get(`ws-${owned.id}`)!.cwd = p.root;
     }
     // A port the system assigned, new for every run: a listener of an earlier run never meets it.
     this.port = await freePort();
@@ -468,13 +468,13 @@ export class World {
     this.startPlugin();
     await this.drive(() => true);
     // The body every refusal by rule must have: the identity refusal's.
-    const probe = this.request("probe", "POST", "/message", "chat-a1", "{}", "ok", { authorization: "Bearer wrong-token-for-the-probe" });
+    const probe = this.request("probe", "POST", "/message", "owner-a1", "{}", "ok", { authorization: "Bearer wrong-token-for-the-probe" });
     await this.drive(() => probe.settled);
     this.notFoundBody = probe.reply;
     if (probe.status !== 404) this.violate("model", `the identity refusal answered ${probe.status}`);
     // Alpha starts with one agent schedule, so that deletes find one: a create takes many calls, and
     // a schedule made during the run rarely exists yet when a delete picks its ID.
-    this.schedule({ t: "schedule", from: 0, pair: "approved", cron: "daily", expiry: "7d", body: "ok" });
+    this.schedule({ t: "schedule", from: 0, providerMode: "approved", cron: "daily", expiry: "7d", body: "ok" });
     const first = this.exchanges.at(-1)!;
     await this.drive(() => first.settled);
     if (first.status !== 202) this.violate("model", `the first agent schedule answered ${first.status}`);
@@ -521,7 +521,7 @@ export class World {
         return;
       }
       case "turn": {
-        const agent = this.host.agents.get(CHATS[e.agent % CHATS.length]!.id)!;
+        const agent = this.host.agents.get(OWNER_AGENTS[e.agent % OWNER_AGENTS.length]!.id)!;
         agent.running = e.running;
         agent.pendingPermissions = e.permission ? [{ id: "perm-1" }] : [];
         // As Paseo: messages queued behind the turn go in once it ended and nothing waits for the owner.
@@ -631,7 +631,7 @@ export class World {
   // ---- events ----
 
   private sender(pick: number): string {
-    const all = [...CHATS.map((c) => c.id), ...this.threads.keys()];
+    const all = [...OWNER_AGENTS.map((c) => c.id), ...this.threads.keys()];
     return all[pick % all.length]!;
   }
 
@@ -650,14 +650,14 @@ export class World {
 
   private reply(e: Extract<ModelEvent, { t: "reply" }>): void {
     const holders = [...this.threads.keys()];
-    const from = holders.length === 0 ? CHATS[0]!.id : e.from < 0 ? holders.at(-1)! : holders[e.from % holders.length]!;
+    const from = holders.length === 0 ? OWNER_AGENTS[0]!.id : e.from < 0 ? holders.at(-1)! : holders[e.from % holders.length]!;
     const n = this.requestCount + 1;
     this.request("reply", "POST", "/reply", from, this.text(e.body, n, "text"), e.body);
   }
 
   private schedule(e: Extract<ModelEvent, { t: "schedule" }>): void {
     const n = this.requestCount + 1;
-    const fields = { ...(e.pair === "approved" ? SCHEDULE_PAIR : OTHER_PAIR), cron: CRONS[e.cron].cron, expiresIn: e.expiry, name: `Model ${n}` };
+    const fields = { ...(e.providerMode === "approved" ? SCHEDULE_PROVIDER_MODE : OTHER_PROVIDER_MODE), cron: CRONS[e.cron].cron, expiresIn: e.expiry, name: `Model ${n}` };
     this.request("schedule", "POST", "/schedules", this.sender(e.from), this.text(e.body, n, "prompt", fields), e.body);
   }
 
@@ -773,9 +773,9 @@ export class World {
       case "approve": {
         const id = PROJECTS[c.project].id;
         const rules = (doc.agentSchedules[id] ??= { ...scheduleRules(), enabled: false });
-        const i = rules.allowed.findIndex((p) => p.provider === OTHER_PAIR.provider);
+        const i = rules.allowed.findIndex((p) => p.provider === OTHER_PROVIDER_MODE.provider);
         if (i >= 0) rules.allowed.splice(i, 1);
-        else rules.allowed.push({ ...OTHER_PAIR });
+        else rules.allowed.push({ ...OTHER_PROVIDER_MODE });
         break;
       }
       case "rate":
@@ -961,7 +961,7 @@ export class World {
     const at = `${ex ? `request #${ex.n}` : (rec.who?.what ?? "no flow")}: ${op}${rec.id ? ` ${rec.id}` : ""} (call ${rec.k})`;
     if (ex === undefined) {
       if (op === "cli delete" && rec.who?.what === "owner delete") return this.decided(rec, at, "owner-delete", undefined);
-      // Stage 1 writes markers, archives runs and pushes reports outside any request.
+      // Stage 1 writes run records, archives runs and pushes reports outside any request.
       if (op === "agent.setMetadata" || op === "agent.archive" || op === "notifications.send") return;
       return this.violate("I1", `${at}: a write of stage 2 or 3 outside any request`);
     }
@@ -994,7 +994,7 @@ export class World {
 
   /** The reads `kind` rests on (GLOSSARY "Write", "Sender", the route's rules), by agent ID where it is an agent. */
   private needs(kind: WriteKind, rec: CallRec, ex: Exchange | undefined): Need[] {
-    if (ex === undefined) return [{ what: "settings" }];
+    if (ex === undefined) return [{ what: "list" }];
     const sender: Need = { what: "sender", id: ex.sender };
     switch (kind) {
       case "write-record":
@@ -1002,7 +1002,7 @@ export class World {
         return [sender, { what: "recipient", id: rec.id ?? "" }, { what: "settings" }];
       case "count-reply": {
         const own = this.threads.get(ex.sender);
-        return own === undefined ? [sender, { what: "settings" }] : [sender, { what: "original", id: own.fromAgent }, { what: "settings" }];
+        return own === undefined ? [sender, { what: "settings" }] : [sender, { what: "origin", id: own.fromAgent }, { what: "settings" }];
       }
       default:
         return [sender, { what: "settings" }];
@@ -1015,8 +1015,9 @@ export class World {
    */
   private decided(rec: CallRec, at: string, kind: WriteKind, ex: Exchange | undefined): void {
     const needs = this.needs(kind, rec, ex);
-    const matches = (c: CallRec, need: Need) => (need.what === "settings" ? c.op === "settings.read" : c.op === "agent.refresh" && c.id === need.id);
-    const name = (need: Need) => (need.what === "settings" ? "settings" : `${need.what} ${need.id}`);
+    const matches = (c: CallRec, need: Need) =>
+      need.what === "settings" ? c.op === "settings.read" : need.what === "list" ? c.op === "cli ls" : c.op === "agent.refresh" && c.id === need.id;
+    const name = (need: Need) => (need.what === "settings" ? "settings" : need.what === "list" ? "schedule list" : `${need.what} ${need.id}`);
     const flow = this.calls.filter((c) => c.k < rec.k && (ex === undefined ? c.who === rec.who : c.who?.req === ex.n));
     const reads: Array<{ need: Need; read: CallRec }> = [];
     for (const need of needs) {
@@ -1032,14 +1033,15 @@ export class World {
       return this.violate("I1", `${at}: ${between.op}${between.id ? ` ${between.id}` : ""} lies between the read of the ${name(first.need)} and the write`);
     }
     for (const { need, read } of reads) {
-      const why = need.what === "settings" ? this.settingsAllow(read, kind, rec, ex) : this.agentAllows(need, read.seen!, ex!);
+      // The list allows the owner's delete of any agent schedule it shows; which those are, `test/list-delete.test.ts` checks.
+      const why = need.what === "settings" ? this.settingsAllow(read, kind, rec, ex) : need.what === "list" ? null : this.agentAllows(need, read.seen!, ex!);
       if (why !== null) return this.violate(why.inv, `${at}: ${why.message}`);
     }
     this.count(`I1 checked ${kind}`);
   }
 
   /** Null when the agent as `seen` allows the write, else why not. */
-  private agentAllows(need: Exclude<Need, { what: "settings" }>, seen: AgentSeen, ex: Exchange): Violation | null {
+  private agentAllows(need: Exclude<Need, { what: "settings" } | { what: "list" }>, seen: AgentSeen, ex: Exchange): Violation | null {
     const shows = `the read of ${need.what} ${need.id} shows it ${seen.state}${seen.state === "open" ? ` in ${projectById(seen.project) ?? "no project"}` : ""}`;
     if (need.what === "sender") return seen.state === "open" && seen.project === ex.senderProject ? null : { inv: "I1", message: shows };
     // The project the recipient must be placed in: a message's target, or the project a reply's thread came from.
@@ -1048,15 +1050,14 @@ export class World {
     if (thread === undefined) return null;
     const project = ex.route === "message" ? thread.toProject : thread.fromProject;
     if (seen.state === "open" && seen.project === project) return null;
-    // A reply is counted while the chat that sent the message is archived or gone; only an open chat elsewhere refuses.
-    if (need.what === "original" && seen.state !== "open") return null;
+    // A reply is counted while the origin agent is archived or gone; only an open origin agent elsewhere refuses.
+    if (need.what === "origin" && seen.state !== "open") return null;
     return { inv: "I1", message: `${shows}, not open in ${projectById(project)}` };
   }
 
   /** Null when the settings read `read` allows the write, else why not. */
   private settingsAllow(read: CallRec, kind: WriteKind, rec: CallRec, ex: Exchange | undefined): Violation | null {
     if (read.version === null) return { inv: "I1", message: "the settings read answered with no document" };
-    // The owner's own delete needs no rule.
     if (ex === undefined || kind === "owner-delete") return null;
     const why = this.allows(this.versions[read.version]!, kind, rec, ex);
     return why === null ? null : { inv: why.inv, message: `under settings v${read.version}: ${why.message}` };
@@ -1088,7 +1089,7 @@ export class World {
       return null;
     }
     if (kind === "send" || kind === "count-reply") {
-      // A reply: only from a thread's holder, counted on its record, into the chat that sent the message, at most 5.
+      // A reply: only from a thread's holder, counted on its record, into its origin agent, at most 5.
       const target = rec.id ?? "";
       const own = this.threads.get(ex.sender);
       if (ex.route !== "reply" || own === undefined) return no(`a write to ${target} for a ${ex.route} request from ${ex.sender}, which holds no thread`, "I2");

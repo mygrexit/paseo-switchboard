@@ -1,34 +1,31 @@
-// Request decision for the stage-2 listener: first authenticate (spec #1 "Stage 2: endpoint",
-// checks 1, 3, 4 and 5), then apply the rules of the route, then act. Every request is answered
-// from `RESPONSES` and logged in one line from `requestText`; an exception anywhere is a 404.
+// The stage-2 listener's requests: first authenticate (spec #1 "Stage 2: endpoint", checks 1, 3, 4
+// and 5), then, in the sending project's queue, the rate count and the route. The five routes live
+// here; each sequences its writes (`server/writes.ts`), and every write decides the request again
+// (`server/request-decision.ts`). Every request is answered from `RESPONSES` and logged in one line
+// from `requestText`; a route sets the fields of the line's subject. An exception anywhere is a 404.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { PluginHookContext, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
-import type { settingsDefinition } from "../shared/settings";
-import { SCHEDULE_ID, agentSchedulesOf, createUnclearCreates, readListed, scheduleRow, type Stage3Deps } from "./agent-schedules";
-import { agentNow } from "./agents";
+import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
+import { SCHEDULE_ID, agentSchedulesOf, createUnclearCreates, scheduleRow } from "./agent-schedules";
 import { badgeMatches, tokenMatches } from "./badge";
-import { readBody } from "./body";
-import { DEFAULT_CLI_LIMITS, type CliLimits } from "./cli";
-import { newMessage } from "./message";
+import { TEXT_CAP, readBody } from "./body";
+import type { Limits } from "./limits";
 import { createRateWindow, type Counted } from "./rate";
-import { reply } from "./reply";
-import { admitStage3, type DecisionContext } from "./request-decision";
-import { newSchedule } from "./schedules";
+import type { Reads, ReadsModule } from "./reads";
+import { admitStage3, isRefusal, refuse, settingsRead, type Refusal, type RequestContext } from "./request-decision";
 import { createSerialQueue } from "./serial";
 import type { PrivateStore } from "./store";
-import { within } from "./within";
-import { deleteOwnSchedule } from "./writes";
 import {
-  RESPONSES,
-  detailText,
-  log,
-  requestError,
-  requestText,
-  type DecisionReason,
-  type RefusalReason,
-  type RequestSubject,
-  type Response,
-} from "./texts";
+  countReply,
+  createMessageAgent,
+  createSchedule,
+  deleteOwnSchedule,
+  discardMessageAgent,
+  sendMessage,
+  sendReply,
+  tellOwnerOfSchedule,
+  writeThreadRecord,
+} from "./writes";
+import { RESPONSES, detailText, log, requestText, type RefusalReason, type RequestSubject, type Response } from "./texts";
 
 type PaseoApi = PluginHookContext["paseo"];
 
@@ -40,26 +37,16 @@ export interface Sender {
   projectName: string;
 }
 
-export interface RequestLimits extends CliLimits {
-  /**
-   * Time limit for one Paseo call while a request is decided, and for each of stage 1's reads and calls;
-   * a call over it fails closed.
-   */
-  paseoCallMs: number;
-  /** Time limit for creating an agent; an agent that appears later is archived. */
-  paseoCreateMs: number;
-}
-
-export const DEFAULT_REQUEST_LIMITS: RequestLimits = { paseoCallMs: 10_000, paseoCreateMs: 30_000, ...DEFAULT_CLI_LIMITS };
-
-/** The longest message text: 4096 UTF-8 bytes. */
-export const TEXT_CAP = 4096;
+/** The limits of a request's writes: a Paseo call, an agent create and a CLI call. */
+export type RequestLimits = Pick<Limits, "paseoCallMs" | "paseoCreateMs" | "cliMs" | "cliMaxBufferBytes">;
 
 interface RequestDeps {
   store: PrivateStore;
-  settings: PluginSettings<typeof settingsDefinition.schema>;
+  reads: ReadsModule;
   /** The Paseo API a hook or RPC handed over, or null while there is none. */
   paseo(): PaseoApi | null;
+  /** Stage 2's stop flag: once the plugin begins to stop, no request still under way makes a write. */
+  stopped(): boolean;
   now(): Date;
   limits: RequestLimits;
   notifications: PluginNotifications;
@@ -122,29 +109,26 @@ interface Decision {
   line: string;
 }
 
-type Decided = (response: Response, reason: DecisionReason | null, detail?: string | null) => Decision;
+/** What a route answers: a refusal, or its response with more for the log line. */
+type Answered = Refusal | { ok: true; response: Response; detail: string | null };
 
-export interface RequestHandler {
-  handle(req: IncomingMessage, res: ServerResponse): void;
-  /** The plugin begins to stop: no request still under way reaches an effect. */
-  stop(): void;
-}
+const answered = (response: Response, detail: string | null = null): Answered => ({ ok: true, response, detail });
 
-export function createRequestHandler(deps: RequestDeps): RequestHandler {
+export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, res: ServerResponse) => void {
   const rate = createRateWindow();
   const queue = createSerialQueue();
   /** Stage 3's creates with an unclear outcome, in memory only. */
-  const stage3: Stage3Deps = { secret: deps.store.secret, env: deps.env, limits: deps.limits, unclear: createUnclearCreates() };
-  let stopped = false;
+  const unclear = createUnclearCreates();
   /** Checks 3 to 5: service token, badge, and an agent that exists, is not archived and has a project. */
-  async function identify(req: IncomingMessage, paseo: PaseoApi): Promise<Identified> {
+  async function identify(req: IncomingMessage, reads: Reads): Promise<Identified> {
     const token = bearer(req);
     if (token === null || !tokenMatches(deps.store.tokenHash(), token)) return { refused: "service-token" };
     const agentId = header(req, "x-switchboard-agent");
     const badge = header(req, "x-switchboard-badge");
     if (agentId === null || badge === null || !badgeMatches(deps.store, agentId, badge)) return { refused: "badge" };
     // Only the exact agent the badge was made for counts.
-    const now = await agentNow(paseo, agentId, deps.limits.paseoCallMs);
+    const now = await reads.agent(agentId);
+    if (now.state === "unread") return { refused: "lookup-failed" };
     if (now.state === "unknown") return { refused: "unknown-agent" };
     if (now.state === "archived") return { refused: "archived-agent" };
     if (now.project === null) return { refused: "no-project" };
@@ -154,124 +138,51 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
   /** Decides one request: the response and its log line. */
   async function decide(req: IncomingMessage): Promise<Decision> {
     const time = deps.now().toISOString();
-    const refuse = (response: Response, reason: RefusalReason): Decision => ({
+    const refuseEarly = (response: Response, reason: RefusalReason): Decision => ({
       response,
       line: requestText.refused(time, response.status, reason),
     });
     // Check 1: without a Paseo API nothing can be decided.
     const paseo = deps.paseo();
-    if (paseo === null) return refuse(RESPONSES.unavailable, "no-paseo-api");
+    if (paseo === null) return refuseEarly(RESPONSES.unavailable, "no-paseo-api");
     const routed = routeOf(req.method, req.url);
-    if (routed === null) return refuse(RESPONSES.notFound, "no-route");
+    if (routed === null) return refuseEarly(RESPONSES.notFound, "no-route");
     // Check 2: the body cap, before anything else is looked at.
     const body = await readBody(req);
-    if (body.kind === "too-large") return refuse(RESPONSES.tooLarge, "body-too-large");
+    if (body.kind === "too-large") return refuseEarly(RESPONSES.tooLarge, "body-too-large");
     // Checks 3 to 5: the sender.
-    const identified = await identify(req, paseo);
-    if ("refused" in identified) return refuse(RESPONSES.notFound, identified.refused);
+    const reads = deps.reads.on(paseo);
+    const identified = await identify(req, reads);
+    if ("refused" in identified) return refuseEarly(RESPONSES.notFound, identified.refused);
     const sender = identified.sender;
     // The rest, one request at a time per sending project: the rate limit depends on it.
-    return queue.run(sender.projectId, () => decideFor(time, paseo, sender, routed.route, routed.schedule, body.bytes));
-  }
-
-  /** What every decision of a request reads through. */
-  function contextFor(paseo: PaseoApi, counted: Counted): DecisionContext {
-    return {
-      paseo,
-      settings: async () => {
-        const state = await within(deps.settings.read(), deps.limits.paseoCallMs);
-        return state.status === "ready" ? state.values : null;
-      },
-      stopped: () => stopped,
-      paseoCallMs: deps.limits.paseoCallMs,
-      counted,
-      now: deps.now(),
-    };
-  }
-
-  /** Checks 6 to 9 and the action, for a request of an identified sender; runs in its project's queue. */
-  async function decideFor(
-    time: string,
-    paseo: PaseoApi,
-    sender: Sender,
-    route: Route,
-    schedule: string | null,
-    bytes: Buffer,
-  ): Promise<Decision> {
-    // Check 8 is decided below, but every request that passed checks 3 to 5 counts, refused or not.
-    const counted = rate.count(sender.projectId, deps.now().getTime());
-
-    const subject: RequestSubject = { route, targetProject: null, thread: null, schedule, textBytes: null, listed: null };
-    const decided = (response: Response, reason: DecisionReason | null, detail: string | null = null): Decision => ({
-      response,
-      line: requestText.identified(time, sender, subject, response.status, reason, detail),
+    return queue.run(sender.projectId, async () => {
+      // Check 8 is decided by the route, but every request that passed checks 3 to 5 counts, refused or not.
+      const counted = rate.count(sender.projectId, deps.now().getTime());
+      const subject: RequestSubject = { route: routed.route, targetProject: null, thread: null, schedule: routed.schedule, textBytes: null, listed: null };
+      const answer = await decideRoute(contextFor(paseo, reads, sender, counted), subject, body.bytes);
+      return {
+        response: answer.response,
+        line: requestText.identified(time, sender, subject, answer.response.status, answer.ok ? null : answer.reason, answer.detail),
+      };
     });
-    if (route === "schedule" || route === "list" || route === "delete") return decideStage3(paseo, sender, bytes, counted, subject, decided);
-    // Checks 6 and 7: the body and the text.
-    const fields = parseObject(bytes);
-    if (fields === null || typeof fields.text !== "string") return decided(RESPONSES.badRequest, "bad-body");
-    const text = fields.text;
-    subject.textBytes = Buffer.byteLength(text, "utf8");
-    if (subject.textBytes > TEXT_CAP) return decided(RESPONSES.tooLarge, "text-too-large");
-
-    const settings = await within(deps.settings.read(), deps.limits.paseoCallMs);
-    if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
-    // Check 8: the sending project's rate limit.
-    if (counted.over(settings.values.rateLimitPerHour)) return decided(RESPONSES.tooMany, "rate-limited");
-    const ctx = contextFor(paseo, counted);
-    if (route === "reply") {
-      const outcome = await reply(ctx, deps.store.secret, sender, text);
-      subject.thread = outcome.thread;
-      return decided(outcome.response, outcome.reason, outcome.detail);
-    }
-    const outcome = await newMessage({ ctx, secret: deps.store.secret, paseoCreateMs: deps.limits.paseoCreateMs }, sender, fields.to, text);
-    subject.targetProject = outcome.targetProject;
-    return decided(outcome.response, outcome.reason, outcome.detail);
   }
 
-  /**
-   * The stage-3 routes. With stage 2 or the sending project's stage-3 switch off, every stage-3 path
-   * is a 404 whatever the body; then the rate limit, then the route. Listing and deleting read no body.
-   */
-  async function decideStage3(
-    paseo: PaseoApi,
-    sender: Sender,
-    bytes: Buffer,
-    counted: Counted,
-    subject: RequestSubject,
-    decided: Decided,
-  ): Promise<Decision> {
-    const settings = await within(deps.settings.read(), deps.limits.paseoCallMs);
-    if (settings.status !== "ready") return decided(RESPONSES.notFound, "settings-unknown");
-    const admitted = admitStage3(settings.values, sender.projectId, counted);
-    if ("ok" in admitted) return decided(admitted.response, admitted.reason);
-    if (subject.route === "list") return listSchedules(sender, subject, decided);
-    const ctx = contextFor(paseo, counted);
-    if (subject.route === "delete") return deleteSchedule(ctx, sender, subject, decided);
-    const fields = parseObject(bytes);
-    if (fields === null) return decided(RESPONSES.badRequest, "bad-body");
-    const outcome = await newSchedule({ ctx, stage3, notifications: deps.notifications, clock: deps.now }, sender, fields);
-    subject.schedule = outcome.schedule;
-    subject.textBytes = outcome.promptBytes;
-    return decided(outcome.response, outcome.reason, outcome.detail);
-  }
-
-  /** GET /schedules: the sender project's agent schedules, as one `ls` shows them. */
-  async function listSchedules(sender: Sender, subject: RequestSubject, decided: Decided): Promise<Decision> {
-    const listed = await readListed(stage3);
-    // Fail closed: without Paseo's list the plugin cannot tell which schedules are the project's.
-    if (!listed.ok) return decided(RESPONSES.notFound, "cli-failed", detailText.cli("ls", listed.why));
-    const own = agentSchedulesOf(stage3.secret, listed.rows, sender.projectId);
-    subject.listed = own.length;
-    return decided(RESPONSES.listed(own.map(scheduleRow)), null);
-  }
-
-  /** DELETE /schedules/<id>: only an agent schedule of the sender's project reaches the CLI. */
-  async function deleteSchedule(ctx: DecisionContext, sender: Sender, subject: RequestSubject, decided: Decided): Promise<Decision> {
-    const outcome = await deleteOwnSchedule(ctx, stage3, sender, subject.schedule ?? "");
-    if (!outcome.ok) return decided(outcome.response, outcome.reason, outcome.detail);
-    if (!outcome.deleted.ok) return decided(RESPONSES.notFound, "cli-failed", detailText.cli("delete", outcome.deleted.why));
-    return decided(RESPONSES.deleted, null);
+  /** What every decision and write of the request needs. */
+  function contextFor(paseo: PaseoApi, reads: Reads, sender: Sender, counted: Counted): RequestContext {
+    return {
+      sender,
+      paseo,
+      reads,
+      stopped: deps.stopped,
+      counted,
+      clock: deps.now,
+      secret: deps.store.secret,
+      env: deps.env,
+      limits: deps.limits,
+      unclear,
+      notifications: deps.notifications,
+    };
   }
 
   function answer(res: ServerResponse, response: Response): void {
@@ -284,7 +195,7 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
     res.end(response.body);
   }
 
-  const handle = (req: IncomingMessage, res: ServerResponse): void => {
+  return (req: IncomingMessage, res: ServerResponse): void => {
     void decide(req)
       .then(
         ({ response, line }) => {
@@ -298,11 +209,129 @@ export function createRequestHandler(deps: RequestDeps): RequestHandler {
       )
       .catch(() => res.destroy());
   };
+}
 
-  return {
-    handle,
-    stop: () => {
-      stopped = true;
-    },
+/** Checks 6 to 9 and the route, for a request of an identified sender; runs in its project's queue. */
+async function decideRoute(ctx: RequestContext, subject: RequestSubject, bytes: Buffer): Promise<Answered> {
+  if (subject.route === "schedule" || subject.route === "list" || subject.route === "delete") return decideStage3(ctx, subject, bytes);
+  // Checks 6 and 7: the body and the text.
+  const fields = parseObject(bytes);
+  if (fields === null || typeof fields.text !== "string") return refuse("bad-body", RESPONSES.badRequest);
+  const text = fields.text;
+  subject.textBytes = Buffer.byteLength(text, "utf8");
+  if (subject.textBytes > TEXT_CAP) return refuse("text-too-large", RESPONSES.tooLarge);
+
+  const settings = await settingsRead(ctx);
+  if (isRefusal(settings)) return settings;
+  // Check 8: the sending project's rate limit, before the target or the thread is looked up.
+  if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
+  if (subject.route === "reply") return reply(ctx, subject, text);
+  return message(ctx, subject, fields.to, text);
+}
+
+/**
+ * The stage-3 routes. With stage 2 or the sending project's stage-3 switch off, every stage-3 path
+ * is a 404 whatever the body; then the rate limit, then the route. Listing and deleting read no body.
+ */
+async function decideStage3(ctx: RequestContext, subject: RequestSubject, bytes: Buffer): Promise<Answered> {
+  const settings = await settingsRead(ctx);
+  if (isRefusal(settings)) return settings;
+  const admitted = admitStage3(settings, ctx.sender.projectId, ctx.counted);
+  if (isRefusal(admitted)) return admitted;
+  if (subject.route === "list") return listSchedules(ctx, subject);
+  if (subject.route === "delete") return deleteSchedule(ctx, subject);
+  const fields = parseObject(bytes);
+  if (fields === null) return refuse("bad-body", RESPONSES.badRequest);
+  return newSchedule(ctx, subject, fields);
+}
+
+/**
+ * POST /message (spec #1 "Stage 2: new message"): start a fresh, idle agent in the target project's
+ * root with the pair rule's provider, model and mode, write the thread record sealed for that agent
+ * once Paseo placed it in the target project, and only then send it the framed text. An agent the
+ * request created and must not keep is archived. Nothing in the request affects the agent's
+ * configuration.
+ */
+async function message(ctx: RequestContext, subject: RequestSubject, to: unknown, text: string): Promise<Answered> {
+  const created = await createMessageAgent(ctx, to);
+  subject.targetProject = created.targetProject;
+  if (!created.ok) return created;
+  const { made } = created;
+  const discarded = async (refusal: Refusal, recorded: boolean): Promise<Refusal> => {
+    const discard = await discardMessageAgent(ctx, made.agentId, recorded);
+    return { ...refusal, detail: detailText.joined([refusal.detail, discard]) };
   };
+  // Without its record the agent could never reply; an agent Paseo placed elsewhere never gets one. A record
+  // write that failed or ran over its limit counts as written. Premise of removing it then: Paseo runs one
+  // agent's changes in order, so the removal is applied after a late write (`docs/agents/paseo-facts.md`).
+  const unrecorded = await writeThreadRecord(ctx, to, made);
+  if (unrecorded !== null) return discarded(unrecorded, unrecorded.reason === "record-failed");
+  // Only now does the text leave the plugin: into the agent that is placed in the target project,
+  // holds its record and is still open, while the pair rule it was created under is still the one
+  // saved.
+  const unsent = await sendMessage(ctx, to, made, text);
+  if (unsent !== null) return discarded(unsent, true);
+  return answered(RESPONSES.accepted(made.agentId));
+}
+
+/**
+ * POST /reply (spec #1 "Stage 2: reply" and "Thread record"): the thread comes from the replying
+ * agent's own metadata, never from the body, so only the agent a message started can reply on its
+ * thread. The reply is counted in the record before anything is sent, then goes into the thread's
+ * origin agent. Runs inside the sending project's queue: the record is read there, and only a holder
+ * placed in the record's target project gets past its decision, so every reply on one thread runs in
+ * that one project's queue, one after another.
+ */
+async function reply(ctx: RequestContext, subject: RequestSubject, text: string): Promise<Answered> {
+  const counted = await countReply(ctx);
+  subject.thread = counted.thread;
+  if (!counted.ok) return counted;
+  const record = counted.counted;
+  // The origin agent was archived or is gone: the reply is counted and dropped.
+  if (counted.origin.state !== "open") return answered(RESPONSES.replied, detailText.discarded(record.fromAgent, counted.origin.state));
+  // Refused here, the reply stays counted, as after a failed send.
+  const sent = await sendReply(ctx, record, text);
+  if (!sent.ok) return sent;
+  return answered(RESPONSES.replied, sent.dropped === null ? null : detailText.discarded(record.fromAgent, sent.dropped));
+}
+
+/**
+ * POST /schedules (spec #1 "Stage 3: schedules created by agents", ticket #115): the create in the
+ * sender's own project, then the owner's push. Nothing is recorded: Paseo's list, read for every
+ * decision, shows the schedule by its signed mark. A create with an unclear outcome counts toward the
+ * cap in memory for two CLI time limits; nothing is looked for or deleted after it.
+ */
+async function newSchedule(ctx: RequestContext, subject: RequestSubject, fields: Record<string, unknown>): Promise<Answered> {
+  const created = await createSchedule(ctx, fields);
+  subject.textBytes = created.promptBytes;
+  if (!created.ok) return created;
+  if (created.outcome === "not-started") return refuse("cli-failed", RESPONSES.notFound, created.failure);
+  if (created.outcome === "unclear") {
+    // Paseo may have made the schedule even though the call failed, also later: until its list can
+    // show it, the create counts toward the cap in memory, for the create's own time limit and one more.
+    const window = 2 * ctx.limits.cliMs;
+    ctx.unclear.add(ctx.sender.projectId, created.random, ctx.clock().getTime() + window);
+    return refuse("cli-failed", RESPONSES.notFound, detailText.joined([created.failure, detailText.unclear(window)]));
+  }
+  subject.schedule = created.id;
+  const push = await tellOwnerOfSchedule(ctx, created.language, created.id);
+  return answered(RESPONSES.scheduled(created.id), detailText.push(push));
+}
+
+/** GET /schedules: the sender project's agent schedules, as one `ls` shows them. */
+async function listSchedules(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
+  const listed = await ctx.reads.scheduleList();
+  // Fail closed: without Paseo's list the plugin cannot tell which schedules are the project's.
+  if (!listed.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("ls", listed.why));
+  const own = agentSchedulesOf(ctx.secret, listed.rows, ctx.sender.projectId);
+  subject.listed = own.length;
+  return answered(RESPONSES.listed(own.map(scheduleRow)));
+}
+
+/** DELETE /schedules/<id>: only an agent schedule of the sender's project reaches the CLI. */
+async function deleteSchedule(ctx: RequestContext, subject: RequestSubject): Promise<Answered> {
+  const outcome = await deleteOwnSchedule(ctx, subject.schedule ?? "");
+  if (!outcome.ok) return outcome;
+  if (!outcome.deleted.ok) return refuse("cli-failed", RESPONSES.notFound, detailText.cli("delete", outcome.deleted.why));
+  return answered(RESPONSES.deleted);
 }

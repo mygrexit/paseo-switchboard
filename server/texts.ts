@@ -1,18 +1,21 @@
-// Every log line the plugin writes is built here. Lines carry IDs and fixed words, never answer
-// text, message text or a secret. A line that describes an error carries only `failureOf`, the
+// Every log line the plugin writes and every error it raises is built here. Lines carry IDs and
+// fixed words, never answer text, message text or a secret. A line that describes an error carries only `failureOf`, the
 // error's code or class name, and nothing from its message, its stack or a path: an error from
 // Paseo, Node or the file system can repeat a request's text, a token or a path in its message.
 // Nothing in this file reads an error's message.
 
 import { randomBytes } from "node:crypto";
-import type { PairNoteKind } from "../shared/rpc";
+import type { AgentScheduleRow, PairNoteKind } from "../shared/rpc";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
 import type { KeptReason } from "./run-decision";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
+import { REPLY_LIMIT, THREAD_LIFETIME_MS } from "./thread";
 
 const PREFIX = "switchboard:";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** An error code or class name a log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -70,7 +73,7 @@ export type PushResult =
   | { kind: "sent" }
   | { kind: "deduplicated" }
   | { kind: "rate_limited" }
-  /** A report run decided again after its marker is no longer a report of the same schedule. */
+  /** A report run decided again after its run record is no longer a report of the same schedule. */
   | { kind: "not-sent"; reason: KeptReason }
   | { kind: "failed"; error: unknown };
 
@@ -104,8 +107,8 @@ export const stage1Text = {
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: not archived, kept by the last check before the archive (${reason})`,
   archiveFailed: (agentId: string, scheduleId: string, error: unknown) =>
     `${PREFIX} run ${agentId} of schedule ${scheduleId}: marked archived, but the archive failed and is not retried: ${failureOf(error)}`,
-  markerFailed: (agentId: string, scheduleId: string, error: unknown) =>
-    `${PREFIX} run ${agentId} of schedule ${scheduleId}: the marker could not be written, nothing done: ${failureOf(error)}`,
+  runRecordFailed: (agentId: string, scheduleId: string, error: unknown) =>
+    `${PREFIX} run ${agentId} of schedule ${scheduleId}: the run record could not be written, nothing done: ${failureOf(error)}`,
   unexpected: (agentId: string, error: unknown) => `${PREFIX} stage 1 stopped for agent ${agentId}: ${failureOf(error)}`,
 };
 
@@ -141,34 +144,11 @@ const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): stri
   },
 };
 
-/** Stage-2 log lines. */
-export const stage2Text = {
-  storeRefused: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${failureOf(error)}`,
-  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
-  tokenSet: `${PREFIX} a new service token was set`,
-  settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
-  settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
-};
-
 /**
- * Why the private folder or one of its files is refused: paths and a uid, never a file's content.
- * These are the messages of the store's own errors; no log line carries them.
+ * The plugin's one error class: a code that names it in a log line (see `failureOf`), and a message
+ * built here. Only this file builds errors (`npm run check:rules`).
  */
-export const storeText = {
-  notAFolder: (dir: string) => `${dir} is a symlink or not a folder`,
-  symlink: (path: string) => `${path} is a symlink`,
-  notAFile: (path: string) => `${path} is not a file`,
-  otherUser: (path: string, uid: number) => `${path} belongs to another user (uid ${uid})`,
-  malformed: (path: string) => `${path} is malformed`,
-};
-
-/** The message of the agent list reader's own error; no log line carries it. */
-export const agentListText = {
-  incomplete: "The agent list did not end within the page limit",
-};
-
-/** An error the plugin raises itself while deciding a request; its code names it in the log line. */
-class RequestError extends Error {
+class PluginError extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -177,12 +157,50 @@ class RequestError extends Error {
   }
 }
 
+/** Stage-2 log lines. */
+export const stage2Text = {
+  storeUnusable: (error: unknown) => `${PREFIX} the private folder cannot be used, stage 2 stays off: ${failureOf(error)}`,
+  applyFailed: (error: unknown) => `${PREFIX} the settings could not be applied, stage 2 is off: ${failureOf(error)}`,
+  tokenSet: `${PREFIX} a new service token was set`,
+  settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
+  settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+};
+
+/**
+ * The store's refusals of the private folder or one of its files. Their messages name paths and a
+ * uid, never a file's content; a log line carries only their code.
+ */
+export const storeError = {
+  notAFolder: (dir: string) => new PluginError("STORE_NOT_A_FOLDER", `${dir} is a symlink or not a folder`),
+  symlink: (path: string) => new PluginError("STORE_SYMLINK", `${path} is a symlink`),
+  notAFile: (path: string) => new PluginError("STORE_NOT_A_FILE", `${path} is not a file`),
+  otherUser: (path: string, uid: number) => new PluginError("STORE_OTHER_USER", `${path} belongs to another user (uid ${uid})`),
+  malformed: (path: string) => new PluginError("STORE_MALFORMED", `${path} is malformed`),
+};
+
+/** The agent list reader's error: the list did not end within its page limit. */
+export const agentListError = {
+  incomplete: () => new PluginError("AGENT_LIST_INCOMPLETE", "The agent list did not end within the page limit"),
+};
+
 /** The errors the plugin raises itself while deciding a request. */
 export const requestError = {
-  clientClosed: () => new RequestError("CLIENT_CLOSED", "the client closed the request before its end"),
-  noAgentId: () => new RequestError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
-  timeLimit: (ms: number) => new RequestError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
-  noPaseoApi: () => new RequestError("NO_PASEO_API", "the plugin has no Paseo API to look the agent up"),
+  clientClosed: () => new PluginError("CLIENT_CLOSED", "the client closed the request before its end"),
+  noAgentId: () => new PluginError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
+  timeLimit: (ms: number) => new PluginError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
+};
+
+/**
+ * Errors from a Paseo answer that reports a failure without rejecting. The answer's own error text
+ * is not kept: it can repeat what the call was given.
+ */
+export const paseoError = {
+  workspaceNotArchived: () => new PluginError("WORKSPACE_NOT_ARCHIVED", "Paseo answered the workspace archive with an error"),
+};
+
+/** The listener's error for a bind that threw something other than an error. */
+export const listenerError = {
+  notBound: () => new PluginError("LISTEN_FAILED", "the listener could not be bound"),
 };
 
 const where = (target: { address: string; port: number }) =>
@@ -194,7 +212,7 @@ export const listenerText = {
   closed: (target: { address: string; port: number }) => `${PREFIX} stopped listening on ${where(target)}`,
   notListening: (target: { address: string; port: number }, error: unknown) =>
     `${PREFIX} cannot listen on ${where(target)}, the listener stays off: ${failureOf(error)}`,
-  serverError: (target: { address: string; port: number }, error: unknown) =>
+  serverFailed: (target: { address: string; port: number }, error: unknown) =>
     `${PREFIX} listener on ${where(target)}: ${failureOf(error)}`,
   invalidTarget: (problem: "missing" | "address" | "port") =>
     problem === "missing"
@@ -236,7 +254,8 @@ export type RefusalReason =
   | "badge"
   | "unknown-agent"
   | "archived-agent"
-  | "no-project";
+  | "no-project"
+  | "lookup-failed";
 
 /** Why a request of an identified sender was refused; fixed words for the log. */
 export type DecisionReason =
@@ -252,7 +271,6 @@ export type DecisionReason =
   | "pair-not-allowed"
   | "no-root-path"
   | "create-failed"
-  | "wrong-placement"
   | "record-failed"
   | "send-failed"
   | "sender-unknown"
@@ -276,8 +294,9 @@ export type DecisionReason =
   | "never-runs"
   | "no-expiry"
   | "expiry-too-long"
-  | "pair-not-approved"
+  | "provider-mode-not-approved"
   | "over-cap"
+  | "project-not-markable"
   | "cli-failed"
   | "unknown-schedule"
   | "projects-unread"
@@ -356,15 +375,20 @@ const WRITE_WORDS: Record<WriteKind, string> = {
 /** Details of a request for its one log line: IDs, fixed words and error codes, never an error message. */
 export const detailText = {
   error: (error: unknown) => failureOf(error),
+  /** Several details in one line, in order; null when there is none. */
+  joined: (parts: ReadonlyArray<string | null>): string | null => {
+    const present = parts.filter((part) => part !== null);
+    return present.length === 0 ? null : present.join("; ");
+  },
   /** A request whose decision refused at a write: which write it did not reach. */
   refusedAt: (write: WriteKind) => `refused before ${WRITE_WORDS[write]}`,
   archived: (agentId: string) => `agent ${agentId} archived`,
   notArchived: (agentId: string, error: unknown) => `agent ${agentId} could not be archived: ${failureOf(error)}`,
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) => `thread record of agent ${agentId} not removed: ${failureOf(error)}`,
-  /** A reply whose original chat is archived or gone: counted, answered 202, not sent. */
+  /** A reply whose origin agent is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
-    `reply discarded, the original chat ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
+    `reply discarded, the origin agent ${agentId} is ${why === "archived" ? "archived" : "unknown to Paseo"}`,
   /** A failed `paseo schedule …` call: what failed, never the CLI's message, which can repeat the prompt. */
   cli: (command: "create" | "ls" | "delete", why: CliFailure) => `paseo schedule ${command} ${cliFailureText(why)}`,
   /** A create whose answer carries no usable schedule ID: Paseo may have made the schedule. */
@@ -395,15 +419,8 @@ function cliFailureText(why: CliFailure): string {
   }
 }
 
-/** One agent schedule as `GET /schedules` lists it. */
-export interface ListedForAgent {
-  id: string;
-  name: string | null;
-  cron: string | null;
-  timezone: string | null;
-  nextRunAt: string | null;
-  expiresAt: string;
-}
+/** One agent schedule as `GET /schedules` lists it: the fields of the settings screen's row that agents see. */
+export type ListedForAgent = Pick<AgentScheduleRow, "id" | "name" | "cron" | "timezone" | "nextRunAt" | "expiresAt">;
 
 /** A response: status and body. */
 export interface Response {
@@ -445,30 +462,6 @@ export function schedulePushText(language: PushLanguage, projectName: string): {
 /** The longest name an agent may give a schedule, in characters (Unicode code points). */
 export const SCHEDULE_NAME_LIMIT = 80;
 
-/**
- * A mark at the end of a schedule's name, after " #": a random value (16 hex digits), the requested
- * expiry (ms since 1970, decimal) and the signature (16 hex digits), separated by full stops. Only
- * ASCII digits, lower-case letters, `#` and `.`, so trimming and encoding cannot change it.
- */
-export const MARK_IN_NAME = / #([0-9a-f]{16})\.([1-9][0-9]{0,15})\.([0-9a-f]{16})$/;
-
-/**
- * The name a schedule an agent created gets in Paseo: "Switchboard: " and the agent's name on one
- * line, or the cron expression when it gave none, then " #" and the create's mark. Never the prompt's
- * start: names are listed back to agents, prompts never are, and prompt text goes to no argument but
- * the last. Paseo trims a name at both ends and stores it otherwise as given; this one begins and
- * ends in visible characters, so the mark arrives whole.
- */
-export function scheduleName(name: string | null, cron: string, mark: string): string {
-  const own = name === null ? "" : oneLine(name);
-  return `Switchboard: ${own === "" ? cron : own} #${mark}`;
-}
-
-/** A schedule's name as agents and the settings page see it: without the mark at its end. */
-export function withoutMark(name: string): string {
-  return name.replace(MARK_IN_NAME, "");
-}
-
 /** The longest title Paseo accepts for an agent. */
 const TITLE_LIMIT = 200;
 
@@ -476,14 +469,14 @@ const TITLE_LIMIT = 200;
 const NOT_ON_ONE_LINE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu;
 
 /**
- * A Paseo project name as it may appear inside a fixed text: each run of control characters, line
+ * A name (a Paseo project's, a schedule's) as it may appear inside a fixed text: each run of control characters, line
  * breaks or bidi controls becomes one space, so the name cannot start a line of its own.
  */
-function oneLine(name: string): string {
+export function oneLine(name: string): string {
   return name.replace(NOT_ON_ONE_LINE, " ").trim();
 }
 
-/** A nonce for the markers of a framed text that the text does not contain, so it cannot close its block. */
+/** A nonce for the delimiters of a framed text that the text does not contain, so it cannot close its block. */
 export function nonceFor(text: string): string {
   for (;;) {
     const nonce = randomBytes(16).toString("hex");
@@ -493,7 +486,7 @@ export function nonceFor(text: string): string {
 
 /**
  * The texts of a new message: the started agent's title, and its prompt with the fixed framing, the
- * text between a start and an end marker carrying `nonce`, and the fixed reply hint last.
+ * text between a start and an end delimiter carrying `nonce`, and the fixed reply hint last.
  */
 export const messageText = {
   title(projectName: string): string {
@@ -509,15 +502,15 @@ export const messageText = {
       text,
       `<<<switchboard-message-end ${nonce}>>>`,
       "",
-      "You may reply up to 5 times within 7 days: send POST /reply to Switchboard with the JSON body " +
+      `You may reply up to ${REPLY_LIMIT} times within ${THREAD_LIFETIME_MS / DAY_MS} days: send POST /reply to Switchboard with the JSON body ` +
         '{"text": "<your reply>"}. A reply goes to the chat that sent this message.',
     ].join("\n");
   },
 };
 
 /**
- * The text of a reply as the original chat gets it: the fixed framing naming the replying project and
- * the thread, then the text between a start and an end marker carrying `nonce`.
+ * The text of a reply as the origin agent gets it: the fixed framing naming the replying project and
+ * the thread, then the text between a start and an end delimiter carrying `nonce`.
  */
 export const replyText = {
   prompt(projectName: string, thread: string, nonce: string, text: string): string {
@@ -532,22 +525,35 @@ export const replyText = {
   },
 };
 
-/** RPC failures: the line for the log and the fixed text the settings screen gets. */
+/** The code of every error an RPC fails with on purpose; its message is the settings screen's text. */
+const SCREEN_CODE = "SCREEN_TEXT";
+
+const screen = (text: string) => () => new PluginError(SCREEN_CODE, text);
+
+/** The errors an RPC fails with, one per fixed text the settings screen shows. */
+export const rpcError = {
+  agentsUnlisted: screen("The agents could not be listed"),
+  listsUnread: screen("Paseo's projects and providers could not be read"),
+  settingsUnread: screen("The settings could not be read; see the plugin log"),
+  rulesUnchecked: screen("The pair rules could not be checked: the settings or Paseo's projects and providers could not be read"),
+  storeUnusable: screen("The plugin's private folder cannot be used; see the plugin log"),
+  tokenNotStored: screen("The service token could not be stored; see the plugin log"),
+  notAnAgentSchedule: screen("This is not an agent schedule of Switchboard's"),
+  scheduleNotDeleted: screen("The schedule could not be deleted; see the plugin log"),
+  notAnswered: screen("The plugin could not answer; see the plugin log"),
+};
+
+/** One of the fixed texts the settings screen gets from a failed RPC. */
+export type ScreenText = keyof typeof rpcError;
+
+/** Whether `error` is one of `rpcError`'s, which an RPC fails with on purpose. */
+export const carriesScreenText = (error: unknown): boolean => error instanceof PluginError && error.code === SCREEN_CODE;
+
+/** RPC log lines. */
 export const rpcText = {
   failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${failureOf(error)}`,
-  agentsUnlisted: "The agents could not be listed",
-  listsUnread: "Paseo's projects and providers could not be read",
-  settingsUnread: "The settings could not be read; see the plugin log",
-  projectsUnread: "The settings or Paseo's projects could not be read; see the plugin log",
-  rulesUnchecked: "The pair rules could not be checked: the settings or Paseo's projects and providers could not be read",
-  storeUnusable: "The plugin's private folder cannot be used; see the plugin log",
-  tokenNotStored: "The service token could not be stored; see the plugin log",
-  notAnAgentSchedule: "This is not an agent schedule of Switchboard's",
-  scheduleNotDeleted: "The schedule could not be deleted; see the plugin log",
   /** A CLI call of an RPC that failed: what failed, never the CLI's message. */
   cliFailed: (name: string, command: "ls" | "delete", why: CliFailure) => `${PREFIX} ${name} failed: ${detailText.cli(command, why)}`,
-  /** A detail of an RPC that succeeded, built by `detailText` as for a request's line. */
-  detail: (name: string, detail: string) => `${PREFIX} ${name}: ${detail}`,
   /** The owner deleted an agent schedule on the settings screen. */
   scheduleDeleted: (scheduleId: string) => `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen`,
 };

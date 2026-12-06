@@ -4,7 +4,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { Host } from "./harness";
-import { addRun, archivedAgents, archivedWorkspaces, marker, NOW, start, turnAfter } from "./runs";
+import { addRun, archivedAgents, archivedWorkspaces, runRecord, NOW, start, turnAfter } from "./runs";
 
 const LIMIT_MS = 40;
 /** Far above the limit times the calls one event makes, far below "forever". */
@@ -54,7 +54,7 @@ test("a refresh that never settles: nothing happens, and the next event for the 
 
   host.hang.refresh = false;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"]);
 });
@@ -70,16 +70,16 @@ test("a settings read that never settles: nothing happens, and the next event fo
 
   host.hang.settingsRead = false;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
 });
 
-test("a timeline read that never settles is row 4: marked skipped, nothing else, and the next event finds the marker", async (t) => {
+test("a timeline read that never settles is row 4: marked skipped, nothing else, and the next event finds the run record", async (t) => {
   const host = startLimited(t);
   const run = addRun(host, { says: "silent" });
   host.hang.timeline = true;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "skipped", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "skipped", at: NOW });
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
   const lines = runLines(host);
@@ -92,7 +92,7 @@ test("a timeline read that never settles is row 4: marked skipped, nothing else,
   assert.equal(host.ops("agent.setMetadata").length, 1);
 });
 
-test("a marker write that never settles: nothing else happens, and the next event for the run is handled", async (t) => {
+test("a run record write that never settles: nothing else happens, and the next event for the run is handled", async (t) => {
   const host = startLimited(t);
   const run = addRun(host, { says: "silent" });
   host.hang.setMetadata = true;
@@ -101,20 +101,20 @@ test("a marker write that never settles: nothing else happens, and the next even
   assert.deepEqual(archivedWorkspaces(host), []);
   const lines = runLines(host);
   assert.equal(lines.length, 1, host.logs.join("\n"));
-  assert.match(lines[0]!, /marker/);
+  assert.match(lines[0]!, /run record/);
 
   host.hang.setMetadata = false;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
 });
 
-test("an agent archive that never settles is logged once and not retried; the next event finds the marker", async (t) => {
+test("an agent archive that never settles is logged once and not retried; the next event finds the run record", async (t) => {
   const host = startLimited(t);
   const run = addRun(host, { says: "silent" });
   host.hang.archiveAgent = true;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedWorkspaces(host), []);
   const lines = runLines(host);
   assert.equal(lines.length, 1, host.logs.join("\n"));
@@ -126,12 +126,12 @@ test("an agent archive that never settles is logged once and not retried; the ne
   assert.equal(runLines(host).length, 1);
 });
 
-test("an agent list that never settles: the run is archived, its workspace kept, and the next event finds the marker", async (t) => {
+test("an agent list that never settles: the run is archived, its workspace kept, and the next event finds the run record", async (t) => {
   const host = startLimited(t);
   const run = addRun(host, { says: "silent" });
   host.hang.listAgents = true;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), []);
   const lines = runLines(host);
@@ -144,12 +144,12 @@ test("an agent list that never settles: the run is archived, its workspace kept,
   assert.equal(runLines(host).length, 1);
 });
 
-test("a workspace archive that never settles is logged once and not retried; the next event finds the marker", async (t) => {
+test("a workspace archive that never settles is logged once and not retried; the next event finds the run record", async (t) => {
   const host = startLimited(t);
   const run = addRun(host, { says: "silent" });
   host.hang.archiveWorkspace = true;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   const lines = runLines(host);
   assert.equal(lines.length, 1, host.logs.join("\n"));
@@ -161,12 +161,12 @@ test("a workspace archive that never settles is logged once and not retried; the
   assert.equal(runLines(host).length, 1);
 });
 
-test("a push that never settles is logged once without answer text and not retried; the next event finds the marker", async (t) => {
+test("a push that never settles is logged once without answer text and not retried; the next event finds the run record", async (t) => {
   const host = startLimited(t);
   const run = addRun(host, { says: "3 deadline reply\nACME contract expires on Friday" });
   host.hang.notify = true;
   await fireSettles(host, turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
   assert.deepEqual(archivedAgents(host), []);
   const lines = runLines(host);
   assert.equal(lines.length, 1, host.logs.join("\n"));
@@ -181,7 +181,7 @@ test("a push that never settles is logged once without answer text and not retri
 
 const FAILURES: Array<{ call: string; says: string; message: string; arrange(host: Host): void }> = [
   { call: "refresh", says: "silent", message: "Paseo said ACME-ERR", arrange: (h) => (h.fail.refresh = new Error("Paseo said ACME-ERR")) },
-  { call: "marker write", says: "silent", message: "Paseo said ACME-ERR", arrange: (h) => (h.fail.setMetadata = new Error("Paseo said ACME-ERR")) },
+  { call: "run record write", says: "silent", message: "Paseo said ACME-ERR", arrange: (h) => (h.fail.setMetadata = new Error("Paseo said ACME-ERR")) },
   { call: "agent archive", says: "silent", message: "agent archive failed", arrange: (h) => (h.fail.archiveAgent = true) },
   { call: "workspace archive", says: "silent", message: "workspace archive failed", arrange: (h) => (h.fail.archiveWorkspace = true) },
   { call: "push", says: "Found two new items.", message: "notification service unavailable", arrange: (h) => (h.notify.result = "throw") },

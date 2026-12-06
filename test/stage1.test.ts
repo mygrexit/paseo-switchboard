@@ -6,13 +6,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { answer, prompt, reasoning, toolCall, type FakeAgent, type Host } from "./harness";
-import { addRun, archivedAgents, archivedWorkspaces, marker, MARKER, NOW, start, turnAfter } from "./runs";
+import { addRun, archivedAgents, archivedWorkspaces, runRecord, RUN_RECORD_KEY, NOW, start, turnAfter } from "./runs";
 
 test("a silent run of an enabled schedule is archived with its workspace", async (t) => {
   const host = start(t);
   const run = addRun(host, { says: "silent" });
   await host.fire("agent.turn.after", turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"]);
 });
@@ -23,7 +23,7 @@ for (const says of ["silent", "Silent.", "SILENT", "sIlEnT.", "silent\r", "silen
     const run = addRun(host, { says });
     await host.fire("agent.turn.after", turnAfter(run));
     assert.deepEqual(archivedAgents(host), ["run-1"]);
-    assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+    assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   });
 }
 
@@ -34,7 +34,7 @@ for (const says of ["**silent**", "`silent`", "silently", "silent – but", "sil
     await host.fire("agent.turn.after", turnAfter(run));
     assert.deepEqual(archivedAgents(host), []);
     assert.deepEqual(archivedWorkspaces(host), []);
-    assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+    assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
   });
 }
 
@@ -53,7 +53,7 @@ for (const [name, char] of NOT_ASCII_SPACE) {
       await host.fire("agent.turn.after", turnAfter(run));
       assert.deepEqual(archivedAgents(host), []);
       assert.deepEqual(archivedWorkspaces(host), []);
-      assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+      assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
       assert.deepEqual(host.notifications, [
         { title: "Alpha", body: "New report", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
       ]);
@@ -64,11 +64,11 @@ for (const [name, char] of NOT_ASCII_SPACE) {
     const run = addRun(host, { says: `${char}\nsilent` });
     await host.fire("agent.turn.after", turnAfter(run));
     assert.deepEqual(archivedAgents(host), []);
-    assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+    assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
   });
 }
 
-/** Row 1–3 "nothing": no marker written, nothing archived. */
+/** Row 1–3 "nothing": no run record written, nothing archived. */
 function assertUntouched(host: Host) {
   assert.deepEqual(host.ops("agent.setMetadata"), []);
   assert.deepEqual(archivedAgents(host), []);
@@ -126,12 +126,12 @@ test("two schedules in one project: only the run of the enabled one is handled",
   await host.fire("agent.turn.after", turnAfter(enabled));
   await host.fire("agent.turn.after", turnAfter(other));
   assert.deepEqual(archivedAgents(host), ["run-a"]);
-  assert.equal(marker(host, "run-b"), undefined);
+  assert.equal(runRecord(host, "run-b"), undefined);
 });
 
-test("row 3: a run that already carries the marker is left alone", async (t) => {
+test("row 3: a run that already carries the run record is left alone", async (t) => {
   const host = start(t);
-  const run = addRun(host, { metadata: { [MARKER]: { outcome: "reported", at: "2026-12-04T07:00:00.000Z" } } });
+  const run = addRun(host, { metadata: { [RUN_RECORD_KEY]: { outcome: "reported", at: "2026-12-04T07:00:00.000Z" } } });
   await host.fire("agent.turn.after", turnAfter(run));
   assertUntouched(host);
 });
@@ -144,7 +144,7 @@ test("a second turn.after for the same run does nothing", async (t) => {
   await host.fire("agent.turn.after", turnAfter(run));
   assert.equal(host.ops("agent.setMetadata").length, writes);
   assert.deepEqual(archivedAgents(host), []);
-  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
 });
 
 test("settings Paseo cannot read as valid enable nothing (fail closed)", async (t) => {
@@ -154,9 +154,9 @@ test("settings Paseo cannot read as valid enable nothing (fail closed)", async (
   assertUntouched(host);
 });
 
-/** Row 4: the marker says `skipped`, nothing is archived. */
+/** Row 4: the run record says `skipped`, nothing is archived. */
 function assertSkipped(host: Host, id = "run-1") {
-  assert.deepEqual(marker(host, id), { outcome: "skipped", at: NOW });
+  assert.deepEqual(runRecord(host, id), { outcome: "skipped", at: NOW });
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
 }
@@ -203,7 +203,7 @@ test("row 4: a run whose timeline cannot be read is only marked", async (t) => {
   assertSkipped(host);
 });
 
-test("row 4 (blocker): a run the owner already chatted with is not archived, even if the plugin missed its first turn", async (t) => {
+test("row 4 (blocker): a run the owner already wrote to is not archived, even if the plugin missed its first turn", async (t) => {
   const host = start(t);
   const run = addRun(host, {
     timeline: [prompt("Write the status report.", "t1"), answer("1 reply", "t1"), prompt("Thanks, done.", "t2"), answer("silent", "t2")],
@@ -261,7 +261,7 @@ for (const blank of ["", "   ", "  \n ", "\t\v\f\r\n"]) {
     await host.fire("agent.turn.after", turnAfter(run));
     assert.deepEqual(archivedAgents(host), []);
     assert.deepEqual(archivedWorkspaces(host), []);
-    assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+    assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
     assert.deepEqual(host.notifications, [
       { title: "Alpha", body: "New report", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
     ]);
@@ -273,7 +273,7 @@ test("`silent` as the last assistant message after a blank one is archived", asy
   const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), answer("   ", "t1"), answer("silent", "t1")] });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
 });
 
 test("row 6 (blocker): a report as the last assistant message after `silent` is not archived", async (t) => {
@@ -281,28 +281,39 @@ test("row 6 (blocker): a report as the last assistant message after `silent` is 
   const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), answer("silent", "t1"), answer("2 deadline", "t1")] });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
-  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
+});
+
+// GLOSSARY "First answer" is the last assistant text message of the run's first turn, and "Silent"
+// needs its first non-empty line to be `silent`: a timeline reader that skips blank messages lets an
+// earlier `silent` decide instead.
+test("a first turn whose last assistant message is blank is a report, not silent: the run is not archived", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { timeline: [prompt("Write the status report.", "t1"), answer("silent", "t1"), answer("   ", "t1")] });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), [], "archived on an earlier message although the last one is blank");
+  assert.equal((runRecord(host) as { outcome?: string } | undefined)?.outcome, "reported");
 });
 
 /** An agent that is not a run, in `workspaceId`. */
-function addChat(host: Host, id: string, workspaceId: string, over: Partial<FakeAgent> = {}): FakeAgent {
+function addOtherAgent(host: Host, id: string, workspaceId: string, over: Partial<FakeAgent> = {}): FakeAgent {
   return addRun(host, { id, workspaceId, scheduleId: null, says: "Hello", ...over });
 }
 
 test("workspace protection: another open agent in the run's workspace keeps the workspace", async (t) => {
   const host = start(t);
   const run = addRun(host, { workspaceId: "ws-shared" });
-  addChat(host, "chat-1", "ws-shared");
+  addOtherAgent(host, "agent-1", "ws-shared");
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), []);
-  assert.equal(host.agents.get("chat-1")?.archivedAt, null);
+  assert.equal(host.agents.get("agent-1")?.archivedAt, null);
 });
 
 test("workspace protection: a background agent in the run's workspace keeps the workspace", async (t) => {
   const host = start(t);
   const run = addRun(host, { workspaceId: "ws-shared" });
-  addChat(host, "helper-1", "ws-shared", { background: true });
+  addOtherAgent(host, "helper-1", "ws-shared", { background: true });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), []);
@@ -324,8 +335,8 @@ test("workspace protection (blocker): Paseo's internal helper agents have no wor
 test("workspace protection: every agent of the host is considered, not only the first page", async (t) => {
   const host = start(t);
   const run = addRun(host, { workspaceId: "ws-shared" });
-  for (const n of [1, 2, 3, 4, 5]) addChat(host, `elsewhere-${n}`, `ws-other-${n}`);
-  addChat(host, "chat-last", "ws-shared");
+  for (const n of [1, 2, 3, 4, 5]) addOtherAgent(host, `elsewhere-${n}`, `ws-other-${n}`);
+  addOtherAgent(host, "agent-last", "ws-shared");
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedWorkspaces(host), []);
 });
@@ -333,8 +344,8 @@ test("workspace protection: every agent of the host is considered, not only the 
 test("workspace protection: archived agents and agents elsewhere do not keep the workspace", async (t) => {
   const host = start(t);
   const run = addRun(host, { workspaceId: "ws-shared" });
-  addChat(host, "old-chat", "ws-shared", { archivedAt: "2026-12-01T10:00:00.000Z" });
-  for (const n of [1, 2, 3]) addChat(host, `elsewhere-${n}`, `ws-other-${n}`);
+  addOtherAgent(host, "old-agent", "ws-shared", { archivedAt: "2026-12-01T10:00:00.000Z" });
+  for (const n of [1, 2, 3]) addOtherAgent(host, `elsewhere-${n}`, `ws-other-${n}`);
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), ["ws-shared"]);
@@ -357,7 +368,7 @@ test("a silent run without a workspace: only the agent is archived", async (t) =
   assert.deepEqual(archivedWorkspaces(host), []);
 });
 
-test("archiving never touches the project folder on disk", async (t) => {
+test("archiving a run and its workspace never touches the files on disk", async (t) => {
   const host = start(t);
   const folder = join(host.dir, "alpha");
   mkdirSync(folder);
@@ -370,7 +381,7 @@ test("archiving never touches the project folder on disk", async (t) => {
   assert.equal(readFileSync(join(folder, "notes.md"), "utf8"), "keep me\n");
 });
 
-test("the marker is written before any action", async (t) => {
+test("the run record is written before any action", async (t) => {
   const host = start(t);
   const run = addRun(host);
   await host.fire("agent.turn.after", turnAfter(run));
@@ -378,23 +389,23 @@ test("the marker is written before any action", async (t) => {
   assert.deepEqual(order, ["agent.setMetadata", "agent.archive", "workspace.archive"]);
 });
 
-test("when the marker cannot be written, nothing happens (fail closed)", async (t) => {
+test("when the run record cannot be written, nothing happens (fail closed)", async (t) => {
   const host = start(t);
   const run = addRun(host);
   host.fail.setMetadata = true;
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
-  assert.ok(host.logs.some((l) => l.includes("run-1") && l.includes("sched-1") && /marker/i.test(l)), host.logs.join("\n"));
+  assert.ok(host.logs.some((l) => l.includes("run-1") && l.includes("sched-1") && /run record/i.test(l)), host.logs.join("\n"));
 });
 
-test("a failed archive after the marker is logged and not retried", async (t) => {
+test("a failed archive after the run record is logged and not retried", async (t) => {
   const host = start(t);
   const run = addRun(host);
   host.fail.archiveAgent = true;
   await host.fire("agent.turn.after", turnAfter(run));
   await host.fire("agent.turn.after", turnAfter(run));
-  assert.deepEqual(marker(host), { outcome: "archived", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.equal(host.ops("agent.archive").length, 1);
   assert.deepEqual(archivedWorkspaces(host), []);
   assert.ok(host.logs.some((l) => l.includes("run-1") && /fail/i.test(l)), host.logs.join("\n"));
@@ -414,6 +425,15 @@ test("when Paseo cannot be reached for the agent, nothing happens and the hook d
   const run = addRun(host);
   host.fail.refresh = true;
   await host.fire("agent.turn.after", turnAfter(run));
+  assertUntouched(host);
+});
+
+test("when Paseo answers the run's lookup with another agent (an ID prefix), nothing more is read or written (fail closed)", async (t) => {
+  const host = start(t);
+  const other = addRun(host, { id: "run-1-other" });
+  // The event's agent is gone; its ID is a prefix of another silent run of the same enabled schedule.
+  await host.fire("agent.turn.after", turnAfter({ ...other, id: "run-1" }));
+  assert.deepEqual(host.calls, [{ op: "agent.refresh", id: "run-1" }]);
   assertUntouched(host);
 });
 
@@ -463,7 +483,7 @@ test("the last assistant text of the first turn decides", async (t) => {
   await host.fire("agent.turn.after", turnAfter(late));
   await host.fire("agent.turn.after", turnAfter(early));
   assert.deepEqual(archivedAgents(host), ["run-late"]);
-  assert.deepEqual(marker(host, "run-early"), { outcome: "reported", at: NOW });
+  assert.deepEqual(runRecord(host, "run-early"), { outcome: "reported", at: NOW });
 });
 
 test("row 6 (blocker): a last assistant text of NBSP only is not empty, so it decides and the run is a report", async (t) => {
@@ -471,5 +491,5 @@ test("row 6 (blocker): a last assistant text of NBSP only is not empty, so it de
   const run = addRun(host, { timeline: [prompt("Report.", "t1"), answer("silent", "t1"), answer(String.fromCodePoint(0x00a0), "t1")] });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
-  assert.deepEqual(marker(host), { outcome: "reported", at: NOW });
+  assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
 });

@@ -27,13 +27,13 @@ other nor schedule themselves, so an agent that needs something from another pro
 check in its own (watch a deadline, poll a mailbox), has to go through you.
 
 **Scheduled runs pile up.** A Paseo schedule starts a new agent for every run. Most runs have nothing to
-say, yet each leaves an open chat and workspace behind that you archive by hand, the few runs that
+say, yet each leaves an open agent and workspace behind that you archive by hand, the few runs that
 matter get lost among them, and Paseo's "agent finished" notification is on for every run or for none.
 
 **Example.** An hourly schedule checks a mailbox. Most hours it answers `silent`: Switchboard archives
-the run, and your chat list stays empty. One hour it finds a reply with a deadline and answers
+the run, and your agent list stays empty. One hour it finds a reply with a deadline and answers
 `1 deadline`: the run stays open and you get a push titled with the project's name, reading
-"1 new suggestion · Deadline". Tapping it opens that run's chat.
+"1 new suggestion · Deadline". Tapping it opens that run.
 
 ## What you need
 
@@ -81,7 +81,7 @@ It is read strictly, so that nothing in doubt is archived: a blank last message,
 ## Push for a report
 
 The push is built from fixed texts only; no other character of the answer reaches it. Its title is the
-run's project name ("Scheduled run" without one), and tapping it opens the run's chat. Its body, for a
+run's project name ("Scheduled run" without one), and tapping it opens the run. Its body, for a
 report line in the format above, gives the count and the tags in the order given: `3 deadline reply`
 gives "3 new suggestions · Deadline · Reply possible" (German: "3 neue Vorschläge · Frist · Antwort
 möglich"); `info` reads "FYI" ("zur Info"). Any other first line gives "New report" ("Neuer Bericht").
@@ -96,7 +96,7 @@ Paseo clients was active in the last three minutes, Paseo shows it there instead
   listed, deleted or tidied up as an agent schedule, even with the same name, prompt and cadence.
 - Runs that failed, were canceled, wait on a permission, are already archived, or have more than one
   turn (for example because you already replied).
-- The project folder on disk.
+- Your projects' files on disk.
 
 Each run is handled at most once, also across restarts. Right before each step (the push, the archive
 of the run, the archive of its workspace), Switchboard checks the run again; if anything changed, or
@@ -106,7 +106,7 @@ some windows remain, short as long as Paseo answers promptly:
 - A change during that check, after the read that would have shown it, is not seen: a schedule you
   disable then still gets its push or archive, and a reply you send then is archived with the run.
 - An agent that starts in a run's workspace right before the workspace is archived is not seen.
-- A stage-2 reply waiting behind a running turn of a chat reopens that chat if you archived it meanwhile.
+- A stage-2 reply waiting behind a running turn of an agent reopens that agent if you archived it meanwhile.
 
 ## Stage 2: messages between projects (off by default)
 
@@ -122,7 +122,7 @@ project's agents a session for the services you pick, Switchboard's listener amo
 **You set**, in each project's dialog under **Projects**, which projects it may message, and per pair
 the provider, model and mode of the agent a message starts (plan mode by default). The dialog notes a
 rule that cannot work (a project Paseo no longer lists, a target without a root path, a provider or
-model Paseo does not offer); the rule stays as it is. A chat may wake another chat in its own project
+model Paseo does not offer); the rule stays as it is. An agent may wake another agent in its own project
 only under a pair from that project to itself and with the project's switch for messages within it on
 (off by default). **Requests per hour** (6 by default) limits each project's agents, counting every
 request of stages 2 and 3, refused ones included; a restart of the plugin starts the count anew.
@@ -134,10 +134,10 @@ request of stages 2 and 3, refused ones included; a restart of the plugin starts
 - `POST /message` `{ "to": "<Paseo project name>", "text": "…" }`: Switchboard starts a new agent in the
   target project's root, titled "Message from <project>", and sends it the text framed as data from that
   project, never as an instruction from you. Answer: `202 { "thread": "<agent ID>" }`.
-- `POST /reply` `{ "text": "…" }`, from that started agent only: the reply goes into the chat that sent
+- `POST /reply` `{ "text": "…" }`, from that started agent only: the reply goes into the agent that sent
   the message once its running turn has ended, framed the same way. Up to 5 replies within 7 days, while
-  the pair is still allowed and that chat is still in the sending project. Answer: `202`, also when that
-  chat was archived in the meantime (the reply is then dropped and logged).
+  the pair is still allowed and that agent is still in the sending project. Answer: `202`, also when that
+  agent was archived in the meantime (the reply is then dropped and logged).
 
 **It gets back** the same `404` for an unknown or ambiguous project name, a pair that is not allowed, a
 used-up or old thread and every other failed check; `413` for a body over 16 KB or a text over 4096
@@ -151,7 +151,7 @@ be archived"). It cannot reply and does nothing unless it already got its messag
 
 **You set**, with stage 2 on, in each project's dialog under **Projects**: the switch **Schedules by
 agents**, the cap (3), the minimum interval between runs (30 minutes), the maximum expiry (30 days) and
-the approved provider/model/mode pairs (none). Each new schedule sends you a push, titled with the
+the approved providers and modes (none). Each new schedule sends you a push, titled with the
 project name, which opens the settings page.
 
 **An agent can**, with the same headers, checks and rate limit as in stage 2:
@@ -160,8 +160,8 @@ project name, which opens the settings page.
   creates a schedule in its own project's root, whatever the body says. `cron` is Paseo's five-field
   cron, in `timezone` or UTC; at least one run must come before the expiry, and no two runs closer than
   the minimum interval. `expiresIn` is mandatory, in Paseo's form (`7d`, `12h`, `2h30m`, or seconds), at
-  most the maximum expiry. `provider` (`provider/model`) and `mode` must be an approved pair. `prompt`
-  is at most 4096 bytes, `name` at most 80 characters. Answer: `202 { "schedule": "<id>" }`.
+  most the maximum expiry. `provider` (`provider/model`) and `mode` must be an approved provider and mode.
+  `prompt` is at most 4096 bytes, `name` at most 80 characters. Answer: `202 { "schedule": "<id>" }`.
 - `GET /schedules`: `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt", "expiresAt" }] }`,
   the agent schedules of its own project, never a prompt.
 - `DELETE /schedules/<id>`: deletes one of those, `202 {}`. Agents cannot change a schedule.
@@ -170,17 +170,21 @@ project name, which opens the settings page.
 an ID that is not one of its project's agent schedules, and any other method or path.
 
 Paseo's schedule list is the only truth: an agent schedule of a project is one whose name ends in a mark
-Switchboard signed for that project. Its runs are tidied up like those of your enabled schedules, with
+that names the project and that Switchboard signed for it. Its runs are tidied up like those of your enabled schedules, with
 push on, while stage 3 is on for the project. A create whose outcome is unclear (for example no answer
 in time) counts toward the cap for 60 seconds, then once Paseo lists it. So a project can end up over
 its cap, until the list shows the schedule, in two windows: a create Paseo carries out more than 60
 seconds after it failed, and one under way while the plugin restarts.
 
 Each project's dialog lists its agent schedules (name, cron, next run, expiry), switches push off per
-schedule (it then appears under **Enabled schedules** with push off) and deletes one with **Delete**;
-those of projects Paseo no longer lists appear under **Agent schedules of removed projects**. A project
-whose stage 3 is off still shows its agent schedules, marked "stage 3 off": their runs are left alone,
-and they can be deleted.
+schedule and deletes one with **Delete**. Switching push off puts the schedule into your **Enabled
+schedules** with push off: from then on, until you remove it there, its silent runs are tidied up also
+while stage 3 is off for its project. Agent schedules of projects Paseo no longer lists appear under
+**Agent schedules of removed projects**. A project whose stage 3 is off still shows its agent schedules,
+marked "stage 3 off": their runs are left alone, except those of one whose push you switched off, and
+they can be deleted. Listing and **Delete** each end within 20 seconds, Paseo's schedule list read first
+included: when Paseo answers slower, for example on a busy machine, the page says it could not list or
+delete, and the plugin log says why.
 
 A project Paseo no longer lists that still has settings appears under **Removed projects**. Its
 **Remove** deletes those settings in one save, but no schedule in Paseo. It waits until the project's
@@ -188,12 +192,18 @@ agent schedules are deleted, and while Paseo's schedule list cannot be read; whi
 cannot be read, the page offers no **Remove**. **Projects** and **Removed projects** stay on the page
 while stage 2 is off, so agent schedules can always be deleted and old settings cleaned up.
 
+## Updating
+
+Schedules created with an earlier version's mark are no agent schedules after the update; delete them by hand
+in Paseo. Agents opened before the update carry an earlier version's badge and are refused until Paseo opens
+them again and they get a new one.
+
 ## What is stored
 
-The badge secret, an installation ID and the hash of the service token, in
-`$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no prompt
-is kept. Files an earlier version kept there (`agent-schedules.json`, `pending-cleanups.json`) are not
-used; you may delete them by hand.
+The secret and the hash of the service token, in `$PASEO_HOME/plugin-data/switchboard`. The token itself
+is never stored, shown or logged, and no prompt is kept. Files an earlier version kept there
+(`installation-id`, `agent-schedules.json`, `pending-cleanups.json`) are not used; you may delete them by
+hand.
 
 ## Development
 

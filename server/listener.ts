@@ -3,25 +3,11 @@
 // handler that throws is answered by the handler's own catch (see `requests.ts`).
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { BlockList, isIP } from "node:net";
-import { errorCode, listenerText, log } from "./texts";
+import type { Limits } from "./limits";
+import type { ListenerStatus } from "./stage2";
+import { errorCode, listenerError, listenerText, log } from "./texts";
 
-export interface ListenerLimits {
-  /** Time for a client to send its headers. */
-  headersTimeoutMs: number;
-  /** Time for a client to send its whole request. */
-  requestTimeoutMs: number;
-  /** How often Node checks the two timeouts above. */
-  checkIntervalMs: number;
-  /** Idle time before a kept-alive connection is closed. */
-  keepAliveTimeoutMs: number;
-}
-
-export const DEFAULT_LISTENER_LIMITS: ListenerLimits = {
-  headersTimeoutMs: 5_000,
-  requestTimeoutMs: 10_000,
-  checkIntervalMs: 1_000,
-  keepAliveTimeoutMs: 1_000,
-};
+export type ListenerLimits = Pick<Limits, "headersTimeoutMs" | "requestTimeoutMs" | "checkIntervalMs" | "keepAliveTimeoutMs">;
 
 export interface ListenTarget {
   address: string;
@@ -50,12 +36,9 @@ const sameTarget = (a: ListenTarget | null, b: ListenTarget | null) =>
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 
-/** Where a move left the listener: listening on its target, closed, or the bind failed with this error code. */
-export type MoveOutcome = { kind: "listening" } | { kind: "closed" } | { kind: "bind-failed"; code: string | null };
-
-export function createListener(limits: ListenerLimits, handler: Handler) {
+/** `stopped` is stage 2's stop flag: once it is set, no move opens a listener. */
+export function createListener(limits: ListenerLimits, handler: Handler, stopped: () => boolean) {
   let current: { target: ListenTarget; server: Server } | null = null;
-  let shutDown = false;
 
   function close(server: Server): Promise<void> {
     return new Promise((resolve) => {
@@ -86,12 +69,12 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
       try {
         server.listen({ host: target.address, port: target.port, exclusive: true }, () => {
           server.off("error", failed);
-          server.on("error", (error) => log(listenerText.serverError(target, error)));
+          server.on("error", (error) => log(listenerText.serverFailed(target, error)));
           log(listenerText.listening(target));
           resolve({ server });
         });
       } catch (error) {
-        failed(error instanceof Error ? error : new Error(String(error)));
+        failed(error instanceof Error ? error : listenerError.notBound());
       }
     });
   }
@@ -104,42 +87,44 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
     log(listenerText.closed(target));
   }
 
-  /** The last move begun; a shutdown waits for it. */
-  let moving: Promise<MoveOutcome> = Promise.resolve({ kind: "closed" });
+  const OFF: ListenerStatus = { state: "off" };
+  const listening = (target: ListenTarget): ListenerStatus => ({ state: "listening", address: target.address, port: target.port });
 
-  async function move(target: ListenTarget | null): Promise<MoveOutcome> {
-    if (shutDown) return { kind: "closed" };
-    if (sameTarget(current?.target ?? null, target)) return { kind: current ? "listening" : "closed" };
+  /** The last move begun; a shutdown waits for it. */
+  let moving: Promise<ListenerStatus> = Promise.resolve(OFF);
+
+  async function move(target: ListenTarget | null): Promise<ListenerStatus> {
+    if (stopped()) return OFF;
+    if (sameTarget(current?.target ?? null, target)) return current ? listening(current.target) : OFF;
     await closeCurrent();
-    if (target === null) return { kind: "closed" };
+    if (target === null) return OFF;
     const opened = await open(target);
-    if (!("server" in opened)) return { kind: "bind-failed", code: opened.code };
+    if (!("server" in opened)) return { state: "not-listening", reason: "bind-failed", code: opened.code };
     current = { target, server: opened.server };
-    // A shutdown while this one was opening closes it right away.
-    if (shutDown) {
+    // A stop while this one was opening closes it right away.
+    if (stopped()) {
       await closeCurrent();
-      return { kind: "closed" };
+      return OFF;
     }
-    return { kind: "listening" };
+    return listening(target);
   }
 
   return {
     /**
      * Listens on `target`, or nowhere for null. The same target keeps the running listener; any
-     * other closes it first. Resolves to where the listener is then; never rejects. Callers run one
-     * move at a time.
+     * other closes it first. Resolves to the status the settings screen shows for where the listener
+     * is then (off once it is closed); never rejects. Callers run one move at a time.
      */
-    moveTo(target: ListenTarget | null): Promise<MoveOutcome> {
+    moveTo(target: ListenTarget | null): Promise<ListenerStatus> {
       moving = move(target);
       return moving;
     },
     /**
-     * Closes the listener for good; later moves do nothing. Resolves once no listener is bound: it
-     * waits for a move under way, which waits on nothing outside the process (a close that ends every
-     * connection, a bind to an IP literal).
+     * Closes the listener for good, once the stop flag is set (later moves do nothing). Resolves once
+     * no listener is bound: it waits for a move under way, which waits on nothing outside the process
+     * (a close that ends every connection, a bind to an IP literal).
      */
     async shutdown(): Promise<void> {
-      shutDown = true;
       await moving;
       await closeCurrent();
     },

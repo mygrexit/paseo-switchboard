@@ -151,11 +151,13 @@ export function createHost() {
     notify: false,
   };
   /**
-   * While set, Paseo takes the named call and completes it only on `releaseSends`: a call that
-   * settles after the plugin's time limit, as Paseo cannot cancel one.
+   * While set, Paseo takes the named call and completes it only on `releaseSends` or
+   * `releaseCreates`: a call that settles after the plugin's time limit, as Paseo cannot cancel one.
+   * A late create makes its agent only once released.
    */
-  const late = { send: false };
+  const late = { send: false, create: false };
   const heldSends: Array<() => void> = [];
+  const heldCreates: Array<() => void> = [];
   /**
    * When set, the Paseo calls stages 2 and 3 make and every settings read wait on it after their
    * call-time checks, before they take effect and answer; a rejection fails the call there. A model
@@ -402,6 +404,7 @@ export function createHost() {
         if (fail.createAgent) throw failure(fail.createAgent, "agent create failed");
         if (hang.create) return new Promise<never>(() => {});
         await pace({ op: "agent.create", arg: structuredClone(options) });
+        if (late.create) await new Promise<void>((resolve) => heldCreates.push(resolve));
         createdCount++;
         const id = `created-${createdCount}`;
         const project = placement_.created ? placement_.created(structuredClone(options)) : projectForDirectory(options.cwd);
@@ -479,7 +482,6 @@ export function createHost() {
       ref(id: string) {
         return { id, archive: async () => archiveWorkspaceNow(id) };
       },
-      archive: async (workspace: string | { id: string }) => archiveWorkspaceNow(typeof workspace === "string" ? workspace : workspace.id),
     },
     projects: {
       async list() {
@@ -644,7 +646,10 @@ export function createHost() {
     releaseSends(): void {
       for (const release of heldSends.splice(0)) release();
     },
-    settingsSubscribers: () => settingsListeners.size,
+    /** Lets every create held by `late.create` complete now: its agent appears after the plugin gave up on it. */
+    releaseCreates(): void {
+      for (const release of heldCreates.splice(0)) release();
+    },
     settingsDefinition: () => settingsDefinition,
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
     /** Fires a hook as Paseo does and waits until every handler finished. */
@@ -682,8 +687,3 @@ export function createHost() {
 
 export type Host = ReturnType<typeof createHost>;
 
-/** `record[key]`; fails the test when the key is missing. */
-export function must<T>(value: T | undefined, what: string): T {
-  assert.ok(value !== undefined, `missing ${what}`);
-  return value;
-}

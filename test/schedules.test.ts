@@ -2,32 +2,32 @@
 // "Settings document" (`agentSchedules`) and "Testing Decisions"; ticket #9. Real HTTP requests to
 // 127.0.0.1, and a fake `paseo` executable first on the PATH the plugin hands to its real `execFile`
 // call. Codes, defaults, arguments and texts come from the spec.
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDeps } from "../server/plugin";
 import { createHost } from "./harness";
-import type { FakePaseo } from "./fake-paseo";
+import { inProcessPaseo, type FakePaseo } from "./fake-paseo";
 import { archivedAgents, turnAfter } from "./runs";
-import { NOW, badgeOf, send, start, waitFor } from "./stage2";
+import { NOW, addAgent, badgeOf, send, start, waitFor } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
+  ANY_BUT_LS,
   BETA,
   DAY,
   MINUTE,
   PROMPT,
   VALID,
   alphaWith,
-  callsOf,
   creates,
   identityRefusal,
+  markIn,
   nameIn,
   addAlphaRun,
   ready,
   refusedWithoutCli,
-  refusedWithoutWrite,
   unmarked,
 } from "./stage3";
 
@@ -215,9 +215,22 @@ test("an agent in Beta creates its schedule in Beta's root, under Beta's switch 
 test("a sender whose project Paseo lists without an absolute root path gets 404 and no CLI create", async (t) => {
   const { host, create, cli, port } = await ready(t);
   host.projects.set(ALPHA.projectId, { ...ALPHA, rootPath: "" });
-  await refusedWithoutWrite(cli, await create(), 404, "no root path", port);
+  await refusedWithoutCli(cli, await create(), 404, "no root path", port, ANY_BUT_LS);
   host.projects.set(ALPHA.projectId, { ...ALPHA, rootPath: "relative/alpha" });
-  await refusedWithoutWrite(cli, await create(), 404, "a relative root path", port);
+  await refusedWithoutCli(cli, await create(), 404, "a relative root path", port, ANY_BUT_LS);
+});
+
+test("a sender whose project ID a mark cannot carry gets 404 and no CLI call: its schedule would be no agent schedule", async (t) => {
+  // A mark uses only ASCII digits, lower-case letters, `_`, `#` and `.` (GLOSSARY "Mark").
+  for (const projectId of ["Prj_GAMMA", "prj-gamma", "prj.gamma"]) {
+    await t.test(projectId, async (t) => {
+      const gamma = { projectId, name: "Gamma", rootPath: "/projects/gamma" };
+      const { host, create, cli, port } = await ready(t, { agentSchedules: { [projectId]: ALPHA_ON[ALPHA.projectId] } });
+      host.projects.set(projectId, gamma);
+      addAgent(host, "agent-3", { id: projectId, name: gamma.name });
+      await refusedWithoutCli(cli, await create(VALID, "agent-3"), 404, projectId, port);
+    });
+  }
 });
 
 // --- Guard rails ----------------------------------------------------------------------------------
@@ -288,7 +301,7 @@ test("an agent schedule counts toward the cap until Paseo completes it, also pas
   assert.equal((await create()).status, 202, "all three completed");
 });
 
-test("blocker: any two runs up to the expiry closer than the minimum interval get 404 and no CLI call", async (t) => {
+test("blocker: any two runs up to the expiry closer than the minimum interval get 404 and no CLI call but the cap's ls", async (t) => {
   const tooClose: Record<string, string> = {
     "every 15 minutes": "*/15 * * * *",
     "every minute": "* * * * *",
@@ -299,7 +312,8 @@ test("blocker: any two runs up to the expiry closer than the minimum interval ge
   for (const [what, cron] of Object.entries(tooClose)) {
     await t.test(what, async (t) => {
       const { create, cli, port } = await ready(t);
-      await refusedWithoutCli(cli, await create({ ...VALID, cron }), 404, what, port);
+      // Decided at the decision time, after the decision's reads.
+      await refusedWithoutCli(cli, await create({ ...VALID, cron }), 404, what, port, ANY_BUT_LS);
     });
   }
 });
@@ -372,10 +386,10 @@ test("a cron expression or time zone the plugin cannot evaluate gets 404 and no 
   }
 });
 
-test("a cron expression without a run before the expiry gets 404", async (t) => {
+test("a cron expression without a run before the expiry gets 404 and no CLI call but the cap's ls", async (t) => {
   const { create, cli, port } = await ready(t);
-  await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 0 30 2 *" }), 404, "30 February", port);
-  await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 9 1 1 *", expiresIn: "7d" }), 404, "1 January, seven days from 5 December", port);
+  await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 0 30 2 *" }), 404, "30 February", port, ANY_BUT_LS);
+  await refusedWithoutCli(cli, await create({ ...VALID, cron: "0 9 1 1 *", expiresIn: "7d" }), 404, "1 January, seven days from 5 December", port, ANY_BUT_LS);
 });
 
 test("the first run comes before the requested expiry; the CLI's time limit widens only the minimum interval's window", async (t) => {
@@ -399,6 +413,49 @@ test("the first run comes before the requested expiry; the CLI's time limit wide
       if (reason !== null) assert.ok(line()!.endsWith(`: 404 (${reason})`), `${what}; ${line()}`);
     });
   }
+});
+
+/**
+ * Stage 3 ready on the in-process fake `paseo`, whose `ls` moves the plugin's clock on by `byMs` as
+ * it begins: the time the cap's list takes. The CLI's time limit is 2 s.
+ */
+async function clockMovesDuringList(t: TestContext, byMs: number) {
+  let advance = (_ms: number) => {};
+  const paseo = inProcessPaseo({
+    now: () => NOW,
+    begin: (call) => {
+      if (call.argv[1] === "ls") advance(byMs);
+      return Promise.resolve();
+    },
+  });
+  t.after(paseo.install());
+  const stage3 = await ready(t, {}, { limits: { cliMs: 2000 } });
+  advance = stage3.time.advance;
+  return { ...stage3, paseo };
+}
+
+test("the minimum interval holds over the window from the decision time: two runs a minute apart just after the window from the request's start get 404", async (t) => {
+  // The request at 10:00:00 UTC, its decision 60 s later, after the cap's ls. With an expiry of 3601 s
+  // and the CLI's 2 s, the window from the request's start ends at 11:00:03 and holds only the run at
+  // 11:00; from the decision time it ends at 11:01:03 and holds 11:01 too, a minute after 11:00.
+  const { host, create, paseo } = await clockMovesDuringList(t, 60_000);
+  const answer = await create({ ...VALID, cron: "0,1 11 * * *", expiresIn: "3601s" });
+  assert.equal(answer.status, 404);
+  const line = host.logs.find((l) => l.includes("request from agent agent-1"));
+  assert.ok(line?.endsWith(": 404 (interval-too-short)"), `log line: ${line}`);
+  assert.deepEqual(paseo.calls.filter((c) => c.argv[1] === "create"), [], "no CLI create");
+});
+
+test("the first run and the mark's expiry are decided on the same decision time as the minimum interval's window", async (t) => {
+  // The request at 10:00:00 UTC, its decision 90 s later, at 10:01:30. Its only run before an expiry of
+  // 60 s is at 10:02: none lies before the expiry measured from the request's start (10:01:00).
+  const { create, paseo } = await clockMovesDuringList(t, 90_000);
+  const answer = await create({ ...VALID, cron: "2 10 * * *", expiresIn: "60s" });
+  assert.equal(answer.status, 202, answer.body);
+  const [made] = paseo.calls.filter((c) => c.argv[1] === "create");
+  assert.ok(made !== undefined, "one CLI create");
+  const expiry = Number(markIn(made.argv).split(".")[2]);
+  assert.equal(new Date(expiry).toISOString(), "2026-12-05T10:02:30.000Z", "the decision time plus the requested 60 s");
 });
 
 test("blocker: a missing expiry, or one beyond the project's maximum, gets 404 and no CLI call", async (t) => {
@@ -433,7 +490,7 @@ test("the project's own maximum expiry applies", async (t) => {
   assert.equal((await create({ ...VALID, expiresIn: "7d" })).status, 202);
 });
 
-test("blocker: a provider/mode pair not on the project's approved list gets 404 and no CLI call; there is no default mode", async (t) => {
+test("blocker: a provider and mode not on the project's approved list get 404 and no CLI call; there is no default mode", async (t) => {
   const { create, cli, port } = await ready(t);
   const { mode: _mode, ...withoutMode } = VALID;
   const { provider: _provider, ...withoutProvider } = VALID;
@@ -451,7 +508,7 @@ test("blocker: a provider/mode pair not on the project's approved list gets 404 
   for (const [what, body] of Object.entries(cases)) await refusedWithoutCli(cli, await create(body), 404, what, port);
 });
 
-test("an incomplete approved pair, or one approved only for another project, approves nothing", async (t) => {
+test("an incomplete approved provider and mode, or one approved only for another project, approves nothing", async (t) => {
   const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
     ["approved without a model", alphaWith({ allowed: [{ provider: "claude", mode: "default" }] }), { ...VALID, provider: "claude" }],
     ["approved without a mode", alphaWith({ allowed: [{ provider: "claude/sonnet", mode: "" }] }), { ...VALID, mode: "" }],
@@ -535,15 +592,15 @@ test("the CLI's environment is the plugin's own without PASEO_AGENT_ID", async (
 
 test("blocker: a prompt starting with - or holding shell syntax arrives as exactly one argument, the last, after --, and nothing runs it", async (t) => {
   const host = createHost();
-  const marker = join(host.dir, "pwned");
+  const canary = join(host.dir, "pwned");
   const prompts = [
     "-rf /",
     "--cwd=/etc",
     "--",
     "--json",
-    `$(touch ${marker})`,
-    `\`touch ${marker}\`; touch ${marker} && echo | cat > ${marker}`,
-    `'"; touch ${marker}; echo "'`,
+    `$(touch ${canary})`,
+    `\`touch ${canary}\`; touch ${canary} && echo | cat > ${canary}`,
+    `'"; touch ${canary}; echo "'`,
     "line one\nline two\r\n--name evil",
     "*",
     "$HOME ${PATH} %PATH%",
@@ -555,7 +612,7 @@ test("blocker: a prompt starting with - or holding shell syntax arrives as exact
     assert.deepEqual(unmarked(argv), argsFor({ ...VALID, prompt }, "604800s", "Switchboard: Daily build check"), JSON.stringify(prompt));
     assert.equal(argv.indexOf("--"), argv.length - 2, "the first -- is the one before the prompt");
   }
-  assert.ok(!existsSync(marker), "no shell ran the prompt");
+  assert.ok(!existsSync(canary), "no shell ran the prompt");
 });
 
 test("blocker: prompt text reaches no argument but the last, also when the name is left out", async (t) => {

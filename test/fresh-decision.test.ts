@@ -6,24 +6,24 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { PluginDeps } from "../server/plugin";
 import { answer, prompt, type FakeProject, type Host } from "./harness";
-import { addRun, archivedWorkspaces, duringMarkerWrite, start as startStage1, turnAfter } from "./runs";
-import { TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
+import { addRun, archivedWorkspaces, duringRunRecordWrite, start as startStage1, turnAfter } from "./runs";
+import { TOKEN, addAgent, badgeOf, duringCreate, freePort, send, start, waitFor } from "./stage2";
 import { ALPHA, VALID, alphaWith, callsOf, creates, identityRefusal, ready as readyStage3 } from "./stage3";
 
 // ---- stage 1 ----
 
-test("a schedule disabled while a report run's marker is written: no push for the report", async (t) => {
+test("a schedule disabled while a report run's run record is written: no push for the report", async (t) => {
   const host = startStage1(t);
   const run = addRun(host, { says: "2 deadline" });
-  duringMarkerWrite(host, () => void host.setSettings({ schedules: [] }));
+  duringRunRecordWrite(host, () => void host.setSettings({ schedules: [] }));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, [], "pushed although the schedule was no longer enabled");
 });
 
-test("push turned off while a report run's marker is written: no push", async (t) => {
+test("push turned off while a report run's run record is written: no push", async (t) => {
   const host = startStage1(t);
   const run = addRun(host, { says: "2 deadline" });
-  duringMarkerWrite(host, () => void host.setSettings({ schedules: [{ scheduleId: "sched-1", push: false }] }));
+  duringRunRecordWrite(host, () => void host.setSettings({ schedules: [{ scheduleId: "sched-1", push: false }] }));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, [], "pushed although the owner turned the push off");
 });
@@ -71,7 +71,7 @@ test("a silent run whose timeline Paseo rebuilds after its archive: its workspac
       };
       await host.fire("agent.turn.after", turnAfter(run));
       assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"], host.logs.join("\n"));
-      assert.equal(host.ops("agent.timeline").length, 2, "the timeline is read before the marker and before the run's archive only");
+      assert.equal(host.ops("agent.timeline").length, 2, "the timeline is read before the run record and before the run's archive only");
     });
   }
 });
@@ -98,30 +98,10 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: P
   });
   const post = (body: unknown, path = "/message", agentId = "agent-1") =>
     send(port, { path, headers: headers(agentId), body: JSON.stringify(body) }).catch(() => null);
-  /** Runs `change` once Paseo created an agent, before the create call answers. */
-  const duringCreate = (change: () => void) => {
-    const create = host.paseo.agents.create;
-    host.paseo.agents.create = async (options: unknown) => {
-      const made = await create(options);
-      change();
-      return made;
-    };
-  };
-  return { host, settings, post, duringCreate };
+  return { host, settings, post, duringCreate: (change: () => void) => duringCreate(host, change) };
 }
 
 const sentTexts = (host: Host) => host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
-const recordWrites = (host: Host, id: string) =>
-  host.ops("agent.setMetadata").filter((c) => c.id === id && (c.arg as Record<string, unknown>)["switchboard/thread"] != null);
-
-test("a sender archived while its message's agent is created: no thread record is written into that agent", async (t) => {
-  const { host, post, duringCreate } = await ready(t);
-  duringCreate(() => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
-  const answer = await post({ to: "Beta", text: "hello from a sender archived meanwhile" });
-  assert.equal(answer?.status, 404);
-  assert.deepEqual(recordWrites(host, "created-1"), [], "a thread record was written for an archived sender");
-  assert.equal(host.agents.get("created-1")?.archivedAt != null, true, "the agent is discarded");
-});
 
 test("the target project renamed while its message's agent is created: no text is sent, the agent is discarded", async (t) => {
   const { host, post, duringCreate } = await ready(t);

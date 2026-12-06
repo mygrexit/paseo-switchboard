@@ -28,6 +28,16 @@ schedule when it was first decided. That is what the owner's settings asked for 
 **In practice the window is short.** Each read is a local call into the Paseo daemon. Usually that takes
 milliseconds. The 10-second limit is the worst case, and a read that goes over it keeps the run.
 
+## A run opened again before its workspace decision
+
+The workspace decision after the run's archive (GLOSSARY "Workspace protection") does not check that the run is
+still archived. A run Paseo opens again in that moment would have its workspace archived and be archived again.
+This is accepted: it needs a delivery or an owner action within milliseconds after the archive. A delivery
+queued during the run's turn arrives at the turn's end, before the archive, where the last check sees the second
+turn.
+
 ## Prior requests
 
 - #99: "Stage 1: a change during the last check's own reads is not seen; decide whether to narrow the window"
+- #145: finding 1 of the code review of `review-end` (c4c5b38), a run opened again between its archive and the
+  workspace decision
