@@ -5,7 +5,7 @@ import { createPlugin, type PluginDeps } from "../server/plugin";
 import { answer, createHost, prompt, type FakeAgent, type Host } from "./harness";
 
 export const NOW = "2026-12-04T08:30:00.000Z";
-export const MARKER = "switchboard/handled";
+export const RUN_RECORD_KEY = "switchboard/handled";
 
 export function start(
   t: TestContext,
@@ -90,10 +90,10 @@ export function turnAfter(agent: FakeAgent, over: Record<string, unknown> = {}) 
 }
 
 /**
- * Runs `meanwhile` when the plugin writes a run's marker, before the write takes effect: what
+ * Runs `meanwhile` when the plugin writes a run record, before the write takes effect: what
  * happens between stage 1's decision and its last check.
  */
-export function duringMarkerWrite(host: Host, meanwhile: () => void): void {
+export function duringRunRecordWrite(host: Host, meanwhile: () => void): void {
   const ref = host.paseo.agents.ref;
   host.paseo.agents.ref = (id: string) => {
     const handle = ref(id);
@@ -108,4 +108,4 @@ export function duringMarkerWrite(host: Host, meanwhile: () => void): void {
 
 export const archivedAgents =(host: Host) => host.ops("agent.archive").map((c) => c.id);
 export const archivedWorkspaces = (host: Host) => host.ops("workspace.archive").map((c) => c.id);
-export const marker = (host: Host, id = "run-1") => host.agents.get(id)?.metadata[MARKER];
+export const runRecord = (host: Host, id = "run-1") => host.agents.get(id)?.metadata[RUN_RECORD_KEY];

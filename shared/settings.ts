@@ -34,12 +34,12 @@ export const AGENT_SCHEDULE_BOUNDS = {
   maxExpiryDays: { min: 1, max: 90 },
 } as const;
 
-/** One provider/mode pair the owner approved for agent schedules: `provider` is "provider/model". */
+/** One approved provider and mode of a project for agent schedules: `provider` is "provider/model". */
 export const approvedSchema = z.object({
   provider: z.string().trim().max(200),
   mode: z.string().trim().max(200),
 });
-export type ApprovedPair = z.output<typeof approvedSchema>;
+export type ApprovedProviderMode = z.output<typeof approvedSchema>;
 
 const bounded = (bounds: { min: number; max: number }, fallback: number) =>
   z.number().int().min(bounds.min).max(bounds.max).default(fallback);
@@ -74,7 +74,7 @@ export const settingsSchema = z.object({
   listenAddress: z.string().trim().max(255).nullable().default(null),
   listenPort: z.number().nullable().default(null),
   /**
-   * Stage 2: per project ID, whether a chat may message a chat in its own project (still only under
+   * Stage 2: per project ID, whether an agent may message an agent in its own project (still only under
    * an A → A pair). All off by default. A value other than `true` counts as off and never
    * invalidates the whole document.
    */
@@ -152,14 +152,14 @@ const PROVIDER_MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[^\s/-]\S*$/;
 /** A mode ID: no whitespace, nothing that reads as an option. */
 const MODE_ID = /^[A-Za-z0-9]\S*$/;
 
-/** Whether an approved pair is complete. An incomplete one approves nothing. */
-export function approvedPairComplete(pair: ApprovedPair): boolean {
-  return PROVIDER_MODEL.test(pair.provider) && MODE_ID.test(pair.mode);
+/** Whether an approved provider and mode is complete. An incomplete one approves nothing. */
+export function approvedComplete(entry: ApprovedProviderMode): boolean {
+  return PROVIDER_MODEL.test(entry.provider) && MODE_ID.test(entry.mode);
 }
 
-/** Whether `provider` and `mode` are exactly a complete pair on the approved list. There is no default mode. */
-export function pairApproved(rules: AgentScheduleRules, provider: string, mode: string): boolean {
-  return rules.allowed.some((pair) => approvedPairComplete(pair) && pair.provider === provider && pair.mode === mode);
+/** Whether `provider` and `mode` are exactly a complete entry on the approved list. There is no default mode. */
+export function providerModeApproved(rules: AgentScheduleRules, provider: string, mode: string): boolean {
+  return rules.allowed.some((entry) => approvedComplete(entry) && entry.provider === provider && entry.mode === mode);
 }
 
 /** Whether the owner switched on messages within `projectId`. Off unless set to exactly `true`. */

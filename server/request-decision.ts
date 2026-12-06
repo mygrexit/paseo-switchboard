@@ -182,15 +182,15 @@ export type ReplyDecision =
       ok: true;
       /** The replying agent's thread record as it is now. */
       record: ThreadRecord;
-      /** The chat that sent the message, as Paseo has it now. */
-      original: AgentNow;
+      /** The thread's origin agent, as Paseo has it now. */
+      origin: AgentNow;
     }
   | (Refusal & { thread: string | null });
 
 /**
  * A reply (spec #1 "Stage 2: reply" and "Thread record"): the sender and the thread record it holds,
  * which must verify for it, be bound to its project, be younger than 7 days and below 5 replies, then
- * the chat that sent the message (when open, still placed in the sending project), then the
+ * the thread's origin agent (when open, still placed in the sending project), then the
  * settings: stage 2 on, the rate limit, the pair still allowed. After this request counted the reply,
  * `counted` is the record it wrote: the record must still be that one, and the limit holds for the
  * count before it.
@@ -214,21 +214,21 @@ export async function decideReply(
   if (!(age < THREAD_LIFETIME_MS)) return no(refuse("thread-expired"));
   if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT) return no(refuse("thread-used-up"));
 
-  let original: AgentNow;
+  let origin: AgentNow;
   try {
-    original = await agentNow(ctx.paseo, record.fromAgent, ctx.paseoCallMs);
+    origin = await agentNow(ctx.paseo, record.fromAgent, ctx.paseoCallMs);
   } catch (error) {
     return no(refuse("lookup-failed", { detail: detailText.error(error) }));
   }
-  // A reply is bound to the pair: an open chat placed outside the sending project, or nowhere, is
+  // A reply is bound to the pair: an open origin agent placed outside the sending project, or nowhere, is
   // refused. An archived or unknown one is not: the reply is counted and dropped.
-  if (original.state === "open" && original.project?.id !== record.fromProject) return no(refuse("recipient-moved"));
+  if (origin.state === "open" && origin.project?.id !== record.fromProject) return no(refuse("recipient-moved"));
 
   const settings = await settingsNow(ctx);
   if (refused(settings)) return no(settings);
   // A pair the owner no longer allows takes no more replies either.
   if (pairRule(settings, record.fromProject, record.toProject) === null) return no(refuse("pair-not-allowed"));
-  return { ok: true, record, original };
+  return { ok: true, record, origin };
 }
 
 export type ScheduleDecision =

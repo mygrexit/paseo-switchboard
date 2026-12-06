@@ -1,6 +1,6 @@
 // The agent schedules as Paseo has them (ticket #115). Switchboard keeps no file about them: an agent
 // schedule of project P is a schedule in `paseo schedule ls --json` whose name ends in a mark only
-// Switchboard can make for P, a random value and the requested expiry signed with the badge secret
+// Switchboard can make for P, a random value and the requested expiry signed with the secret
 // over P. The cap, `GET /schedules`, deletes, the settings screen and stage 1 read the list each time.
 // Only schedule IDs reach the CLI, and never anything an agent sent. Deletes are writes, in
 // `server/writes.ts`.
@@ -31,7 +31,7 @@ export interface CliDeps {
   limits: CliLimits;
 }
 
-/** What stage 3 needs: the CLI, the badge secret its marks are signed with, and the unclear creates. */
+/** What stage 3 needs: the CLI, the secret its marks are signed with, and the unclear creates. */
 export interface Stage3Deps extends CliDeps {
   secret: Buffer;
   unclear: UnclearCreates;
@@ -45,7 +45,7 @@ export interface AgentSchedule {
   expiresAt: string;
 }
 
-/** The signature of a mark: HMAC-SHA256 with the badge secret over the project, the random value and the expiry, 16 hex digits. */
+/** The signature of a mark: HMAC-SHA256 with the secret over the project, the random value and the expiry, 16 hex digits. */
 function signature(secret: Buffer, projectId: string, random: string, expiry: string): string {
   return createHmac("sha256", secret).update(JSON.stringify(["schedule-mark", projectId, random, expiry]), "utf8").digest("hex").slice(0, 16);
 }

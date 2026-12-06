@@ -1,5 +1,5 @@
 // The plugin's private folder, `$PASEO_HOME/plugin-data/switchboard` (Paseo has no data-folder
-// API). It holds the badge secret, the installation ID and the SHA-256 hash of the service token,
+// API). It holds the secret, the installation ID and the SHA-256 hash of the service token,
 // nothing else; stage 3 keeps nothing here (ticket #115), and the files earlier versions kept for it
 // (`agent-schedules.json`, `pending-cleanups.json`) are neither read nor deleted. The folder is 0700
 // and every file 0600, written through a temporary file and a rename. A symlinked folder or file, or

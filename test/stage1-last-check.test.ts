@@ -1,12 +1,12 @@
 // Stage 1's last check (#77, #78): right before it archives a silent run, the plugin reads the
 // settings, the run and its timeline again. Whatever no longer holds, and any read that fails or
-// runs over its time limit, keeps the run: open, with its marker, without a push, and with one log
+// runs over its time limit, keeps the run: open, with its run record, without a push, and with one log
 // line that says it was not archived and names the reason with a fixed word. Expected values come
 // from the Agent Brief in #77.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answer, prompt, type FakeAgent, type Host } from "./harness";
-import { addRun, archivedAgents, archivedWorkspaces, duringMarkerWrite, marker, start, turnAfter } from "./runs";
+import { addRun, archivedAgents, archivedWorkspaces, duringRunRecordWrite, runRecord, start, turnAfter } from "./runs";
 
 /** The run's timeline; every run of these tests has a readable one. */
 function timelineOf(run: FakeAgent) {
@@ -15,13 +15,13 @@ function timelineOf(run: FakeAgent) {
 }
 
 /**
- * The run was kept by the last check: nothing archived, the marker written, no push, and one log
+ * The run was kept by the last check: nothing archived, the run record written, no push, and one log
  * line for the run that says so with `reason` and without the run's text.
  */
 function assertKept(host: Host, reason: string) {
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
-  assert.notEqual(marker(host), undefined, "the run keeps its marker");
+  assert.notEqual(runRecord(host), undefined, "the run keeps its run record");
   assert.deepEqual(host.notifications, []);
   const lines = host.logs.filter((l) => l.includes("run-1"));
   assert.equal(lines.length, 1, host.logs.join("\n"));
@@ -45,19 +45,19 @@ const CHANGES: Array<{ what: string; reason: string; meanwhile(host: Host, run: 
 ];
 
 for (const change of CHANGES) {
-  test(`while the marker is written, ${change.what}: the run is kept (${change.reason})`, async (t) => {
+  test(`while the run record is written, ${change.what}: the run is kept (${change.reason})`, async (t) => {
     const host = start(t);
     const run = addRun(host);
-    duringMarkerWrite(host, () => change.meanwhile(host, run));
+    duringRunRecordWrite(host, () => change.meanwhile(host, run));
     await host.fire("agent.turn.after", turnAfter(run));
     assertKept(host, change.reason);
   });
 }
 
-test("while the marker is written, the run's schedule label becomes another enabled schedule: the run is kept (schedule-changed)", async (t) => {
+test("while the run record is written, the run's schedule label becomes another enabled schedule: the run is kept (schedule-changed)", async (t) => {
   const host = start(t, { schedules: [{ scheduleId: "sched-1", push: true }, { scheduleId: "sched-2", push: true }] });
   const run = addRun(host);
-  duringMarkerWrite(host, () => (run.labels["paseo.schedule-id"] = "sched-2"));
+  duringRunRecordWrite(host, () => (run.labels["paseo.schedule-id"] = "sched-2"));
   await host.fire("agent.turn.after", turnAfter(run));
   assertKept(host, "schedule-changed");
 });
@@ -72,7 +72,7 @@ for (const failed of FAILED_READS) {
   test(`a ${failed.read} that fails in the last check: the run is kept (${failed.reason})`, async (t) => {
     const host = start(t);
     const run = addRun(host);
-    duringMarkerWrite(host, () => failed.arrange(host, run));
+    duringRunRecordWrite(host, () => failed.arrange(host, run));
     await host.fire("agent.turn.after", turnAfter(run));
     assertKept(host, failed.reason);
   });
@@ -88,7 +88,7 @@ for (const hanging of HANGING_READS) {
   test(`a ${hanging.read} that never settles in the last check ends at the time limit for one Paseo call: the run is kept (${hanging.reason})`, { timeout: 2_000 }, async (t) => {
     const host = start(t, undefined, { limits: { paseoCallMs: 40 } });
     const run = addRun(host);
-    duringMarkerWrite(host, () => (host.hang[hanging.hang] = true));
+    duringRunRecordWrite(host, () => (host.hang[hanging.hang] = true));
     await host.fire("agent.turn.after", turnAfter(run));
     assertKept(host, hanging.reason);
   });
@@ -98,7 +98,7 @@ test("a run the last check kept counts as handled: the next event for it does no
   const host = start(t);
   const run = addRun(host);
   let once = true;
-  duringMarkerWrite(host, () => {
+  duringRunRecordWrite(host, () => {
     if (once) void host.setSettings({ schedules: [] });
     once = false;
   });
@@ -109,7 +109,7 @@ test("a run the last check kept counts as handled: the next event for it does no
   assertKept(host, "schedule-not-enabled");
 });
 
-test("the last check comes after the marker write, and its timeline read is the last call before the archive", async (t) => {
+test("the last check comes after the run record write, and its timeline read is the last call before the archive", async (t) => {
   const host = start(t);
   const run = addRun(host);
   await host.fire("agent.turn.after", turnAfter(run));
@@ -126,7 +126,7 @@ test("the last check comes after the marker write, and its timeline read is the 
   ]);
 });
 
-test("a report run is decided again after the marker write, and its timeline read is the last call before the push", async (t) => {
+test("a report run is decided again after the run record write, and its timeline read is the last call before the push", async (t) => {
   const host = start(t);
   const run = addRun(host, { says: "2 deadline" });
   await host.fire("agent.turn.after", turnAfter(run));

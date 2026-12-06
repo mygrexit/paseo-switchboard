@@ -1,5 +1,5 @@
 // The thread record: kept in the metadata of the agent a message started (key `switchboard/thread`),
-// not in a store of the plugin. Its MAC is HMAC-SHA256 with the badge secret over all other fields
+// not in a store of the plugin. Its MAC is HMAC-SHA256 with the secret over all other fields
 // and the ID of the agent that holds it, so a record edited by anyone but the plugin, or copied to
 // another agent, no longer verifies. The holder is not stored: it is the agent the record sits on.
 import { createHmac, timingSafeEqual } from "node:crypto";

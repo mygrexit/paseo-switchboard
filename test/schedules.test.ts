@@ -432,7 +432,7 @@ test("the project's own maximum expiry applies", async (t) => {
   assert.equal((await create({ ...VALID, expiresIn: "7d" })).status, 202);
 });
 
-test("blocker: a provider/mode pair not on the project's approved list gets 404 and no CLI call; there is no default mode", async (t) => {
+test("blocker: a provider and mode not on the project's approved list get 404 and no CLI call; there is no default mode", async (t) => {
   const { create, cli, port } = await ready(t);
   const { mode: _mode, ...withoutMode } = VALID;
   const { provider: _provider, ...withoutProvider } = VALID;
@@ -450,7 +450,7 @@ test("blocker: a provider/mode pair not on the project's approved list gets 404 
   for (const [what, body] of Object.entries(cases)) await refusedWithoutCli(cli, await create(body), 404, what, port);
 });
 
-test("an incomplete approved pair, or one approved only for another project, approves nothing", async (t) => {
+test("an incomplete approved provider and mode, or one approved only for another project, approves nothing", async (t) => {
   const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
     ["approved without a model", alphaWith({ allowed: [{ provider: "claude", mode: "default" }] }), { ...VALID, provider: "claude" }],
     ["approved without a mode", alphaWith({ allowed: [{ provider: "claude/sonnet", mode: "" }] }), { ...VALID, mode: "" }],
@@ -534,15 +534,15 @@ test("the CLI's environment is the plugin's own without PASEO_AGENT_ID", async (
 
 test("blocker: a prompt starting with - or holding shell syntax arrives as exactly one argument, the last, after --, and nothing runs it", async (t) => {
   const host = createHost();
-  const marker = join(host.dir, "pwned");
+  const canary = join(host.dir, "pwned");
   const prompts = [
     "-rf /",
     "--cwd=/etc",
     "--",
     "--json",
-    `$(touch ${marker})`,
-    `\`touch ${marker}\`; touch ${marker} && echo | cat > ${marker}`,
-    `'"; touch ${marker}; echo "'`,
+    `$(touch ${canary})`,
+    `\`touch ${canary}\`; touch ${canary} && echo | cat > ${canary}`,
+    `'"; touch ${canary}; echo "'`,
     "line one\nline two\r\n--name evil",
     "*",
     "$HOME ${PATH} %PATH%",
@@ -554,7 +554,7 @@ test("blocker: a prompt starting with - or holding shell syntax arrives as exact
     assert.deepEqual(unmarked(argv), argsFor({ ...VALID, prompt }, "604800s", "Switchboard: Daily build check"), JSON.stringify(prompt));
     assert.equal(argv.indexOf("--"), argv.length - 2, "the first -- is the one before the prompt");
   }
-  assert.ok(!existsSync(marker), "no shell ran the prompt");
+  assert.ok(!existsSync(canary), "no shell ran the prompt");
 });
 
 test("blocker: prompt text reaches no argument but the last, also when the name is left out", async (t) => {

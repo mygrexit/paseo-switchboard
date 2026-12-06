@@ -1,6 +1,6 @@
 // Stage 1's decision: the decision table of spec #1 for the `agent.turn.after` hook. The rows are
 // checked in order and the first match decides. It is the one decision of every stage-1 write: the
-// marker, the push, the archive of the run and the archive of its workspace each call it in full,
+// run record, the push, the archive of the run and the archive of its workspace each call it in full,
 // immediately before their Paseo call (`server/writes.ts`).
 import type { PluginHookContext, PluginHookEvents, PluginSettings } from "@getpaseo/plugin/server";
 import { enabledSchedule, stage3Rules, type settingsDefinition } from "../shared/settings";
@@ -12,7 +12,7 @@ import { within } from "./within";
 type PaseoApi = PluginHookContext["paseo"];
 export type TurnAfter = PluginHookEvents["agent.turn.after"];
 
-export const MARKER_KEY = "switchboard/handled";
+export const RUN_RECORD_KEY = "switchboard/handled";
 export const SCHEDULE_LABEL = "paseo.schedule-id";
 const PARENT_LABEL = "paseo.parent-agent-id";
 
@@ -40,7 +40,7 @@ type NothingReason =
 type UnreadReason = "agent-unreadable" | "settings-unreadable";
 
 /**
- * Why a write after the marker does not happen: what the decision says now instead of the row the
+ * Why a write after the run record does not happen: what the decision says now instead of the row the
  * write needs, for the same schedule. Fixed words for the log.
  */
 export type KeptReason = NothingReason | UnreadReason | SkipReason | "not-silent" | "not-report" | "schedule-changed";
@@ -55,8 +55,8 @@ export type RunDecision =
   | { row: "report"; scheduleId: string; push: { title: string; body: string } | null };
 
 /**
- * Where the run stands when it is decided: `first` before the marker; `marked` after this handler
- * wrote the marker itself, so row 3 is left out; `archived` after this handler archived the run
+ * Where the run stands when it is decided: `first` before the run record; `marked` after this handler
+ * wrote the run record itself, so row 3 is left out; `archived` after this handler archived the run
  * itself on the last check's decision, so row 4's check for an archived agent is left out too, and the
  * timeline is not read again: the last check's read stands for it. A closed, archived run's timeline
  * cannot change, and Paseo answers a timeline read of an archived agent by reloading it in history
@@ -76,8 +76,8 @@ export interface RunDecisionDeps {
   paseoCallMs: number;
 }
 
-function hasMarker(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
-  return metadata?.[MARKER_KEY] !== undefined && metadata[MARKER_KEY] !== null;
+function hasRunRecord(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
+  return metadata?.[RUN_RECORD_KEY] !== undefined && metadata[RUN_RECORD_KEY] !== null;
 }
 
 /**
@@ -124,7 +124,7 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   if (!schedule) return nothing("schedule-not-enabled");
 
   // Row 3: every run is handled at most once.
-  if (stage === "first" && (hasMarker(event.agent.metadata) || hasMarker(snapshot.metadata))) return nothing("already-handled");
+  if (stage === "first" && (hasRunRecord(event.agent.metadata) || hasRunRecord(snapshot.metadata))) return nothing("already-handled");
 
   // Row 4: anything but a plain, finished first turn is left to the owner.
   const skip = (reason: SkipReason): RunDecision => ({ row: "skip", scheduleId, reason });

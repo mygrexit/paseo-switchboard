@@ -231,7 +231,7 @@ export function openRequest(agentId: string, over: Record<string, unknown> = {})
   };
 }
 
-/** Adds a chat agent in a workspace of the given project. */
+/** Adds an agent in a workspace of the given project. */
 export function addAgent(
   host: Host,
   id: string,

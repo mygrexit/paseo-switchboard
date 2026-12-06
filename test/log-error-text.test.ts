@@ -1,6 +1,6 @@
 // Log lines that describe an error (issue #81): each gives the error's code, or else its class name,
 // when that is a plain word, and otherwise just "error". Nothing from the error's message reaches
-// the log, so every error here carries a marker in its message: a fixed string where the test raises
+// the log, so every error here carries a canary in its message: a fixed string where the test raises
 // the error itself, the private folder's path where the file system raises it.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { createHost, type Host } from "./harness";
 import { TOKEN, dataDir, freePort, start, type Started } from "./stage2";
 
-/** The log lines that carry `marker`; a test expects none. */
-const carrying = (host: Host, marker: string) => host.logs.filter((line) => line.includes(marker));
+/** The log lines that carry `canary`; a test expects none. */
+const carrying = (host: Host, canary: string) => host.logs.filter((line) => line.includes(canary));
 
 /** The one log line that contains `words`. */
 function lineWith(host: Host, words: string): string {
@@ -43,7 +43,7 @@ test("a refused private folder: the log line says only that an error was raised,
   assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
 });
 
-const MARKER = "marker-4d1e8b72-from-the-error";
+const CANARY = "canary-4d1e8b72-from-the-error";
 
 /**
  * Starts the plugin with stage 2 off and waits for the apply at the start, so that the settings
@@ -55,8 +55,8 @@ async function settled(t: TestContext, host: Host = createHost()): Promise<Start
   return started;
 }
 
-/** An error as Paseo or Node might raise it: the marker in its message, and a code when given. */
-const marked = (code?: string) => Object.assign(new Error(`something failed, ${MARKER}`), code === undefined ? {} : { code });
+/** An error as Paseo or Node might raise it: the canary in its message, and a code when given. */
+const marked = (code?: string) => Object.assign(new Error(`something failed, ${CANARY}`), code === undefined ? {} : { code });
 
 test("settings that cannot be applied: the log line gives the error's code, not its message", async (t) => {
   const host = createHost();
@@ -76,7 +76,7 @@ test("settings that cannot be applied: the log line gives the error's code, not 
   broken.on = true;
   await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort() });
   assert.equal(lineWith(host, "the settings could not be applied"), "switchboard: the settings could not be applied, stage 2 is off: error (E_STATE)");
-  assert.deepEqual(carrying(host, MARKER), [], "log lines with the marker");
+  assert.deepEqual(carrying(host, CANARY), [], "log lines with the canary");
   // The status the page shows is as before: the reason, no code.
   const { text: _text, ...status } = await host.rpc("switchboard.listener.status", {});
   assert.deepEqual(status, { state: "not-listening", reason: "apply-failed", code: null });
@@ -86,7 +86,7 @@ const on = (port: number) => ({ stage2Enabled: true, listenAddress: "127.0.0.1",
 
 for (const [what, code, logged] of [
   ["a plain code", "EACCES", "error (EACCES)"],
-  ["a code that is not a plain word", `E ${MARKER}`, "error (Error)"],
+  ["a code that is not a plain word", `E ${CANARY}`, "error (Error)"],
   ["no code", undefined, "error (Error)"],
 ] as const) {
   test(`a bind that fails with ${what}: the log line ends in "${logged}"`, async (t) => {
@@ -100,7 +100,7 @@ for (const [what, code, logged] of [
     await host.setSettings(on(port));
     listen.mock.restore();
     assert.equal(lineWith(host, "cannot listen"), `switchboard: cannot listen on 127.0.0.1:${port}, the listener stays off: ${logged}`);
-    assert.deepEqual(carrying(host, MARKER), [], "log lines with the marker");
+    assert.deepEqual(carrying(host, CANARY), [], "log lines with the canary");
   });
 }
 
@@ -120,7 +120,7 @@ test("an error of the running listener: the log line gives the error's code, not
   lineWith(host, `listening on 127.0.0.1:${port}`);
   servers[0]!.emit("error", marked("EMFILE"));
   assert.equal(lineWith(host, `listener on 127.0.0.1:${port}`), `switchboard: listener on 127.0.0.1:${port}: error (EMFILE)`);
-  assert.deepEqual(carrying(host, MARKER), [], "log lines with the marker");
+  assert.deepEqual(carrying(host, CANARY), [], "log lines with the canary");
 });
 
 // A settings RPC that fails logs the first 160 characters of the upstream error's message

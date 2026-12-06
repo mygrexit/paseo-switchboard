@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fc from "fast-check";
-import { addRun, archivedAgents, marker, NOW, open, turnAfter } from "./runs";
+import { addRun, archivedAgents, runRecord, NOW, open, turnAfter } from "./runs";
 import { propertyOptions } from "./property";
 
 /** Characters by code point, so that invisible and look-alike characters stay readable in the source. */
@@ -93,7 +93,7 @@ const padding = fc.oneof(
   },
 );
 const blankLines = fc.array(padding, { maxLength: 2 }).map((lines) => lines.map((line) => `${line}\n`).join(""));
-/** What follows the first line; the marker ZQXJ must never reach the push. */
+/** What follows the first line; the canary ZQXJ must never reach the push. */
 const after = fc.constantFrom("", "\nZQXJ call +49 151 0000 at once", "\r\nMore ZQXJ below.", "\n\nsilent", "\n2 reply ZQXJ");
 
 const anyCase = (word: string) =>
@@ -183,7 +183,7 @@ test("property: a run is archived exactly when its first answer is silent, and i
       try {
         const run = addRun(host, { says, ...(placed ? {} : { workspaceId: undefined }) });
         await host.fire("agent.turn.after", turnAfter(run));
-        assert.deepEqual(marker(host), { outcome: expected.outcome, at: NOW });
+        assert.deepEqual(runRecord(host), { outcome: expected.outcome, at: NOW });
         assert.deepEqual(archivedAgents(host), expected.outcome === "archived" ? ["run-1"] : []);
         assert.deepEqual(
           host.notifications,
