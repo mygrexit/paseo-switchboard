@@ -19,8 +19,9 @@ import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const STAGE2_INFO =
   "While on, every agent started gets its own badge, and Switchboard listens on the address and port below. " +
-  "Agents reach it only through Agent Vault, which adds the service token. Agents already open when it is " +
-  "switched on get their badge only when Paseo opens them again.";
+  "Agents reach it only through Agent Vault, which adds the service token. The listener speaks plain HTTP: the " +
+  "way from Agent Vault's proxy to it must stay on this host or inside an encrypted tunnel. Agents already open " +
+  "when it is switched on get their badge only when Paseo opens them again.";
 
 const STAGE2_SENTENCE = "Agents message agents of other projects and get replies, only under the pairs you allow.";
 
@@ -30,7 +31,10 @@ const STAGE3_SENTENCE =
 const SETUP_HINT = "Listen address, listen port, service token and requests per hour.";
 
 const ADDRESS_HINT =
-  "The IP address of one interface on this host, where Agent Vault reaches the plugin. Not 0.0.0.0 or ::.";
+  "The IP address of one interface on this host, where Agent Vault reaches the plugin. Not 0.0.0.0 or ::. " +
+  "Requests arrive as plain HTTP with the service token and the agent's badge: use 127.0.0.1 when Agent Vault's " +
+  "proxy runs on this host, otherwise the address of an encrypted tunnel (for example WireGuard or Tailscale), " +
+  "never an address on a shared network.";
 
 const RATE_HINT =
   "Requests one project's agents may make within any hour, refused ones included; 6 by default. " +
