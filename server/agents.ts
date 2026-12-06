@@ -16,9 +16,10 @@ export class IncompleteListError extends Error {
 }
 
 /**
- * Every non-archived agent of the host, page by page, Paseo's internal agents included. With
- * `includeBackground`, background agents too. Each page has the time limit for one Paseo call. Throws
- * when the list cannot be read completely, so callers can fail closed.
+ * Every non-archived agent of the host that Paseo lists, page by page. With `includeBackground`,
+ * background agents too. Paseo lists no agent without a placement and none of its internal helper
+ * agents, which it creates without a workspace (docs/agents/paseo-facts.md). Each page has the time
+ * limit for one Paseo call. Throws when the list cannot be read completely, so callers can fail closed.
  */
 export async function listOpenAgents(paseo: PaseoApi, includeBackground: boolean, paseoCallMs: number): Promise<AgentEntry[]> {
   const entries: AgentEntry[] = [];
@@ -27,7 +28,7 @@ export async function listOpenAgents(paseo: PaseoApi, includeBackground: boolean
     const result = await within(
       paseo.agents.list({
         includeBackground,
-        // Paseo hides its internal helper agents unless asked; archiving a workspace takes them along.
+        // Paseo 0.18.2 ignores `includeInternal`; asked anyway, in case a later Paseo lists them.
         filter: { includeArchived: false, includeBackground, includeInternal: true },
         page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
       }),
