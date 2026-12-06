@@ -1,0 +1,54 @@
+# Stage 2: messages between projects
+
+Stage 2 is off by default. What it needs is in the README, [What you need](../README.md#what-you-need).
+
+## Listener and badge
+
+Turned on under **Settings → Switchboard → Messages between projects**, stage 2 gives every agent Paseo starts
+its own badge in `SWITCHBOARD_BADGE` (agents already open get it only once Paseo opens them again) and listens on
+the address (the IP address of one interface) and port set there; if it cannot, the **Listener** line says why.
+
+## Headers
+
+A request needs the service token set on that page (`Authorization: Bearer …`), the agent's ID in
+`X-Switchboard-Agent` and its badge in `X-Switchboard-Badge`. Agents reach the listener only through Agent Vault,
+which adds the token; the [Agent Vault for Infisical](https://github.com/mygrexit/paseo-infisical-agent-vault)
+plugin gives each project's agents a session for the services you pick, Switchboard's listener among them.
+
+## Pairs and rate limit
+
+**You set**, in each project's dialog under **Projects**, which projects it may message, and per pair the
+provider, model and mode of the agent a message starts (plan mode by default). The dialog notes a rule that
+cannot work (a project Paseo no longer lists, a target without a root path, a provider or model Paseo does not
+offer); the rule stays as it is. An agent may wake another agent in its own project only under a pair from that
+project to itself and with the project's switch for messages within it on (off by default).
+
+**Requests per hour** (6 by default) limits each project's agents, counting every request of stages 2 and 3,
+refused ones included; a restart of the plugin starts the count anew.
+
+![A project's dialog with one pair](../assets/screenshot-project.png)
+
+## What an agent can send
+
+- `POST /message` `{ "to": "<Paseo project name>", "text": "…" }`: Switchboard starts a new agent in the target
+  project's root, titled "Message from <project>", and sends it the text framed as data from that project, never
+  as an instruction from you. Answer: `202 { "thread": "<agent ID>" }`.
+- `POST /reply` `{ "text": "…" }`, from that started agent only: the reply goes into the agent that sent the
+  message once its running turn has ended, framed the same way. Up to 5 replies within 7 days, while the pair is
+  still allowed and that agent is still in the sending project. Answer: `202`, also when that agent was archived
+  in the meantime (the reply is then dropped and logged).
+
+One window remains: a reply waiting behind a running turn of an agent reopens that agent if you archived it
+meanwhile.
+
+## Status codes
+
+An agent gets back the same `404` for an unknown or ambiguous project name, a pair that is not allowed, a used-up
+or old thread and every other failed check; `413` for a body over 16 KB or a text over 4096 bytes; `400` for a
+body that is not a JSON object with a string `text`; `429` over the rate limit.
+
+## A leftover "Message from" agent
+
+Rarely, an agent titled "Message from <project>" stays open in the target project: when the plugin stops while it
+handles a message, or Paseo refuses to archive it (the log then says "agent <ID> … could not be archived"). It
+cannot reply and does nothing unless it already got its message; archive it by hand.
