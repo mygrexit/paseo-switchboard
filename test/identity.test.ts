@@ -178,6 +178,18 @@ test("when Paseo does not answer the agent lookup in time, the answer is 404", a
   assert.deepEqual(identifiedLines(host), []);
 });
 
+test("a request whose sender lookup fails is refused with a reason word in its one log line", async (t) => {
+  // GLOSSARY "Sender": a lookup that fails refuses; "Refusal by rule": the reason goes into the log.
+  const { host, post } = await ready(t);
+  host.fail.refresh = true;
+  const from = host.logs.length;
+  const answer = await post();
+  assert.equal(answer.status, 404);
+  const lines = host.logs.slice(from).filter((line) => line.includes("request"));
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(lines[0]!, /request refused \(lookup-failed\): 404/);
+});
+
 test("an agent becomes unidentifiable once archived, even with its correct badge", async (t) => {
   const { host, post } = await ready(t);
   await post();

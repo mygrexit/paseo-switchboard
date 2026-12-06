@@ -212,12 +212,9 @@ export async function archiveRunWorkspace(
   const { workspaceId } = now;
   if (workspaceId === null) return { kind: "none" };
   const runId = event.agent.id;
-  try {
-    const open = await deps.reads(paseo).openAgents(true);
-    if (open.some((e) => e.agent.workspaceId === workspaceId && e.agent.id !== runId)) return { kind: "kept-shared", workspaceId };
-  } catch {
-    return { kind: "kept-unknown", workspaceId };
-  }
+  const open = await deps.reads(paseo).openAgents(true);
+  if (!open.ok) return { kind: "kept-unknown", workspaceId };
+  if (open.value.some((e) => e.agent.workspaceId === workspaceId && e.agent.id !== runId)) return { kind: "kept-shared", workspaceId };
   try {
     const result = await timedWrite(paseo.workspaces.ref(workspaceId).archive(), deps.paseoCallMs, "decided-before");
     if (result.error) return { kind: "failed", workspaceId, error: paseoError.workspaceNotArchived() };

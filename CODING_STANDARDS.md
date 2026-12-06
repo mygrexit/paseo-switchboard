@@ -76,8 +76,8 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   `check:rules` rule 6 (#145): `within(` is called only in `server/reads.ts` and in `timedWrite`. Decided
   exception: `.out-of-scope/message-agent-clean-up.md`.
 - **Partial read taken as complete** (#84): a read cut short by a limit is used as if it had seen everything.
-  Impossible by: the agent list throws when it does not end; the clean-up look of #84 went with #115. Enforced
-  by: the question "Complete or unknown".
+  Impossible by: the agent list counts as not read when it does not end (#146); the clean-up look of #84 went
+  with #115. Enforced by: the question "Complete or unknown".
 - **Round trip** (#82, the unpaired surrogate in #100): a value the plugin sent is compared after Paseo stored it
   in another form (trimmed, or with U+FFFD for an unpaired surrogate). Impossible by: since #115 the only such
   comparison is the signed mark at the end of a schedule's name. Paseo's trim cannot change the mark (the name
@@ -114,6 +114,12 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   every Paseo read is a function of `server/reads.ts` with its checks and its time limit inside (#131).
   Enforced by: `check:rules` rule 5 (#131) and the stage-1 test of an agent Paseo answers for with another ID
   (`test/stage1.test.ts`).
+- **Read that rejects where a refusal is due** (#146: the route's first settings read in `decideRoute` and
+  `decideStage3`, and the sender lookup in `identify`): a read of Paseo that fails or runs over its limit rejects,
+  and a caller without a `try` ends in the catch-all line instead of a refusal with its reason word. Impossible
+  by: no read of `server/reads.ts` rejects for a failed or late call; each answers a type with a "not read" case
+  that carries the error, so a caller cannot reach the value without handling it (#146). Enforced by: the types,
+  and the tests of both instances (`test/message.test.ts`, `test/identity.test.ts`).
 
 ## README
 

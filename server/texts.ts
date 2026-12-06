@@ -254,7 +254,8 @@ export type RefusalReason =
   | "badge"
   | "unknown-agent"
   | "archived-agent"
-  | "no-project";
+  | "no-project"
+  | "lookup-failed";
 
 /** Why a request of an identified sender was refused; fixed words for the log. */
 export type DecisionReason =
