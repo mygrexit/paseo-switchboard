@@ -1,6 +1,6 @@
 {
   "name": "paseo-switchboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Paseo plugin: lets agents in isolated projects message other projects and schedule checks in their own, under your rules; also archives quiet scheduled runs and notifies you about the ones with a report",
   "license": "MIT",
   "repository": {
@@ -21,6 +21,7 @@
   "type": "module",
   "files": [
     "paseo-plugin.json",
+    "OVERVIEW.md",
     "assets/",
     "index.client.tsx",
     "index.server.ts",
