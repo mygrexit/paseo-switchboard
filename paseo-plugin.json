@@ -1,7 +1,7 @@
 {
   "id": "switchboard",
   "name": "Switchboard",
-  "description": "Archives silent scheduled runs, notifies about reports, and lets agents message other projects and schedule runs in their own, under your rules",
+  "description": "Lets agents in isolated projects message other projects and schedule checks in their own, under your rules; also archives quiet scheduled runs and notifies you about the ones with a report",
   "icon": "assets/icon.png",
   "media": [
     "assets/screenshot-settings.png",

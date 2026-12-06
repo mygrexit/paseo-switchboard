@@ -6,18 +6,12 @@
 > audit. Read the code before you rely on it, above all before you turn on stages 2 and 3, which open a
 > network listener and let agents act across projects.
 
-Switchboard is a [Paseo](https://github.com/getpaseo/paseo) plugin that mediates between your Paseo agents and
-you when your projects run apart from each other. Stage 1 tidies up after your scheduled agents and is on by
-default. Stages 2 and 3 let agents message other projects and set up recurring checks; they stay off until you
-turn them on.
+Switchboard is a [Paseo](https://github.com/getpaseo/paseo) plugin that connects your agents when your projects
+run isolated from each other: an agent can ask another project for help and set up a recurring check in its own
+project, under rules you set. It also tidies up after your scheduled agents, and that part works on any Paseo
+install. Stage 1 (scheduled runs) is on by default; stages 2 and 3 stay off until you turn them on.
 
 ## Why
-
-**Scheduled runs pile up.** A Paseo schedule starts a new agent for every run, and most runs have nothing to say.
-Paseo archives either every run of a schedule, so you miss the one that mattered, or none, so each run leaves an
-open agent and workspace for you to archive by hand. Its "agent finished" notification is likewise on for every
-run or for none. Stage 1 archives a quiet run on its own, with its workspace. A run with something to say stays
-open and sends one short push to your phone that says what kind of report it is. It needs nothing besides Paseo.
 
 **Separate projects close the agents' tool channel.** If each project runs in its own container (for example
 rootless Podman) or as its own user, so that one project's agent cannot reach another's files and credentials,
@@ -25,6 +19,13 @@ you will want Paseo's tool channel for agents closed: it uses one token for all 
 boundaries. Then an agent can neither message another project nor schedule a check for itself (watch a deadline,
 poll a mailbox), and you become the relay. Stages 2 and 3 give exactly those two things back, only between
 projects you allowed and within limits you set, without reopening the channel.
+
+**Scheduled runs pile up.** This holds with or without isolation. A Paseo schedule starts a new agent for every
+run, and most runs have nothing to say. Paseo archives either every run of a schedule, so you miss the one that
+mattered, or none, so each run leaves an open agent and workspace for you to archive by hand. Its "agent
+finished" notification is likewise on for every run or for none. Stage 1 archives a quiet run on its own, with
+its workspace. A run with something to say stays open and sends one short push to your phone that says what kind
+of report it is. It needs nothing besides Paseo.
 
 **Example.** An hourly schedule checks a mailbox. Most hours it answers `silent`: Switchboard archives the run,
 and your agent list stays empty. One hour it finds a reply with a deadline and answers `1 deadline`: the run
