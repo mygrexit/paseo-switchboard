@@ -25,7 +25,7 @@ last=""
 mode=scheduled
 [ "${1:-}" = "--from-baseline" ] && mode=manual
 if [ "$mode" = scheduled ] && [ -f "$work/state.json" ]; then
-  last=$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).lastChecked || ''" "$work/state.json")
+  last=$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).paseo || ''" "$work/state.json")
 fi
 from=${last:-v$baseline}
 

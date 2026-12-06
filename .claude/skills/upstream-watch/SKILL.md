@@ -49,7 +49,7 @@ to `hits.txt`; its `surface` pattern follows this list.
 1. **Collect.** `sh .claude/skills/upstream-watch/collect.sh` (by hand: add `--from-baseline`). It prints the
    new releases, one line per file in `tmp/upstream-watch/run/` (diffs with `.stat`, `hits.txt`, `notes.txt`)
    and `build against: <version>`.
-   - A line with `PASEO ERROR`: finding "Check not possible" with the command and its error and the access it
+   - A line with `PASEO ERROR`: finding "Check not possible" with the command, its error and the access it
      needs (`github.com`, `api.github.com` without a token, `registry.npmjs.org`). File nothing, leave the state,
      go to step 6.
    - `new releases: none`: monthly, answer `silent`. By hand, answer `silent` too: the baseline is current.
@@ -58,7 +58,7 @@ to `hits.txt`; its `surface` pattern follows this list.
    `tmp/upstream-watch/build/<version>.log`. For a `RED`, read only that step's section of the log and from it
    only the first errors (failing test names and assertions, `error TS` lines). An `ERROR` line: "Check not
    possible" for the build, with the error.
-3. **Judge four questions.** Read `hits.txt` and `notes.txt`; open a diff only around a hit
+3. **Judge four questions**, in this order. Read `hits.txt` and `notes.txt`; open a diff only around a hit
    (`git -C tmp/upstream-watch/paseo.git diff <from> <to> -- <file>`), never a whole diff file.
    1. **Breaks:** a `RED` install, typecheck, check:rules, test or build:check. Always a finding, `deadline`.
    2. **Surface:** an item of the surface is removed, renamed or behaves differently (signature, payload, flag,
@@ -67,26 +67,17 @@ to `hits.txt`; its `surface` pattern follows this list.
    4. **Dependencies:** a `RED` audit (high or critical in what `npm install --omit=dev` installs).
    Tests, refactors without a behaviour change and features Switchboard does not use are not findings. Done
    when each question has its findings or "none", each finding with the Paseo file and tag.
-4. **File**, through the REST API as in `docs/agents/issue-tracker.md`. Key per finding:
-   `q<question>:<Paseo path>:<topic>`, lower case.
-   1. List the open issues with label `watch`. One whose body holds `<!-- upstream-watch: <key> -->` has that
-      finding already: skip it, unless it now breaks the build; then one comment saying so, with the tag.
-   2. All remaining findings go into **one** new issue, labels `watch` and `needs-triage`, title
-      `Paseo <newest tag>: <n> finding(s)`. One section per finding, breaking ones first: what changed and in
-      which tag, the Switchboard files affected, what to check or change (two to five sentences), last line
-      `<!-- upstream-watch: <key> -->`. Write the body to `tmp/upstream-watch/issue.md` and pass it with
-      `-F body=@…`.
-   Your own words only: Paseo sources appear as a path and tag in backticks, the one kind of link is
-   `https://github.com/getpaseo/paseo/blob/<tag>/<path>` built by you, Paseo issue numbers and `@` names go in
-   backticks. A failed API call: no retry loop; report the findings as "Issue nicht angelegt" with the error.
-5. **State.** `tmp/upstream-watch/state.json`: `{ "lastChecked": "<newest tag>", "checkedAt": "<ISO time>" }`.
-6. **Answer**, as your last message, after every tool call: exactly `silent` when nothing is reported (no
-   finding, or monthly every finding skipped in step 4). Otherwise a report in German, first line `<n> info`,
-   with ` deadline` added when a finding breaks Switchboard on the newest release. Then per finding:
-   - **Fund:** what changed, in one or two sentences, and the question (1 to 4).
-   - **Datei:** the affected Switchboard file or files.
-   - **Quelle:** Paseo file and tag, or the build step and version.
-   - **Issue:** the link, with "neu", "kommentiert" or "offen seit", or "nicht angelegt" and why.
+4. **File**, through the REST API as in `docs/agents/issue-tracker.md`, in the form of the standard
+   (`docs/agents/upstream-watch.md`, "A run", step 4): labels `watch` and `needs-triage`, key
+   `q<question>:paseo:<path>:<topic>`, known findings skipped (by hand: reported with their link) or commented
+   once when they now break the build, all other findings in one issue titled
+   `Upstream watch <YYYY-MM-DD>: <n> finding(s)` with one section per finding in the standard's layout. Write the
+   body to `tmp/upstream-watch/issue.md` and pass it with `-F body=@…`. A failed API call: no retry loop.
+5. **State.** `tmp/upstream-watch/state.json`: `{ "paseo": "<newest tag>", "checkedAt": "<ISO time>" }`;
+   unchanged after `PASEO ERROR`.
+6. **Answer**, as your last message, after every tool call: exactly `silent` when nothing is reported;
+   otherwise the German report in the standard's layout ("A run", step 6), "Check not possible" as its `Q0`
+   block.
 
 ## Keeping this skill current
 
