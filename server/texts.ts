@@ -5,14 +5,17 @@
 // Nothing in this file reads an error's message.
 
 import { randomBytes } from "node:crypto";
-import type { PairNoteKind } from "../shared/rpc";
+import type { AgentScheduleRow, PairNoteKind } from "../shared/rpc";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
 import type { KeptReason } from "./run-decision";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
+import { REPLY_LIMIT, THREAD_LIFETIME_MS } from "./thread";
 
 const PREFIX = "switchboard:";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** An error code or class name a log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -182,7 +185,6 @@ export const requestError = {
   clientClosed: () => new RequestError("CLIENT_CLOSED", "the client closed the request before its end"),
   noAgentId: () => new RequestError("NO_AGENT_ID", "Paseo answered the create call without an agent ID"),
   timeLimit: (ms: number) => new RequestError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
-  noPaseoApi: () => new RequestError("NO_PASEO_API", "the plugin has no Paseo API to look the agent up"),
 };
 
 const where = (target: { address: string; port: number }) =>
@@ -252,7 +254,6 @@ export type DecisionReason =
   | "pair-not-allowed"
   | "no-root-path"
   | "create-failed"
-  | "wrong-placement"
   | "record-failed"
   | "send-failed"
   | "sender-unknown"
@@ -395,15 +396,8 @@ function cliFailureText(why: CliFailure): string {
   }
 }
 
-/** One agent schedule as `GET /schedules` lists it. */
-export interface ListedForAgent {
-  id: string;
-  name: string | null;
-  cron: string | null;
-  timezone: string | null;
-  nextRunAt: string | null;
-  expiresAt: string;
-}
+/** One agent schedule as `GET /schedules` lists it: the fields of the settings screen's row that agents see. */
+export type ListedForAgent = Pick<AgentScheduleRow, "id" | "name" | "cron" | "timezone" | "nextRunAt" | "expiresAt">;
 
 /** A response: status and body. */
 export interface Response {
@@ -509,7 +503,7 @@ export const messageText = {
       text,
       `<<<switchboard-message-end ${nonce}>>>`,
       "",
-      "You may reply up to 5 times within 7 days: send POST /reply to Switchboard with the JSON body " +
+      `You may reply up to ${REPLY_LIMIT} times within ${THREAD_LIFETIME_MS / DAY_MS} days: send POST /reply to Switchboard with the JSON body ` +
         '{"text": "<your reply>"}. A reply goes to the chat that sent this message.',
     ].join("\n");
   },
@@ -546,8 +540,6 @@ export const rpcText = {
   scheduleNotDeleted: "The schedule could not be deleted; see the plugin log",
   /** A CLI call of an RPC that failed: what failed, never the CLI's message. */
   cliFailed: (name: string, command: "ls" | "delete", why: CliFailure) => `${PREFIX} ${name} failed: ${detailText.cli(command, why)}`,
-  /** A detail of an RPC that succeeded, built by `detailText` as for a request's line. */
-  detail: (name: string, detail: string) => `${PREFIX} ${name}: ${detail}`,
   /** The owner deleted an agent schedule on the settings screen. */
   scheduleDeleted: (scheduleId: string) => `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen`,
 };

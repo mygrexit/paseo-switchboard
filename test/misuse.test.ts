@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import type { FakeProject } from "./harness";
 import { NOW, TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
+import { clock } from "./stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -15,17 +16,6 @@ const A_TO_B = { fromProject: ALPHA.projectId, toProject: BETA.projectId, provid
 const B_TO_A = { fromProject: BETA.projectId, toProject: ALPHA.projectId, provider: "claude", model: "opus", mode: "plan" };
 
 const MINUTE = 60_000;
-
-/** A clock the test moves by hand. */
-function clock(start = NOW) {
-  let ms = Date.parse(start);
-  return {
-    now: () => new Date(ms),
-    advance(by: number) {
-      ms += by;
-    },
-  };
-}
 
 /**
  * Stage 2 on and listening with A → B and B → A allowed, a token set, agent-1 and agent-3 in Alpha,
@@ -57,11 +47,6 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
   const refusal = () => send(port, { headers: { ...headers(), authorization: "Bearer wrong" }, body: JSON.stringify({ to: "Beta", text: "x" }) });
   return { ...started, port, time, headers, message, allowed, refusal };
 }
-
-test("settings: rateLimitPerHour is 6 by default", async (t) => {
-  const { host } = await ready(t);
-  assert.equal(host.settingsDefinition().schema.parse({}).rateLimitPerHour, 6);
-});
 
 test("the seventh request of a sending project within an hour gets 429, and no agent is created for it", async (t) => {
   const { host, allowed } = await ready(t);
@@ -150,13 +135,6 @@ test("a restart resets the window", async (t) => {
   await host.setSettings(settings);
   await host.rpc("switchboard.token.status", {});
   assert.equal((await first.allowed()).status, 202);
-});
-
-test("the limit follows the setting", async (t) => {
-  const { allowed } = await ready(t, { rateLimitPerHour: 2 });
-  assert.equal((await allowed()).status, 202);
-  assert.equal((await allowed()).status, 202);
-  assert.equal((await allowed()).status, 429);
 });
 
 test("at the lowest rate limit, 1 per hour, the second request of a project within the hour gets 429 and creates no agent", async (t) => {

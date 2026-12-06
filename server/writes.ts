@@ -47,7 +47,7 @@
 //   exists; no rule the owner can change makes it wrong to tell.
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
-import type { PairRule, PushLanguage, Settings } from "../shared/settings";
+import type { PairRule, PushLanguage } from "../shared/settings";
 import { listOpenAgents, type AgentNow } from "./agents";
 import { SCHEDULE_ID, newMark, type CliDeps, type Stage3Deps } from "./agent-schedules";
 import { runPaseo, type CliFailure, type CliResult } from "./cli";
@@ -63,7 +63,6 @@ import {
 } from "./request-decision";
 import type { Sender } from "./requests";
 import { MARKER_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
-import type { CheckedSchedule } from "./schedule-request";
 import { THREAD_KEY, sealThread, type ThreadRecord } from "./thread";
 import {
   RESPONSES,
@@ -103,11 +102,16 @@ export type Marked =
   /** The marker is written; `decision` says what follows. */
   | { kind: "marked"; decision: Extract<RunDecision, { scheduleId: string }> };
 
-/** The run decided now, compared with the row a write after the marker needs: null when it holds. */
-function changed(now: RunDecision, scheduleId: string, row: "archive" | "report"): KeptReason | null {
+/**
+ * The run decided now, compared with the row a write after the marker needs: the decision when it
+ * is still that row for `scheduleId`, otherwise why not.
+ */
+function changed(now: RunDecision, scheduleId: string, row: "archive"): Extract<RunDecision, { row: "archive" }> | KeptReason;
+function changed(now: RunDecision, scheduleId: string, row: "report"): Extract<RunDecision, { row: "report" }> | KeptReason;
+function changed(now: RunDecision, scheduleId: string, row: "archive" | "report"): RunDecision | KeptReason {
   if (now.row === "nothing" || now.row === "unread" || now.row === "skip") return now.reason;
   if (now.row !== row) return row === "archive" ? "not-silent" : "not-report";
-  return now.scheduleId === scheduleId ? null : "schedule-changed";
+  return now.scheduleId === scheduleId ? now : "schedule-changed";
 }
 
 /** Decides the run and writes its marker before any action. */
@@ -126,9 +130,8 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
 
 /** A marked report run's push, sent once when the run is still a report of `scheduleId` with push on; never retried, never throws. */
 export async function pushReport(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoApi, scheduleId: string): Promise<PushResult> {
-  const now = await decideRun(deps, event, paseo, "marked");
-  const reason = changed(now, scheduleId, "report");
-  if (reason !== null || now.row !== "report") return { kind: "not-sent", reason: reason ?? "not-report" };
+  const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "report");
+  if (typeof now === "string") return { kind: "not-sent", reason: now };
   if (now.push === null) return { kind: "off" };
   const runId = event.agent.id;
   try {
@@ -156,9 +159,8 @@ export type RunArchived =
  * archive call.
  */
 export async function archiveRun(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoApi, scheduleId: string): Promise<RunArchived> {
-  const now = await decideRun(deps, event, paseo, "marked");
-  const reason = changed(now, scheduleId, "archive");
-  if (reason !== null || now.row !== "archive") return { kind: "kept", reason: reason ?? "not-silent" };
+  const now = changed(await decideRun(deps, event, paseo, "marked"), scheduleId, "archive");
+  if (typeof now === "string") return { kind: "kept", reason: now };
   try {
     await within(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs);
   } catch (error) {
@@ -179,9 +181,8 @@ export async function archiveRunWorkspace(
   archived: Extract<RunArchived, { kind: "archived" }>,
 ): Promise<WorkspaceResult> {
   const { scheduleId } = archived.decided;
-  const now = await decideRun(deps, event, paseo, { archived: archived.decided });
-  const reason = changed(now, scheduleId, "archive");
-  if (reason !== null || now.row !== "archive") return { kind: "kept-decided", reason: reason ?? "not-silent" };
+  const now = changed(await decideRun(deps, event, paseo, { archived: archived.decided }), scheduleId, "archive");
+  if (typeof now === "string") return { kind: "kept-decided", reason: now };
   const { workspaceId } = now;
   if (workspaceId === null) return { kind: "none" };
   const runId = event.agent.id;
@@ -280,11 +281,7 @@ export async function createMessageAgent(
 /** The message decided again for the agent it created: placed in the target project, target and rule unchanged. */
 async function decideForMade(ctx: DecisionContext, request: MessageRequest, made: MadeAgent, write: WriteKind): Promise<WriteRefused | null> {
   const decided = await decideMessage(ctx, request, made.agentId);
-  if (!decided.ok) {
-    // Before the record, the agent is checked for where Paseo placed it.
-    if (write === "write-record" && decided.recipient !== undefined) return failed("wrong-placement", decided.detail ?? null);
-    return refusedAt(decided, write);
-  }
+  if (!decided.ok) return refusedAt(decided, write);
   if (decided.targetProject !== made.targetProject) return refusedAt({ ok: false, reason: "target-changed", response: RESPONSES.notFound }, write);
   if (!isDeepStrictEqual(decided.rule, made.rule)) return refusedAt({ ok: false, reason: "rule-changed", response: RESPONSES.notFound }, write);
   return null;
@@ -416,7 +413,6 @@ export type ScheduleCreated =
   | (WriteRefused & { promptBytes: number | null })
   | {
       ok: true;
-      checked: CheckedSchedule;
       promptBytes: number;
       /** The random value of the create's mark, by which Paseo's list shows its schedule. */
       random: string;
@@ -456,7 +452,7 @@ export async function createSchedule(ctx: DecisionContext, deps: Stage3Deps, sen
     checked.prompt,
   ];
   const result = await runPaseo(args, deps.env, deps.limits);
-  return { ok: true, checked, promptBytes: decided.promptBytes, random, result, language: decided.language };
+  return { ok: true, promptBytes: decided.promptBytes, random, result, language: decided.language };
 }
 
 export type Deleted = { ok: true } | { ok: false; why: CliFailure };

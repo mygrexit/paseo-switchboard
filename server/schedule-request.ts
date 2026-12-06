@@ -3,12 +3,10 @@
 // schedule create (`server/request-decision.ts`). Nothing in the request chooses the project or the
 // working directory.
 import { pairApproved, type AgentScheduleRules } from "../shared/settings";
+import { TEXT_CAP } from "./body";
 import { asArgument } from "./cli";
 import { parseCron, spacing, validTimeZone } from "./cron";
 import { RESPONSES, SCHEDULE_NAME_LIMIT, type DecisionReason, type Response } from "./texts";
-
-/** The longest prompt: 4096 UTF-8 bytes, as a message's text. */
-export const PROMPT_CAP = 4096;
 
 const SECOND = 1000;
 const DAY = 24 * 60 * 60 * SECOND;
@@ -67,7 +65,7 @@ export function checkSchedule(fields: Record<string, unknown>, rules: AgentSched
   if (typeof fields.prompt !== "string") return refused("bad-body", RESPONSES.badRequest);
   const prompt = asArgument(fields.prompt);
   promptBytes = Buffer.byteLength(prompt, "utf8");
-  if (promptBytes > PROMPT_CAP) return refused("prompt-too-large");
+  if (promptBytes > TEXT_CAP) return refused("prompt-too-large");
   // Paseo refuses an empty prompt; no argument can carry a NUL byte.
   if (prompt.trim() === "" || prompt.includes("\0")) return refused("bad-prompt");
 

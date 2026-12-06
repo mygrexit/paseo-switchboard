@@ -10,13 +10,14 @@ import { join } from "node:path";
 import { inProcessPaseo, type InProcessCall } from "./fake-paseo";
 import { createHost } from "./harness";
 import { archivedAgents, turnAfter } from "./runs";
-import { NOW, dataDir } from "./stage2";
+import { NOW, dataDir, waitFor } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
   BETA_ON,
   DAY,
   MARK_FORM,
+  MINUTE,
   VALID,
   addAlphaRun,
   alphaWith,
@@ -67,16 +68,18 @@ test("blocker: a schedule identical to an agent schedule but without a valid mar
 });
 
 test("a create with an unclear outcome counts toward the cap: in memory before Paseo's list shows it, through the list after", async (t) => {
-  const { create, cli, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
-  // The CLI gives up; Paseo makes the schedule only after the next `ls` has printed.
+  const { create, list, cli, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
+  // The CLI gives up; Paseo makes the schedule only after the next `ls` has printed. Its name and
+  // prompt are padded: Paseo's CLI trims both (#82, round trip), and the mark still verifies.
   cli.answer("create", { kind: "late" });
-  assert.equal((await create()).status, 404);
+  assert.equal((await create({ ...VALID, name: ` ${VALID.name}\n`, prompt: `${VALID.prompt}\n` })).status, 404);
   cli.answer("create", { kind: "paseo" });
   assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429, "counted in memory: the list did not show it");
-  assert.equal(cli.schedules().length, 1, "Paseo made it now");
+  assert.deepEqual(cli.schedules().map((s) => [s.id, s.prompt]), [["a0000001", VALID.prompt]], "Paseo made it now, with the prompt trimmed");
   time.advance(2 * CLI_MS + 1000);
   assert.equal((await create({ ...VALID, cron: "0 19 * * *" })).status, 429, "counted through the list after the window");
   assert.equal(creates(cli).length, 1);
+  assert.deepEqual(JSON.parse((await list()).body).schedules.map((s: { id: string; name: string }) => [s.id, s.name]), [["a0000001", "Switchboard: Daily build check"]]);
 });
 
 test("a create that fails without Paseo making anything frees its place after two CLI time limits", async (t) => {
@@ -117,6 +120,76 @@ test("a create Paseo carries out at any later time counts toward the cap once Pa
   assert.equal((await create({ ...VALID, cron: "0 19 * * *" })).status, 429, "the late one counts");
   const alphas = paseo.schedules.filter((s) => s.cwd === ALPHA.rootPath && s.status !== "completed");
   assert.equal(alphas.length, 2, "Paseo holds the two, and no third was created");
+});
+
+// #85, recognised by resemblance; decision (d): Switchboard must never act on a schedule of the
+// owner's as its own. Before #115, a pending clean-up recognised its schedule by name, cadence, target,
+// prompt MAC, working directory, mode and creation time, and took a schedule the owner made later in
+// the app with the same fields for the left-behind one and deleted it. Since #115 nothing is looked
+// for after a failed create, and only a mark signed for the project makes a schedule an agent
+// schedule: the owner's is never listed, counted, deleted or enabled for stage 1.
+test("a schedule the owner makes after a failed create, with the same fields, is never deleted, listed, counted or enabled as an agent schedule", async (t) => {
+  const { host, create, list, remove, cli, time } = await ready(t, { schedules: [], agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
+  // Paseo refuses the create and makes nothing.
+  cli.answer("create", {
+    kind: "exit",
+    code: 1,
+    stderr: JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "daemon unavailable" } }),
+  });
+  assert.equal((await create()).status, 404);
+  assert.deepEqual(cli.schedules(), [], "Paseo made nothing");
+
+  // Two minutes later the owner sets the schedule up in the app, with the request's fields.
+  time.advance(2 * MINUTE);
+  cli.add({
+    id: "0c000001",
+    name: "Switchboard: Daily build check",
+    cadence: `cron:${VALID.cron}`,
+    target: `new-agent:${VALID.provider}`,
+    prompt: VALID.prompt,
+    cwd: ALPHA.rootPath,
+  });
+
+  time.advance(MINUTE);
+  assert.deepEqual(JSON.parse((await list()).body), { schedules: [] }, "not listed");
+  assert.equal((await remove("0c000001")).status, 404);
+  const run = addAlphaRun(host, { scheduleId: "0c000001", says: "silent" });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), [], "its run is not tidied up");
+  assert.deepEqual(callsOf(cli, "delete"), [], "Switchboard deleted a schedule it never made");
+  cli.answer("create", { kind: "paseo" });
+  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202, "not counted toward the cap of 1");
+  assert.deepEqual(
+    cli.schedules().map((s) => s.id),
+    ["0c000001", "a0000001"],
+  );
+});
+
+// A `paseo schedule create` under way when the plugin stops. Paseo's runtime sends `shutdown`, then
+// SIGTERM and SIGKILL to the plugin process after 2 s each (packages/server/src/server/plugins/runtime.ts);
+// the CLI child is not killed with it and Paseo makes the schedule. Here the first instance's create is
+// still waiting when the second instance starts on the same data, as after that kill. Since #115 the
+// second instance keeps nothing about the create either: Paseo's list shows the schedule with its mark,
+// signed with the same secret, and that is what counts (#83, lost intent).
+test("a create under way when the plugin stops: after the restart the schedule Paseo made still counts toward the cap", async (t) => {
+  const over = { agentSchedules: alphaWith({ cap: 1 }) };
+  const first = await ready(t, over, { limits: { cliMs: 4000 } });
+  // Paseo makes the schedule; the CLI's answer never reaches the plugin.
+  first.cli.answer("create", { kind: "created-then", then: "hang" });
+  const under = first.create().catch(() => null);
+  await waitFor(() => first.cli.schedules().length === 1, "Paseo made the schedule");
+  await first.stop();
+  first.host.restoreConsole();
+  await under;
+
+  const host = createHost();
+  mkdirSync(dataDir(host), { recursive: true });
+  for (const file of ["secret", "installation-id"]) copyFileSync(join(dataDir(first.host), file), join(dataDir(host), file));
+  const again = await ready(t, over, { limits: { cliMs: 4000 }, env: first.env }, host);
+  first.cli.answer("create", { kind: "paseo" });
+  const second = await again.create({ ...VALID, cron: "0 18 * * *" });
+  const alpha = first.cli.schedules().filter((s) => s.cwd === ALPHA.rootPath).map((s) => s.id);
+  assert.ok(!(second.status === 202 && alpha.length > 1), `cap 1 exceeded: status ${second.status}, Paseo holds ${alpha.join(", ")} for Alpha`);
 });
 
 test("fail closed: when Paseo's list cannot be read, a create and a delete are refused and stage 1 leaves an agent schedule's run alone", async (t) => {

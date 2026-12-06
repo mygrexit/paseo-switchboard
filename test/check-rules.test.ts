@@ -103,6 +103,7 @@ for (const [what, line] of [
   ["a new error with a literal", 'throw new StoreRefused("no folder");'],
   ["a new error with a template literal", "throw new TypeError(`no folder ${1}`);"],
   ["log() with a literal", 'log("switchboard: started");'],
+  ["super() with a literal in an error class", 'export class IncompleteListError extends Error { constructor() { super("The agent list did not end"); } }'],
   ["a read of an error's message", "const text = (error as Error).message;"],
   ["a write to the console", "console.error(error);"],
 ] as const) {

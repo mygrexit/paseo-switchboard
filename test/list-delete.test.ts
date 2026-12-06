@@ -239,7 +239,7 @@ test("when Paseo's delete fails or answers in another shape, the answer is 404",
 // --- Methods and paths ----------------------------------------------------------------------------
 
 test("blocker: agents cannot update schedules; any other method or path gets the identity refusal's 404, no CLI call, nothing removed", async (t) => {
-  const { host, create, headers, cli, port } = await ready(t);
+  const { create, headers, cli, port } = await ready(t);
   assert.equal((await create()).status, 202);
   const before = cli.calls().length;
   const requests: Array<[string, string]> = [
@@ -329,7 +329,7 @@ test("GET and DELETE pass the same identity checks: wrong token, wrong badge, ar
 });
 
 test("GET and DELETE count toward the sending project's rate limit: over it, 429 and no CLI call", async (t) => {
-  const { host, create, list, remove, cli } = await ready(t, { rateLimitPerHour: 3 });
+  const { create, list, remove, cli } = await ready(t, { rateLimitPerHour: 3 });
   assert.equal((await create()).status, 202);
   assert.equal((await list()).status, 200);
   assert.equal((await list()).status, 200);

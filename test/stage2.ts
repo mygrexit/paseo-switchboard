@@ -73,8 +73,8 @@ export interface Exchange {
 const traffic: Exchange[] = [];
 
 /**
- * Shorter values are not swept: they could match fixed words of the log ("wrong" as a presented
- * token and the reason word "wrong-placement"). Message texts are swept from 5 characters ("hello").
+ * Shorter values are not swept: they could match fixed words of the log (a presented token such as
+ * "wrong"). Message texts are swept from 5 characters ("hello").
  */
 const SWEEP_MIN = { text: 5, credential: 8 };
 
@@ -259,6 +259,16 @@ export function addAgent(
   };
   host.agents.set(id, agent);
   return agent;
+}
+
+/** Runs `change` once Paseo created an agent, before the create call answers. */
+export function duringCreate(host: Host, change: () => void): void {
+  const create = host.paseo.agents.create;
+  host.paseo.agents.create = async (options: unknown) => {
+    const made = await create(options);
+    change();
+    return made;
+  };
 }
 
 /** Fails when any log line or the given bodies contain one of the secrets. */

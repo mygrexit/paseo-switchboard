@@ -2,8 +2,8 @@
 // tickets #103 and #110): at each bound the limit holds; one past it, the settings document is
 // invalid (the rate limit) or the project's stage-3 rules do not parse and count as off (cap, minimum
 // interval, maximum expiry, GLOSSARY "Stage-3 rules"), and the plugin fails closed. The rate limit at
-// 1 and at 1000 is tested in `misuse.test.ts`, `review-rate-limit-max.test.ts` and
-// `schedules.test.ts`; the cap at 1 in `schedules.test.ts` ("the cap is the project's own setting").
+// 1 is tested in `misuse.test.ts`, at 1000 in `schedules.test.ts` (one counter for all routes); the
+// cap at 1 in `schedules.test.ts` ("the cap is the project's own setting").
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { inProcessPaseo } from "./fake-paseo";

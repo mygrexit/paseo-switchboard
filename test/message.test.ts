@@ -241,14 +241,22 @@ test("the text reaches the new agent only after the placement check and the reco
   assert.ok(prompts(host)[0]!.includes(text));
 });
 
-test("an agent placed outside project B, or whose record could not be written, never gets the text", async (t) => {
-  const { host, message } = await ready(t);
+test("an agent Paseo places outside project B gets no thread record and no text; it is archived and the answer is the common 404", async (t) => {
+  const { host, message, refusal } = await ready(t);
   host.placement.created = () => GAMMA;
-  assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
-  host.placement.created = null;
-  host.fail.setMetadata = true;
-  assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
-  assert.deepEqual(host.ops("agent.send"), []);
+  const reply = await message({ to: "Beta", text: "hello" });
+  assert.equal(reply.status, 404);
+  assert.equal(reply.body, (await refusal()).body);
+  assert.equal(created(host).length, 1);
+  assert.deepEqual(host.ops("agent.setMetadata"), [], "no thread record written");
+  assert.equal(host.agents.get("created-1")!.metadata["switchboard/thread"], undefined);
+  assert.deepEqual(host.ops("agent.send"), [], "no text sent");
+  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
+  assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
+  assert.ok(
+    host.logs.some((line) => line.includes("(recipient-moved); refused before the thread record write")),
+    "the log line names the decision's reason and the write",
+  );
 });
 
 for (const how of ["fails", "does not finish in time"] as const) {
@@ -266,13 +274,14 @@ for (const how of ["fails", "does not finish in time"] as const) {
   });
 }
 
-test("if the record cannot be written, the agent is archived, the answer is 404, and it is logged", async (t) => {
+test("if the record cannot be written, no text is sent, the agent is archived, the answer is 404, and it is logged", async (t) => {
   const { host, message, refusal } = await ready(t);
   host.fail.setMetadata = true;
   const before = host.logs.length;
   const reply = await message({ to: "Beta", text: "hello" });
   assert.equal(reply.status, 404);
   assert.equal(reply.body, (await refusal()).body);
+  assert.deepEqual(host.ops("agent.send"), [], "no text sent");
   assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
   assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
   assert.ok(host.logs.slice(before).some((line) => line.includes("(record-failed)") && line.includes("404")), "logged");
@@ -285,14 +294,6 @@ test("if writing the record does not finish in time, the agent is archived and t
   assert.notEqual(reply, "hung");
   assert.equal((reply as Reply).status, 404);
   assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
-});
-
-test("an agent placed outside project B never gets a thread record", async (t) => {
-  const { host, message } = await ready(t);
-  host.placement.created = () => GAMMA;
-  await message({ to: "Beta", text: "hello" });
-  assert.deepEqual(host.ops("agent.setMetadata"), []);
-  assert.equal(host.agents.get("created-1")!.metadata["switchboard/thread"], undefined);
 });
 
 test("each refusal of a message gets the same 404 as the identity refusals, and no agent is created", async (t) => {
@@ -344,17 +345,6 @@ test("incomplete or duplicate rules allow nothing", async (t) => {
   assert.equal((await message({ to: "Gamma", text: "hello" })).status, 404);
   assert.equal((await message({ to: "Gamma", text: "hello" }, "agent-2")).status, 404);
   assert.deepEqual(created(host), []);
-});
-
-test("if the created agent is placed outside project B, it is archived and the answer is 404", async (t) => {
-  const { host, message, refusal } = await ready(t);
-  host.placement.created = () => GAMMA;
-  const reply = await message({ to: "Beta", text: "hello" });
-  assert.equal(reply.status, 404);
-  assert.equal(reply.body, (await refusal()).body);
-  assert.equal(created(host).length, 1);
-  assert.deepEqual(host.ops("agent.archive").map((c) => c.id), ["created-1"]);
-  assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
 });
 
 for (const call of ["createAgent", "setMetadata", "send"] as const) {

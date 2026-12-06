@@ -479,7 +479,6 @@ export function createHost() {
       ref(id: string) {
         return { id, archive: async () => archiveWorkspaceNow(id) };
       },
-      archive: async (workspace: string | { id: string }) => archiveWorkspaceNow(typeof workspace === "string" ? workspace : workspace.id),
     },
     projects: {
       async list() {
@@ -644,7 +643,6 @@ export function createHost() {
     releaseSends(): void {
       for (const release of heldSends.splice(0)) release();
     },
-    settingsSubscribers: () => settingsListeners.size,
     settingsDefinition: () => settingsDefinition,
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
     /** Fires a hook as Paseo does and waits until every handler finished. */
@@ -682,8 +680,3 @@ export function createHost() {
 
 export type Host = ReturnType<typeof createHost>;
 
-/** `record[key]`; fails the test when the key is missing. */
-export function must<T>(value: T | undefined, what: string): T {
-  assert.ok(value !== undefined, `missing ${what}`);
-  return value;
-}

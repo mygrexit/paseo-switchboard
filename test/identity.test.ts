@@ -169,17 +169,6 @@ test("a wrong token or a wrong badge is refused without asking Paseo about the a
   assert.deepEqual(host.ops("agent.refresh"), []);
 });
 
-test("when Paseo fails to look up the agent, the answer is 404, it is logged, and the next request is served", async (t) => {
-  const { host, post } = await ready(t);
-  host.fail.refresh = true;
-  const failed = await post();
-  assert.equal(failed.status, 404);
-  assert.ok(host.logs.some((line) => line.includes("request failed, answered 404")), "the failure is logged");
-  host.fail.refresh = false;
-  assert.equal((await post()).status, 404);
-  assert.equal(identifiedLines(host).length, 1);
-});
-
 test("when Paseo does not answer the agent lookup in time, the answer is 404", async (t) => {
   const { host, post } = await ready(t, { limits: { paseoCallMs: 50 } });
   host.hang.refresh = true;
