@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Switchboard against another @getpaseo/plugin version, for the paseo-watch skill.
+# Builds Switchboard against another @getpaseo/plugin version, for the upstream-watch skill.
 # Usage: sh build-check.sh <version>   (for example 0.19.3 or 0.20.0-beta.1)
 #
-# Works in a throwaway copy, tmp/paseo-watch/build/<version>/ of the main checkout (git-ignored): HEAD of
+# Works in a throwaway copy, tmp/upstream-watch/build/<version>/ of the main checkout (git-ignored): HEAD of
 # main is exported there, the lockfile's dependencies installed, and @getpaseo/plugin with its peers
 # @getpaseo/client and @getpaseo/protocol raised to <version>. Every npm step runs with --ignore-scripts,
 # so no install script of any package runs. Nothing in the main checkout changes; earlier copies are
@@ -16,11 +16,11 @@ version=${1:?usage: build-check.sh <version>}
 case "$version" in *[!0-9A-Za-z.-]*) echo "ERROR: not a version: $version"; exit 2 ;; esac
 
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-copy="$main/tmp/paseo-watch/build/$version"
-log="$main/tmp/paseo-watch/build/$version.log"
+copy="$main/tmp/upstream-watch/build/$version"
+log="$main/tmp/upstream-watch/build/$version.log"
 # One copy at a time: the copies of earlier runs go, the compiler caches (compiler-*) stay.
-mkdir -p "$main/tmp/paseo-watch/build"
-find "$main/tmp/paseo-watch/build" -mindepth 1 -maxdepth 1 -type d ! -name 'compiler-*' -exec rm -rf {} +
+mkdir -p "$main/tmp/upstream-watch/build"
+find "$main/tmp/upstream-watch/build" -mindepth 1 -maxdepth 1 -type d ! -name 'compiler-*' -exec rm -rf {} +
 mkdir -p "$copy"
 : > "$log"
 
@@ -47,7 +47,7 @@ step() { # name, command...
 step typecheck npm run --silent typecheck
 step check:rules npm run --silent check:rules
 step test npm test --silent
-step build:check env PASEO_COMPILER_DIR="$main/tmp/paseo-watch/build/compiler-$version" npm run --silent build:check
+step build:check env PASEO_COMPILER_DIR="$main/tmp/upstream-watch/build/compiler-$version" npm run --silent build:check
 # Runtime dependencies only (what `npm install --omit=dev` puts on the VM), high and critical.
 step "audit (runtime, high+)" npm audit --omit=dev --audit-level=high
 exit $red
