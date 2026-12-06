@@ -48,11 +48,11 @@ a whole class of errors impossible. A constructed edge case without a realistic 
 - **Round trip.** When the plugin sends a value to Paseo and later compares it with what Paseo returns, does it
   compare the value in the form Paseo stores it? And does the fake normalise it as the Paseo source cited in
   `docs/agents/paseo-facts.md` does?
-- **Paseo watch.** Does the diff change what Switchboard uses from Paseo or Infisical Agent Vault: an API call,
-  hook, RPC, `paseo` CLI call or flag, a setting, a field read from Paseo's output, or a security premise (agent
-  tools, permissions, archive, notifications, plugin rights)? Then the same diff updates the Paseo watch in
-  `.claude/skills/paseo-watch/` where it no longer covers that use: the surface in step 2, the questions in
-  step 3 and the paths `collect.sh` diffs.
+- **Upstream watch.** Does the diff change what Switchboard uses from Paseo or Infisical Agent Vault: an API
+  call, hook, RPC, `paseo` CLI call or flag, a setting, a field read from Paseo's output, or a security premise
+  (agent tools, permissions, archive, notifications, plugin rights)? Then the same diff updates
+  `.claude/skills/upstream-watch/` where it no longer covers that use: the surface in `SKILL.md`, and the paths
+  and the `surface` pattern in `collect.sh`.
 
 ## Classes
 

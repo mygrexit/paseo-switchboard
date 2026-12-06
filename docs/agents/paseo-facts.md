@@ -13,8 +13,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   depend on the answer.
 - **A fake behaviour that a blocker test relies on** names its source in the fake's doc comment. Before you change
   such a behaviour, read the source and update this file in the same pull request.
-- **The Paseo watch** (`.claude/skills/paseo-watch/`) checks each new Paseo release against these facts. A fact
-  added, changed or dropped here is checked against its surface list and `collect.sh` paths in the same pull request.
+- **The upstream watch** (`.claude/skills/upstream-watch/`) checks each new Paseo release against these facts. A
+  fact added, changed or dropped here is checked against its surface list and `collect.sh` in the same pull request.
 
 ## Plugin runtime
 
