@@ -58,6 +58,9 @@ of what stages 2 and 3 do; stage 1 is useful either way. Plugin id `switchboard`
 4. Push is on for each added schedule; switch it off per schedule on the same page. The language of
    push texts (English or German) is set there too.
 
+![Settings page: status of each stage, enabled schedules](assets/screenshot-settings.png)
+![Settings page: stages 2 and 3, one row per project](assets/screenshot-projects.png)
+
 Paseo keeps one source per plugin ID: to move Switchboard to another source (for example from a local
 checkout to the npm package), you remove the plugin and install it again, and its settings are lost on
 the way. Note your enabled schedules, rules and stage-2 address and port before you do.
@@ -123,6 +126,8 @@ model Paseo does not offer); the rule stays as it is. An agent may wake another 
 only under a pair from that project to itself and with the project's switch for messages within it on
 (off by default). **Requests per hour** (6 by default) limits each project's agents, counting every
 request of stages 2 and 3, refused ones included; a restart of the plugin starts the count anew.
+
+![A project's dialog with one pair](assets/screenshot-project.png)
 
 **An agent can**:
 
