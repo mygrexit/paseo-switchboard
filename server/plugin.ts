@@ -11,18 +11,20 @@ import {
   tokenStatusRpc,
 } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
-import { deleteSchedule, readCurrent, readListed, scheduleRow, type ListedSchedule } from "./agent-schedules";
+import { readCurrent, readListed, scheduleRow, type ListedSchedule } from "./agent-schedules";
 import { listOpenAgents } from "./agents";
 import { sha256 } from "./badge";
 import { readLists } from "./lists";
 import { DEFAULT_LISTENER_LIMITS } from "./listener";
 import { pairNotes } from "./pair-notes";
 import { DEFAULT_REQUEST_LIMITS } from "./requests";
-import { SCHEDULE_LABEL, createStage1 } from "./stage1";
+import { SCHEDULE_LABEL } from "./run-decision";
+import { createStage1 } from "./stage1";
 import { createStage2, type Stage2Limits } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
 import { listenerStatusText, log, rpcText, stage2Text } from "./texts";
 import { within } from "./within";
+import { deleteOwnerSchedule } from "./writes";
 
 export interface RpcLimits {
   /** Time limit for one RPC, all its calls together; below Paseo's 30 s limit for a plugin request. */
@@ -171,9 +173,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     stage2.keepPaseo(paseo);
     if (store === null) throw new Error(rpcText.storeUnusable);
     // Only an ID from the plugin's own list reaches the CLI.
-    const entry = store.agentSchedules().find((e) => e.id === id);
-    if (entry === undefined) throw new Error(rpcText.notAnAgentSchedule);
-    const deleted = await deleteSchedule({ store, ...rpcTime().cli() }, entry.id);
+    const outcome = await deleteOwnerSchedule({ store, ...rpcTime().cli() }, id);
+    if (outcome === null) throw new Error(rpcText.notAnAgentSchedule);
+    const { entry, deleted } = outcome;
     if (!deleted.ok) {
       log(rpcText.cliFailed(deleteAgentScheduleRpc.name, "delete", deleted.why));
       throw new Error(rpcText.scheduleNotDeleted);

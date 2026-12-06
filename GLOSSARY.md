@@ -37,9 +37,14 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 - **Push**: the one notification a report run of a schedule with `push` on sends, keyed
   `switchboard:run:<agentId>` and opening the run's chat. Title and body are built from fixed texts in
   the settings' `pushLanguage` (`en` or `de`), the project name and the parsed report line; never
-  retried.
-- **Workspace protection**: a silent run's workspace is archived only when no other non-archived agent
-  (background agents included) is in it.
+  retried. It is sent only when the run, decided again after the marker write (agent, settings and
+  timeline read again), is still a report of the same schedule with `push` on; otherwise there is none,
+  and the log line says why.
+- **Workspace protection**: a silent run's workspace is archived only when the run, decided again after
+  its archive, is still "archive, for the same schedule", and then no other non-archived agent
+  (background agents included) is in it. That decision reads the agent and the settings again; for the
+  timeline it keeps the last check's read: an archived run's timeline cannot change, and Paseo answers a
+  timeline read of an archived agent by rebuilding it from the provider's history.
 
 ## Stage 2 and 3: messages and agent schedules
 
@@ -59,8 +64,8 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   as `Authorization: Bearer <token>`. The plugin stores only its SHA-256 hash.
 - **Sender**: the agent whose `X-Switchboard-Agent` ID and badge passed, together with the project ID
   of its placement. It must exist, not be archived and have a placement. Nothing in the body counts.
-  It is looked up again right before every effect and must then still exist, not be archived and be
-  placed in the same project; a lookup that fails or runs over its time limit refuses.
+  It is looked up again right before every write a request makes and must then still exist, not be
+  archived and be placed in the same project; a lookup that fails or runs over its time limit refuses.
 - **Listener**: the plugin's HTTP server, running only while stage 2 is on and the settings name a
   valid listen address (the IP address of one interface, not a wildcard) and port.
 - **Thread**: one message from project A and up to 5 replies from the agent started for it in project B.
@@ -166,12 +171,14 @@ Terms used in code, tests, issues and logs. Use them as defined here.
   Until then it counts toward the cap. An entry of a version before the mark has none: it is never
   looked for, deletes nothing, and counts until it is dropped.
 - **Effect**: a call by which a request reaches beyond the plugin. There are exactly three: creating an
-  agent, sending a text into an agent (the framing or a reply), and creating a schedule. Archiving,
-  deleting a schedule, writing a thread record and a push to the owner are not effects.
+  agent, sending a text into an agent (the framing or a reply), and creating a schedule. They are a
+  subset of the writes (see Write): archiving, deleting a schedule, writing or removing a thread record
+  and a push to the owner are writes but not effects.
 - **Refusal by rule**: a refusal because stage 2 or stage 3 is off, the pair, thread or placement does
-  not allow the request, the sender is archived, gone or placed in another project before an effect,
+  not allow the request, the sender is archived, gone or placed in another project before a write,
   the agent a message created is no longer open, or no longer placed in the target project, before its
-  text is sent, the original chat of a reply is placed in another project or in none, the settings are
+  record is written or its text is sent, the target name no longer names the project the agent was
+  created in, the original chat of a reply is placed in another project or in none, the settings are
   unknown, or the plugin is stopping. Every refusal by rule has the same 404 body; `400`,
   `413` and `429` are kept for the body, its size, the rate limit and the cap. A reply whose original
   chat is archived or gone is not refused: it is counted, dropped and answered `202` (see Reply).
@@ -179,3 +186,9 @@ Terms used in code, tests, issues and logs. Use them as defined here.
 ## Everywhere
 
 - **Fail closed**: unknown or unclear state leads to doing nothing (stage 1) or to a refusal (stage 2).
+- **Write**: any call that changes Paseo or reaches the owner: an agent created or archived, a text
+  sent, metadata written or removed, a workspace archived, a schedule created or deleted, a push. Every
+  write is made in `server/writes.ts` and decides itself immediately before its call, with the decision
+  of its flow called in full on new reads (stage 1: the run's rows 1 to 6; stages 2 and 3: the route's
+  rules, the settings read last). A write that needs no read says why there. Changes to the private
+  folder are not writes.

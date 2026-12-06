@@ -1,30 +1,11 @@
 // A reply (spec #1 "Stage 2: reply" and "Thread record"): the thread comes from the replying agent's
 // own metadata, never from the body, so only the agent a message started can reply on its thread.
-// The reply is counted in the record, sealed again for the same agent, before anything is sent: a
-// failure after the count costs a reply but can never let a sixth one through. It goes into the
-// chat that sent the message through Paseo's queue for non-agent senders, which waits for the
-// running turn to end and never touches an open permission.
-import type { PluginHookContext } from "@getpaseo/plugin/server";
-import { pairRule, type Settings } from "../shared/settings";
-import type { AgentLookup, AgentNow, EffectGate } from "./gate";
+// The reply is counted in the record before anything is sent, then goes into the chat that sent the
+// message; each of the two writes decides the reply again in full (`server/writes.ts`).
+import type { DecisionContext } from "./request-decision";
 import type { Sender } from "./requests";
-import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, sealThread, verifyThread } from "./thread";
-import { RESPONSES, detailText, nonceFor, replyText, type DecisionReason, type Response } from "./texts";
-
-type PaseoApi = PluginHookContext["paseo"];
-
-export interface ReplyDeps {
-  paseo: PaseoApi;
-  secret: Buffer;
-  settings: Settings;
-  /** Decides the pair again on the settings as saved right before the send. */
-  gate: EffectGate;
-  /** The one agent lookup, as the gate uses it: the exact ID only, under the time limit for one Paseo call. */
-  lookUp: AgentLookup;
-  now: Date;
-  /** Runs a Paseo call under the time limit. */
-  within<T>(promise: Promise<T>): Promise<T>;
-}
+import { RESPONSES, detailText, type DecisionReason, type Response } from "./texts";
+import { countReply, sendReply } from "./writes";
 
 export interface ReplyOutcome {
   response: Response;
@@ -35,73 +16,27 @@ export interface ReplyOutcome {
   detail: string | null;
 }
 
-const refused = (reason: DecisionReason, thread: string | null = null, detail: string | null = null): ReplyOutcome => ({
-  response: RESPONSES.notFound,
-  thread,
-  reason,
-  detail,
-});
-
 /**
- * Must run inside the sending project's queue: the record is read here, not taken from the sender
- * lookup before the queue, and only a holder placed in the record's target project gets past the
- * checks, so every reply on one thread runs in that one project's queue, one after another.
+ * Must run inside the sending project's queue: the record is read there, and only a holder placed in
+ * the record's target project gets past its decision, so every reply on one thread runs in that one
+ * project's queue, one after another.
  */
-export async function reply(deps: ReplyDeps, sender: Sender, text: string): Promise<ReplyOutcome> {
-  const own = await deps.within(deps.paseo.agents.ref(sender.agentId).refresh());
-  if (!own || own.agent.id !== sender.agentId) return refused("no-thread");
-  const record = verifyThread(deps.secret, sender.agentId, own.agent.metadata?.[THREAD_KEY]);
-  if (record === null) return refused("no-thread");
+export async function reply(ctx: DecisionContext, secret: Buffer, sender: Sender, text: string): Promise<ReplyOutcome> {
+  const counted = await countReply(ctx, sender, secret);
+  if (!counted.ok) return { response: counted.response, thread: counted.thread, reason: counted.reason, detail: counted.detail };
   const thread = sender.agentId;
-  if (record.toProject !== sender.projectId) return refused("thread-elsewhere", thread);
-  const age = deps.now.getTime() - Date.parse(record.created);
-  if (!(age < THREAD_LIFETIME_MS)) return refused("thread-expired", thread);
-  if (record.replies >= REPLY_LIMIT) return refused("thread-used-up", thread);
-  // A pair the owner no longer allows takes no more replies either.
-  if (pairRule(deps.settings, record.fromProject, record.toProject) === null) return refused("pair-not-allowed", thread);
-
-  let original: AgentNow;
-  try {
-    original = await deps.lookUp(record.fromAgent);
-  } catch (error) {
-    return refused("lookup-failed", thread, detailText.error(error));
-  }
-  // A reply is bound to the pair: an open chat placed outside the sending project, or nowhere, is
-  // refused before the reply counts, as the gate refuses it right before the send.
-  if (original.state === "open" && original.project?.id !== record.fromProject) return refused("recipient-moved", thread);
-
-  const counted = sealThread(deps.secret, thread, { ...record, replies: record.replies + 1 });
-  try {
-    await deps.within(deps.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }));
-  } catch (error) {
-    return refused("record-failed", thread, detailText.error(error));
-  }
-
-  if (original.state !== "open") {
-    return { response: RESPONSES.replied, thread, reason: null, detail: detailText.discarded(record.fromAgent, original.state) };
-  }
-  // Refused here, the reply stays counted, as after a failed send.
-  const gated = await deps.gate({
-    effect: "send-reply",
-    sender,
-    fromProject: record.fromProject,
-    toProject: record.toProject,
-    recipient: record.fromAgent,
+  const record = counted.counted;
+  const dropped = (state: "archived" | "unknown"): ReplyOutcome => ({
+    response: RESPONSES.replied,
+    thread,
+    reason: null,
+    detail: detailText.discarded(record.fromAgent, state),
   });
-  // The chat was archived (or went) since it was looked up: discarded, as above.
-  if (gated?.recipient !== undefined) {
-    return { response: RESPONSES.replied, thread, reason: null, detail: detailText.discarded(record.fromAgent, gated.recipient) };
-  }
-  if (gated !== null) return refused(gated.reason, thread, gated.detail);
-  try {
-    await deps.within(
-      deps.paseo.agents
-        .ref(record.fromAgent)
-        .send(replyText.prompt(sender.projectName, thread, nonceFor(text), text), { activeTurnBehavior: "queue" }),
-    );
-  } catch (error) {
-    // The reply stays counted: it may have reached Paseo's queue before the error.
-    return refused("send-failed", thread, detailText.error(error));
-  }
-  return { response: RESPONSES.replied, thread, reason: null, detail: null };
+  // The chat was archived or is gone: the reply is counted and dropped.
+  if (counted.original.state !== "open") return dropped(counted.original.state);
+  // Refused here, the reply stays counted, as after a failed send.
+  const sent = await sendReply(ctx, sender, secret, record, text);
+  if (sent.kind === "sent") return { response: RESPONSES.replied, thread, reason: null, detail: null };
+  if (sent.kind === "discarded") return dropped(sent.original);
+  return { response: sent.response, thread, reason: sent.reason, detail: sent.detail };
 }

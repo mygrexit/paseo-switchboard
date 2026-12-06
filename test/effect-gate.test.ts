@@ -420,7 +420,7 @@ test("a sender lookup that fails or runs over its time limit before the agent cr
   });
 });
 
-test("a sender archived while its message's agent is created: no text is sent and the agent is discarded", async (t) => {
+test("a sender archived while its message's agent is created: no record is written, no text is sent and the agent is discarded", async (t) => {
   const { host, post, refusal, duringCreate } = await ready(t);
   duringCreate(() => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
   const answer = await post({ to: "Beta", text: "hello from a sender archived meanwhile" });
@@ -428,7 +428,7 @@ test("a sender archived while its message's agent is created: no text is sent an
   assert.equal(answer?.body, await refusal());
   assert.deepEqual(sentTexts(host), [], "no text sent");
   assert.deepEqual(archivedIds(host), ["created-1"]);
-  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the message send")), "the log line names the reason and the effect");
+  assert.ok(host.logs.some((line) => line.includes("(sender-archived); refused before the thread record write")), "the log line names the reason and the effect");
 });
 
 test("a replying agent archived while its reply is counted: the reply is not sent and the answer is the common 404", async (t) => {
