@@ -144,6 +144,29 @@ test("at the lowest rate limit, 1 per hour, the second request of a project with
   assert.equal(host.ops("agent.create").length, 1, "only the first request created an agent");
 });
 
+// Spec #1 "Stage 2: endpoint": the first check that fails decides, and the rate limit (check 8) comes before
+// the target and the thread record (check 9). Ticket #127.
+const WRITES = new Set(["agent.create", "agent.archive", "agent.send", "agent.setMetadata", "workspace.archive", "notifications.send"]);
+
+test("a message over the rate limit to a project Paseo does not list gets 429, before the project list is read, with no write", async (t) => {
+  const { host, message, allowed } = await ready(t);
+  for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
+  const listReads = host.ops("projects.list").length;
+  const writes = host.calls.filter((c) => WRITES.has(c.op)).length;
+  assert.equal((await message({ to: "Nowhere", text: "hello" })).status, 429);
+  assert.equal(host.ops("projects.list").length, listReads, "no project-list read");
+  assert.equal(host.calls.filter((c) => WRITES.has(c.op)).length, writes, "no write");
+});
+
+test("a reply over the rate limit from an agent without a thread record gets 429, with no write", async (t) => {
+  const { host, port, headers, allowed } = await ready(t);
+  for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
+  const writes = host.calls.filter((c) => WRITES.has(c.op)).length;
+  const reply = await send(port, { path: "/reply", headers: headers("agent-1"), body: JSON.stringify({ text: "a reply without a thread" }) });
+  assert.equal(reply.status, 429);
+  assert.equal(host.calls.filter((c) => WRITES.has(c.op)).length, writes, "no write");
+});
+
 test("requests from one sending project are handled one at a time; other projects are not held up", async (t) => {
   const { host, allowed } = await ready(t, {}, { limits: { paseoCreateMs: 300 } });
   const creates = () => host.ops("agent.create").map((c) => (c.arg as { labels: Record<string, string> }).labels["switchboard.from-project"]);
