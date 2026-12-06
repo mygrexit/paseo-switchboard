@@ -9,9 +9,20 @@
 // checks below run. The reference rules restate the spec and the glossary; nothing is taken from the
 // plugin's code.
 //
-// I1  Before every effect (GLOSSARY "Effect": creating an agent, sending a text into an agent,
-//     creating a schedule) the same request read the settings, that read allows the effect, and the
-//     request made no other Paseo or CLI call between that read and the effect.
+// I1  Every write of stages 2 and 3 (GLOSSARY "Write": an agent created or archived, a text sent,
+//     metadata written or removed, a schedule created or deleted, a push) is decided immediately
+//     before its call, on new reads of everything its flow's rules rest on: the sender (GLOSSARY
+//     "Sender": it exists, is not archived and is placed in the project it was identified in), the
+//     recipient of a send and of a message's thread record (the agent the message created, open and
+//     placed in the target project; for a reply, the chat that sent the message, open and placed in
+//     the sending project), for a reply also the chat that sent the message when its count is written
+//     (open there or not open), and the settings (the route's rules allow the write; the owner's own
+//     delete needs only the settings read). Each of these reads answered, the last of each kind
+//     allows the write, and the flow made no other Paseo or CLI call between the first of them and
+//     the write. Writes that need no read, as `server/writes.ts` says: archiving an agent the same
+//     message request created, removing its thread record first, and the owner's push about a schedule
+//     the same request created. A write of stage 2 or 3 outside a request or the owner's delete
+//     violates I1; stage 1's writes are not part of the model.
 // I2  A thread takes at most 5 replies, and only from its holder, into the chat that sent its message.
 // I3  At every schedule create, the project's agent schedules in Paseo are fewer than the cap of the
 //     settings read before it.
@@ -28,6 +39,9 @@
 // counts it in memory (#115). A restart forgets that count (the README's remaining window), so the
 // model checks the cap at each create (I3), not the number of schedules Paseo holds afterwards.
 //
+// Before the events, Alpha's first chat creates one agent schedule through a request like any other,
+// so that deletes find one.
+//
 // Two narrowings of I7, for agents the plugin cannot archive and nothing looks for later: an agent of
 // a message the plugin was handling when it stopped (with the Paseo API disposed, it can be left
 // open without a record, or appear later), and an agent whose archive Paseo refused, when the log
@@ -39,6 +53,7 @@ import http from "node:http";
 import net from "node:net";
 import { join } from "node:path";
 import { mock } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import type fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
@@ -246,7 +261,21 @@ interface CallRec {
   answeredAt: number;
   /** For a settings read: the version of the document it answered with. */
   version: number | null;
+  /** For an agent read: the agent as Paseo had it when the read answered. */
+  seen: AgentSeen | null;
 }
+
+/** An agent as a read shows it: open, archived or unknown to Paseo, and the project it is placed in. */
+interface AgentSeen {
+  state: "open" | "archived" | "unknown";
+  project: string | null;
+}
+
+/** A write of stages 2 and 3 that the reference rules decide. */
+type WriteKind = "create-agent" | "write-record" | "send" | "count-reply" | "create-schedule" | "delete-schedule" | "owner-delete";
+
+/** A read a write's decision rests on: the sender, a recipient (by agent ID) or the settings. */
+type Need = { what: "sender" | "recipient" | "original"; id: string } | { what: "settings" };
 
 interface Exchange extends SweptExchange {
   n: number;
@@ -284,6 +313,10 @@ interface Thread {
 }
 
 const MODEL_HEADER = "x-model-request";
+/** The thread record's metadata key (GLOSSARY "Thread record"). */
+const THREAD_KEY = "switchboard/thread";
+/** The fake calls that write (GLOSSARY "Write"); the workspace archive is stage 1's only. */
+const WRITE_OPS = new Set(["agent.create", "agent.send", "agent.setMetadata", "agent.archive", "notifications.send", "cli create", "cli delete"]);
 
 /** The port of the model's listener, the same for every run. */
 let port: number | null = null;
@@ -459,6 +492,12 @@ export class World {
     await this.drive(() => probe.settled);
     this.notFoundBody = probe.reply;
     if (probe.status !== 404) this.violate("model", `the identity refusal answered ${probe.status}`);
+    // Alpha starts with one agent schedule, so that deletes find one: a create takes many calls, and
+    // a schedule made during the run rarely exists yet when a delete picks its ID.
+    this.schedule({ t: "schedule", from: 0, pair: "approved", cron: "daily", expiry: "7d", body: "ok" });
+    const first = this.exchanges.at(-1)!;
+    await this.drive(() => first.settled);
+    if (first.status !== 202) this.violate("model", `the first agent schedule answered ${first.status}`);
     this.faulting = true;
   }
 
@@ -840,7 +879,7 @@ export class World {
   private paced(call: PacedCall): Promise<void> {
     if (this.draining) return Promise.resolve();
     const who = als.getStore();
-    const rec: CallRec = { k: this.calls.length, op: call.op, id: call.id, arg: call.arg, who, fails: false, answered: false, answeredAt: -1, version: null };
+    const rec: CallRec = { k: this.calls.length, op: call.op, id: call.id, arg: call.arg, who, fails: false, answered: false, answeredAt: -1, version: null, seen: null };
     this.calls.push(rec);
     if (call.op === "agent.send") this.excuseLateArchive(rec);
     const label = this.label(call.op, call.id, who);
@@ -854,11 +893,13 @@ export class World {
     }
     rec.fails = this.faulting && (this.faults.paseo[this.faultAt.paseo++] ?? false);
     this.note(`${label}: begins${rec.fails ? " (will fail)" : ""}`);
-    this.effectBegins(rec);
+    this.writeBegins(rec);
     return this.s.schedule(Promise.resolve(), label).then(() => {
       rec.answered = true;
       rec.answeredAt = this.story.length;
       if (call.op === "settings.read") rec.version = this.versions.length - 1;
+      // The fake host reads the agent right after this, before any event can change it.
+      if (call.op === "agent.refresh") rec.seen = this.agentSeen(call.id ?? "");
       this.note(`${label}: answers${rec.fails ? " with an error" : ""}`);
       if (rec.fails) throw new Error(`${call.op} failed`);
       if (call.op === "agent.create") this.created(rec);
@@ -867,8 +908,8 @@ export class World {
 
   /**
    * The fake host judges an archived recipient when the send is made. Paseo offers no compare-and-set,
-   * so as for the settings (I1), an archive between the request's last look at the recipient and the
-   * send is allowed when only the effect's settings read lies between them; nothing wider.
+   * so as for every read I1 checks, an archive between the request's last look at the recipient and the
+   * send is allowed when only the send's settings read lies between them; nothing wider.
    */
   private excuseLateArchive(rec: CallRec): void {
     const i = this.host.violations.findIndex((v, at) => at >= this.seen.violations && v.id === rec.id && v.why === "sent into an archived agent");
@@ -888,11 +929,11 @@ export class World {
     call.answer = (this.faulting && this.faults.cli[this.faultAt.cli++]) || "paseo";
     if (call.answer === "made-then-exit" && call.argv[1] !== "create") call.answer = "exit";
     const op = `cli ${call.argv[1]}`;
-    const rec: CallRec = { k: this.calls.length, op, arg: call.argv, who, fails: call.answer !== "paseo", answered: false, answeredAt: -1, version: null };
+    const rec: CallRec = { k: this.calls.length, op, arg: call.argv, who, fails: call.answer !== "paseo", answered: false, answeredAt: -1, version: null, seen: null };
     this.calls.push(rec);
     const label = this.label(`${op}${call.argv[2] && call.argv[1] !== "create" ? ` ${call.argv[2]}` : ""}`, undefined, who);
     this.note(`${label}: begins (${call.answer})`);
-    this.effectBegins(rec);
+    this.writeBegins(rec);
     return this.s.schedule(Promise.resolve(), label).then(() => {
       rec.answered = true;
       rec.answeredAt = this.story.length;
@@ -922,34 +963,130 @@ export class World {
     });
   }
 
-  // ---- I1, I2, I3: checked as each effect begins ----
+  // ---- I1, I2, I3: checked as each write begins ----
 
-  private effectBegins(rec: CallRec): void {
-    const effect =
-      rec.op === "agent.create" ? "create-agent" : rec.op === "agent.send" ? "send" : rec.op === "cli create" ? "create-schedule" : null;
-    if (effect === null) return;
-    const ex = this.exchanges.find((e) => e.n === rec.who?.req);
-    if (!ex) {
-      this.violate("I1", `${effect} (call ${rec.k}) made outside any request`);
-      return;
-    }
-    // The request's own calls before this one: the last must be a settings read that answered.
-    const before = this.calls.filter((c) => c.k < rec.k && c.who?.req === ex.n);
-    const read = before.at(-1);
-    if (!read || read.op !== "settings.read" || !read.answered || read.fails || read.version === null) {
-      this.violate("I1", `request #${ex.n}: ${effect} follows ${read ? `${read.op}${read.id ? ` ${read.id}` : ""}` : "nothing"}, not a settings read of the same request`);
-      return;
-    }
-    const doc = this.versions[read.version]!;
-    const why = this.allows(doc, effect, rec, ex);
-    if (why !== null) this.violate(why.inv, `request #${ex.n}: ${effect} under settings v${read.version}: ${why.message}`);
+  /** The agent as Paseo has it now: open, archived or unknown, and where it is placed. */
+  private agentSeen(id: string): AgentSeen {
+    const agent = this.host.agents.get(id);
+    if (!agent) return { state: "unknown", project: null };
+    const ws = agent.workspaceId ? this.host.workspaces.get(agent.workspaceId) : undefined;
+    return { state: agent.archivedAt ? "archived" : "open", project: ws?.projectId ?? null };
   }
 
-  /** Null when `doc` allows the effect, else why not. */
-  private allows(doc: Doc, effect: "create-agent" | "send" | "create-schedule", rec: CallRec, ex: Exchange): Violation | null {
+  /** I1 (and I2, I3 for what a write sends or creates): a write begins. Reads, and stage 1's writes, pass. */
+  private writeBegins(rec: CallRec): void {
+    const op = rec.op;
+    if (!WRITE_OPS.has(op)) return;
+    const ex = rec.who?.req === undefined ? undefined : this.exchanges.find((e) => e.n === rec.who!.req);
+    const at = `${ex ? `request #${ex.n}` : (rec.who?.what ?? "no flow")}: ${op}${rec.id ? ` ${rec.id}` : ""} (call ${rec.k})`;
+    if (ex === undefined) {
+      if (op === "cli delete" && rec.who?.what === "owner delete") return this.decided(rec, at, "owner-delete", undefined);
+      // Stage 1 writes markers, archives runs and pushes reports outside any request.
+      if (op === "agent.setMetadata" || op === "agent.archive" || op === "notifications.send") return;
+      return this.violate("I1", `${at}: a write of stage 2 or 3 outside any request`);
+    }
+    // Writes that need no read (`server/writes.ts`): a message request discards an agent it created.
+    const own = rec.id !== undefined && this.threads.get(rec.id)?.creator === ex.n;
+    const removal = op === "agent.setMetadata" && isDeepStrictEqual(rec.arg, { [THREAD_KEY]: null });
+    if (op === "agent.archive" || removal) {
+      if (ex.route === "message" && own) return this.count(`I1 needs no read: ${removal ? "record removal" : "archive"}`);
+      return this.violate("I1", `${at}: a ${ex.route} request ${removal ? "removes the record of" : "archives"} an agent it did not create`);
+    }
+    // The owner's push about the schedule this request created.
+    if (op === "notifications.send") {
+      if (ex.route === "schedule" && this.calls.some((c) => c.k < rec.k && c.who?.req === ex.n && c.op === "cli create")) return this.count("I1 needs no read: schedule push");
+      return this.violate("I1", `${at}: a push for a ${ex.route} request that created no schedule`);
+    }
+    const kind: WriteKind =
+      op === "agent.create"
+        ? "create-agent"
+        : op === "agent.send"
+          ? "send"
+          : op === "cli create"
+            ? "create-schedule"
+            : op === "cli delete"
+              ? "delete-schedule"
+              : ex.route === "reply"
+                ? "count-reply"
+                : "write-record";
+    this.decided(rec, at, kind, ex);
+  }
+
+  /** The reads `kind` rests on (GLOSSARY "Write", "Sender", the route's rules), by agent ID where it is an agent. */
+  private needs(kind: WriteKind, rec: CallRec, ex: Exchange | undefined): Need[] {
+    if (ex === undefined) return [{ what: "settings" }];
+    const sender: Need = { what: "sender", id: ex.sender };
+    switch (kind) {
+      case "write-record":
+      case "send":
+        return [sender, { what: "recipient", id: rec.id ?? "" }, { what: "settings" }];
+      case "count-reply": {
+        const own = this.threads.get(ex.sender);
+        return own === undefined ? [sender, { what: "settings" }] : [sender, { what: "original", id: own.fromAgent }, { what: "settings" }];
+      }
+      default:
+        return [sender, { what: "settings" }];
+    }
+  }
+
+  /**
+   * I1 for a write that needs reads: the last read of each kind it needs answered and allows it, and
+   * nothing but those reads lies between the first of them and the write.
+   */
+  private decided(rec: CallRec, at: string, kind: WriteKind, ex: Exchange | undefined): void {
+    const needs = this.needs(kind, rec, ex);
+    const matches = (c: CallRec, need: Need) => (need.what === "settings" ? c.op === "settings.read" : c.op === "agent.refresh" && c.id === need.id);
+    const name = (need: Need) => (need.what === "settings" ? "settings" : `${need.what} ${need.id}`);
+    const flow = this.calls.filter((c) => c.k < rec.k && (ex === undefined ? c.who === rec.who : c.who?.req === ex.n));
+    const reads: Array<{ need: Need; read: CallRec }> = [];
+    for (const need of needs) {
+      const read = flow.findLast((c) => matches(c, need));
+      if (!read || !read.answered || read.fails) {
+        return this.violate("I1", `${at}: no answered read of the ${name(need)} before it in the same flow`);
+      }
+      reads.push({ need, read });
+    }
+    const first = reads.reduce((a, b) => (b.read.k < a.read.k ? b : a));
+    const between = flow.find((c) => c.k > first.read.k && !needs.some((need) => matches(c, need)));
+    if (between) {
+      return this.violate("I1", `${at}: ${between.op}${between.id ? ` ${between.id}` : ""} lies between the read of the ${name(first.need)} and the write`);
+    }
+    for (const { need, read } of reads) {
+      const why = need.what === "settings" ? this.settingsAllow(read, kind, rec, ex) : this.agentAllows(need, read.seen!, ex!);
+      if (why !== null) return this.violate(why.inv, `${at}: ${why.message}`);
+    }
+    this.count(`I1 checked ${kind}`);
+  }
+
+  /** Null when the agent as `seen` allows the write, else why not. */
+  private agentAllows(need: Exclude<Need, { what: "settings" }>, seen: AgentSeen, ex: Exchange): Violation | null {
+    const shows = `the read of ${need.what} ${need.id} shows it ${seen.state}${seen.state === "open" ? ` in ${projectById(seen.project) ?? "no project"}` : ""}`;
+    if (need.what === "sender") return seen.state === "open" && seen.project === ex.senderProject ? null : { inv: "I1", message: shows };
+    // The project the recipient must be placed in: a message's target, or the project a reply's thread came from.
+    const thread = ex.route === "message" ? this.threads.get(need.id) : this.threads.get(ex.sender);
+    // Without a thread, the settings check names what is wrong (I2).
+    if (thread === undefined) return null;
+    const project = ex.route === "message" ? thread.toProject : thread.fromProject;
+    if (seen.state === "open" && seen.project === project) return null;
+    // A reply is counted while the chat that sent the message is archived or gone; only an open chat elsewhere refuses.
+    if (need.what === "original" && seen.state !== "open") return null;
+    return { inv: "I1", message: `${shows}, not open in ${projectById(project)}` };
+  }
+
+  /** Null when the settings read `read` allows the write, else why not. */
+  private settingsAllow(read: CallRec, kind: WriteKind, rec: CallRec, ex: Exchange | undefined): Violation | null {
+    if (read.version === null) return { inv: "I1", message: "the settings read answered with no document" };
+    // The owner's own delete needs no rule.
+    if (ex === undefined || kind === "owner-delete") return null;
+    const why = this.allows(this.versions[read.version]!, kind, rec, ex);
+    return why === null ? null : { inv: why.inv, message: `under settings v${read.version}: ${why.message}` };
+  }
+
+  /** Null when `doc` allows the write, else why not. */
+  private allows(doc: Doc, kind: Exclude<WriteKind, "owner-delete">, rec: CallRec, ex: Exchange): Violation | null {
     const no = (message: string, inv: Violation["inv"] = "I1"): Violation => ({ inv, message });
     if (ex.senderProject === null) return no("the sender has no project");
-    if (effect === "create-agent") {
+    if (kind === "create-agent") {
       const options = rec.arg as { cwd: string; config: { provider: string; modeId: string } };
       const target = PROJECT_KEYS.find((k) => PROJECTS[k].root === options.cwd);
       if (ex.route !== "message" || target === undefined) return no(`an agent created for a ${ex.route} request in ${options.cwd}`);
@@ -960,29 +1097,37 @@ export class World {
       }
       return null;
     }
-    if (effect === "send") {
+    if (kind === "write-record" || (kind === "send" && ex.route === "message")) {
+      // The record, then the framing text, onto the agent this message request created.
       const target = rec.id ?? "";
-      if (ex.route === "message") {
-        // The framing text, into the agent this message request created.
-        const thread = this.threads.get(target);
-        if (thread === undefined || thread.creator !== ex.n) return no(`request #${ex.n} sends into ${target}, which it did not create`, "I2");
-        const rule = ruleFor(doc, thread.fromProject, thread.toProject);
-        if (rule === null) return no("the pair is no longer allowed");
-        if (`${rule.provider}/${rule.model}` !== thread.provider || rule.mode !== thread.modeId) return no("the rule the agent was created under changed");
-        return null;
-      }
-      // A reply: only from a thread's holder, into the chat that sent the message, at most 5.
+      const thread = this.threads.get(target);
+      if (thread === undefined || thread.creator !== ex.n) return no(`request #${ex.n} writes to ${target}, which it did not create`, "I2");
+      const rule = ruleFor(doc, thread.fromProject, thread.toProject);
+      if (rule === null) return no("the pair is no longer allowed");
+      if (`${rule.provider}/${rule.model}` !== thread.provider || rule.mode !== thread.modeId) return no("the rule the agent was created under changed");
+      return null;
+    }
+    if (kind === "send" || kind === "count-reply") {
+      // A reply: only from a thread's holder, counted on its record, into the chat that sent the message, at most 5.
+      const target = rec.id ?? "";
       const own = this.threads.get(ex.sender);
-      if (ex.route !== "reply" || own === undefined) return no(`a send into ${target} for a ${ex.route} request from ${ex.sender}, which holds no thread`, "I2");
-      if (own.fromAgent !== target) return no(`a reply on ${ex.sender}'s thread goes to ${target}, not to ${own.fromAgent}`, "I2");
-      own.replies++;
-      if (own.replies > 5) return no(`thread ${ex.sender} takes reply number ${own.replies}`, "I2");
+      if (ex.route !== "reply" || own === undefined) return no(`a write to ${target} for a ${ex.route} request from ${ex.sender}, which holds no thread`, "I2");
+      if (kind === "count-reply" && target !== ex.sender) return no(`a reply's count is written on ${target}, not on its holder ${ex.sender}`, "I2");
+      if (kind === "send") {
+        if (own.fromAgent !== target) return no(`a reply on ${ex.sender}'s thread goes to ${target}, not to ${own.fromAgent}`, "I2");
+        own.replies++;
+        if (own.replies > 5) return no(`thread ${ex.sender} takes reply number ${own.replies}`, "I2");
+      }
       if (ruleFor(doc, own.fromProject, own.toProject) === null) return no("the pair of the thread is no longer allowed");
       return null;
     }
+    const project = projectById(ex.senderProject)!;
+    if (kind === "delete-schedule") {
+      if (ex.route !== "delete") return no(`a schedule deleted for a ${ex.route} request`);
+      return stage3(doc, ex.senderProject) === null ? no(`stage 3 is off for ${project}`) : null;
+    }
     const argv = rec.arg as string[];
     const value = (flag: string) => argv[argv.indexOf(flag) + 1];
-    const project = projectById(ex.senderProject)!;
     if (ex.route !== "schedule") return no(`a schedule created for a ${ex.route} request`);
     if (value("--cwd") !== PROJECTS[project].root) return no(`a schedule of ${project} created in ${value("--cwd")}`);
     const rules = stage3(doc, ex.senderProject);
