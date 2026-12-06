@@ -207,7 +207,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   limits the length, normalises Unicode or collapses whitespace. `schedule update --name` can rename a schedule.
   Source: `CLI/shared.ts:159`, `:236`; `S/schedule/service.ts:68-89`, `:359-366`, `:501-503`; `CLI/index.ts:92`;
   `P/schedule/rpc-schemas.ts:31`, `P/schedule/types.ts:61`. VM: checked (owner side: `ls --json` lists a
-  133-character name with the mark at its end unchanged). Fake: `create` in `test/fake-paseo.ts`.
+  133-character name with the mark at its end unchanged; on 2026-12-05, Paseo 0.18.2's `ls --json` listed a
+  200-character name unchanged, #129). Fake: `create` in `test/fake-paseo.ts`.
 - **The CLI's `create` always creates.** It calls the daemon's plain `create`, so a duplicate name gives a second
   schedule. Only Paseo's MCP tools (`create_schedule`, `create_heartbeat`) call `createOrReplace`. That replaces a
   schedule that is not completed and has the same trimmed name and the same target (ignoring `archiveOnFinish`),
@@ -225,7 +226,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   A row has no working directory, no expiry and no prompt. Completed schedules stay listed until they are deleted.
   Source: `CLI/ls.ts:18-35`, `CLI/shared.ts:63-80`, `:476-486`, `S/session/schedule/schedule-session.ts:97-110`,
   `S/schedule/store.ts:142-171`, `P/schedule/types.ts:4`. VM: checked (#12, list and delete; owner side, the
-  133-character name). Fake: `ls` (it adds the prompt to every row on purpose).
+  133-character name; 2026-12-05, Paseo 0.18.2, a 200-character name, #129). Fake: `ls` (it adds the prompt
+  to every row on purpose).
 - **`create --json`** prints one such row. Source: `CLI/create.ts`, `CLI/shared.ts:476-486`. VM: checked (#12).
 - **`delete <id> --json`** prints `{ id, status: "deleted" }`, for an unknown ID too (the file is removed with
   `force`). Source: `CLI/delete.ts:30-41`, `S/session/schedule/schedule-session.ts:187-203`,

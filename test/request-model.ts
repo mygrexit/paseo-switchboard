@@ -16,8 +16,8 @@
 //     recipient of a send and of a message's thread record (the agent the message created, open and
 //     placed in the target project; for a reply, the thread's origin agent, open and placed in
 //     the sending project), for a reply also the origin agent when its count is written
-//     (open there or not open), and the settings (the route's rules allow the write; the owner's own
-//     delete needs only the settings read). Each of these reads answered, the last of each kind
+//     (open there or not open), and the settings (the route's rules allow the write); the owner's own
+//     delete needs only Paseo's schedule list, and no settings read (#129). Each of these reads answered, the last of each kind
 //     allows the write, and the flow made no other Paseo or CLI call between the first of them and
 //     the write. Writes that need no read, as `server/writes.ts` says: archiving an agent the same
 //     message request created, removing its thread record first, and the owner's push about a schedule
@@ -275,7 +275,7 @@ interface AgentSeen {
 type WriteKind = "create-agent" | "write-record" | "send" | "count-reply" | "create-schedule" | "delete-schedule" | "owner-delete";
 
 /** A read a write's decision rests on: the sender, a recipient (by agent ID) or the settings. */
-type Need = { what: "sender" | "recipient" | "origin"; id: string } | { what: "settings" };
+type Need = { what: "sender" | "recipient" | "origin"; id: string } | { what: "settings" } | { what: "list" };
 
 interface Exchange extends SweptExchange {
   n: number;
@@ -994,7 +994,7 @@ export class World {
 
   /** The reads `kind` rests on (GLOSSARY "Write", "Sender", the route's rules), by agent ID where it is an agent. */
   private needs(kind: WriteKind, rec: CallRec, ex: Exchange | undefined): Need[] {
-    if (ex === undefined) return [{ what: "settings" }];
+    if (ex === undefined) return [{ what: "list" }];
     const sender: Need = { what: "sender", id: ex.sender };
     switch (kind) {
       case "write-record":
@@ -1015,8 +1015,9 @@ export class World {
    */
   private decided(rec: CallRec, at: string, kind: WriteKind, ex: Exchange | undefined): void {
     const needs = this.needs(kind, rec, ex);
-    const matches = (c: CallRec, need: Need) => (need.what === "settings" ? c.op === "settings.read" : c.op === "agent.refresh" && c.id === need.id);
-    const name = (need: Need) => (need.what === "settings" ? "settings" : `${need.what} ${need.id}`);
+    const matches = (c: CallRec, need: Need) =>
+      need.what === "settings" ? c.op === "settings.read" : need.what === "list" ? c.op === "cli ls" : c.op === "agent.refresh" && c.id === need.id;
+    const name = (need: Need) => (need.what === "settings" ? "settings" : need.what === "list" ? "schedule list" : `${need.what} ${need.id}`);
     const flow = this.calls.filter((c) => c.k < rec.k && (ex === undefined ? c.who === rec.who : c.who?.req === ex.n));
     const reads: Array<{ need: Need; read: CallRec }> = [];
     for (const need of needs) {
@@ -1032,14 +1033,15 @@ export class World {
       return this.violate("I1", `${at}: ${between.op}${between.id ? ` ${between.id}` : ""} lies between the read of the ${name(first.need)} and the write`);
     }
     for (const { need, read } of reads) {
-      const why = need.what === "settings" ? this.settingsAllow(read, kind, rec, ex) : this.agentAllows(need, read.seen!, ex!);
+      // The list allows the owner's delete of any agent schedule it shows; which those are, `test/list-delete.test.ts` checks.
+      const why = need.what === "settings" ? this.settingsAllow(read, kind, rec, ex) : need.what === "list" ? null : this.agentAllows(need, read.seen!, ex!);
       if (why !== null) return this.violate(why.inv, `${at}: ${why.message}`);
     }
     this.count(`I1 checked ${kind}`);
   }
 
   /** Null when the agent as `seen` allows the write, else why not. */
-  private agentAllows(need: Exclude<Need, { what: "settings" }>, seen: AgentSeen, ex: Exchange): Violation | null {
+  private agentAllows(need: Exclude<Need, { what: "settings" } | { what: "list" }>, seen: AgentSeen, ex: Exchange): Violation | null {
     const shows = `the read of ${need.what} ${need.id} shows it ${seen.state}${seen.state === "open" ? ` in ${projectById(seen.project) ?? "no project"}` : ""}`;
     if (need.what === "sender") return seen.state === "open" && seen.project === ex.senderProject ? null : { inv: "I1", message: shows };
     // The project the recipient must be placed in: a message's target, or the project a reply's thread came from.
@@ -1056,7 +1058,6 @@ export class World {
   /** Null when the settings read `read` allows the write, else why not. */
   private settingsAllow(read: CallRec, kind: WriteKind, rec: CallRec, ex: Exchange | undefined): Violation | null {
     if (read.version === null) return { inv: "I1", message: "the settings read answered with no document" };
-    // The owner's own delete needs no rule.
     if (ex === undefined || kind === "owner-delete") return null;
     const why = this.allows(this.versions[read.version]!, kind, rec, ex);
     return why === null ? null : { inv: why.inv, message: `under settings v${read.version}: ${why.message}` };

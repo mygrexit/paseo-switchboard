@@ -507,16 +507,49 @@ test("a project Paseo no longer lists, with settings left but no stage-3 rules: 
   assert.deepEqual(inPaseo(cli), []);
 });
 
-test("when Paseo's project list cannot be read, the settings screen fails and its delete deletes nothing", async (t) => {
+test("a schedule whose mark names a project neither Paseo lists nor the settings name: the page lists it as off and can delete it", async (t) => {
+  const { host, create, settle, cli } = await ready(t);
+  assert.equal((await create()).status, 202);
+  await settle({ agentSchedules: {} });
+  // Paseo no longer lists Alpha: neither as a project nor through its agent's workspace.
+  host.projects.delete(ALPHA.projectId);
+  host.workspaces.delete("ws-agent-1");
+  const { projects } = await host.paseo.projects.list();
+  assert.ok(!projects.some((p) => p.projectId === ALPHA.projectId), "Paseo does not list Alpha");
+  const listed = await host.rpc(LIST_RPC, {});
+  assert.deepEqual(
+    listed.schedules.map((s: { id: string; projectId: string; stage3On: boolean }) => [s.id, s.projectId, s.stage3On]),
+    [["a0000001", ALPHA.projectId, false]],
+  );
+  assert.deepEqual(await host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
+  assert.deepEqual(inPaseo(cli), []);
+});
+
+test("neither of the settings screen's RPCs reads Paseo's project list: while it cannot be read, the page lists and deletes", async (t) => {
+  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 5 }) });
+  for (let i = 0; i < 2; i++) assert.equal((await create()).status, 202);
+  host.fail.listProjects = true;
+  const before = host.ops("projects.list").length;
+  const listed = await host.rpc(LIST_RPC, {});
+  assert.deepEqual(
+    listed.schedules.map((s: { id: string; stage3On: boolean }) => [s.id, s.stage3On]),
+    [
+      ["a0000001", true],
+      ["a0000002", true],
+    ],
+  );
+  assert.deepEqual(await host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
+  assert.equal(host.ops("projects.list").length, before, "no project list read");
+  assert.deepEqual(inPaseo(cli), ["a0000002"]);
+});
+
+test("when the settings cannot be read, the settings screen's list fails; its delete reads no settings and still deletes", async (t) => {
   const { host, create, cli } = await ready(t);
   assert.equal((await create()).status, 202);
-  host.paseo.projects.list = async () => {
-    throw new Error("unreadable");
-  };
-  await assert.rejects(host.rpc(LIST_RPC, {}), (error: Error) => error.message === "The settings or Paseo's projects could not be read; see the plugin log");
-  await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => error.message === "The settings or Paseo's projects could not be read; see the plugin log");
-  assert.deepEqual(callsOf(cli, "delete"), []);
-  assert.deepEqual(inPaseo(cli), ["a0000001"]);
+  host.fail.settingsRead = true;
+  await assert.rejects(host.rpc(LIST_RPC, {}), (error: Error) => error.message === "The settings could not be read; see the plugin log");
+  assert.deepEqual(await host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
+  assert.deepEqual(inPaseo(cli), []);
 });
 
 /**

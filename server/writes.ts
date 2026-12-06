@@ -37,7 +37,7 @@
 //   between the decision and the create without anything awaited;
 // - `paseo schedule delete` of an agent's own schedule (`deleteOwnSchedule`): `decideDelete`;
 // - `paseo schedule delete` from the settings screen (`deleteOwnerSchedule`): `decideOwnerDelete`,
-//   the list and the projects the page knows of; the owner's own action needs no other rule.
+//   the list only; the owner's own action needs no other rule.
 //
 // Writes that need no Paseo read, and why:
 // - archiving an agent a message created and now discards, and removing its thread record first
@@ -49,7 +49,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext, PluginNotifications } from "@getpaseo/plugin/server";
 import type { PairRule, PushLanguage } from "../shared/settings";
 import { listOpenAgents, type AgentNow } from "./agents";
-import { SCHEDULE_ID, newMark, type CliDeps, type Stage3Deps } from "./agent-schedules";
+import { SCHEDULE_ID, newMark, scheduleName, type CliDeps, type Stage3Deps } from "./agent-schedules";
 import { runPaseo, type CliFailure, type CliResult } from "./cli";
 import {
   decideDelete,
@@ -74,7 +74,6 @@ import {
   replyText,
   requestError,
   requestText,
-  scheduleName,
   schedulePushText,
   type DecisionReason,
   type PushResult,
@@ -501,13 +500,12 @@ export async function deleteOwnSchedule(
 }
 
 /**
- * The owner's delete on the settings screen: only an agent schedule of a project the page knows of,
- * whether or not stage 3 is on for it, as Paseo's list shows it now, reaches the CLI. `projects` reads
- * them under a time limit; `cli` gives each CLI call what is left of the screen's one time limit when
- * it starts.
+ * The owner's delete on the settings screen: only an agent schedule of any project, whether or not
+ * stage 3 is on for it, as Paseo's list shows it now, reaches the CLI. `cli` gives each CLI call what
+ * is left of the screen's one time limit when it starts.
  */
-export async function deleteOwnerSchedule(secret: Buffer, cli: () => CliDeps, projects: () => Promise<readonly string[] | null>, id: string) {
-  const decided = await decideOwnerDelete(secret, cli, projects, id);
+export async function deleteOwnerSchedule(secret: Buffer, cli: () => CliDeps, id: string) {
+  const decided = await decideOwnerDelete(secret, cli, id);
   if (!decided.ok) return decided;
   return { ok: true as const, deleted: await deleteInPaseo(cli(), decided.schedule.listed.id) };
 }

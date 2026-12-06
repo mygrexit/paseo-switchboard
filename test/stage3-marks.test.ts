@@ -14,12 +14,14 @@ import { NOW, dataDir, waitFor } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
+  BETA,
   BETA_ON,
   DAY,
   MARK_FORM,
   MINUTE,
   VALID,
   addAlphaRun,
+  addRunIn,
   alphaWith,
   callsOf,
   creates,
@@ -29,16 +31,21 @@ import {
 
 const CLI_MS = 400;
 
+const LIST_RPC = "switchboard.agent-schedules";
+const DELETE_RPC = "switchboard.agent-schedules.delete";
+
 /** The names a schedule identical to Alpha's agent schedule `name` would carry without a valid mark. */
 function lookalikes(name: string): Array<{ what: string; name: string }> {
-  const [, random, expiry, signed] = MARK_FORM.exec(name)!;
-  const plain = name.slice(0, -MARK_FORM.exec(name)![0].length);
+  const [whole, project, random, expiry, signed] = MARK_FORM.exec(name)!;
+  const plain = name.slice(0, -whole.length);
   const flip = (hex: string) => `${hex.slice(0, -1)}${hex.endsWith("0") ? "1" : "0"}`;
   return [
     { what: "no mark", name: plain },
-    { what: "a changed signature", name: `${plain} #${random}.${expiry}.${flip(signed!)}` },
-    { what: "a changed expiry", name: `${plain} #${random}.${Number(expiry) + 1000}.${signed}` },
-    { what: "a changed random value", name: `${plain} #${flip(random!)}.${expiry}.${signed}` },
+    { what: "a changed signature", name: `${plain} #${project}.${random}.${expiry}.${flip(signed!)}` },
+    { what: "a changed expiry", name: `${plain} #${project}.${random}.${Number(expiry) + 1000}.${signed}` },
+    { what: "a changed random value", name: `${plain} #${project}.${flip(random!)}.${expiry}.${signed}` },
+    // An earlier version's mark: the same signature, but no project in the mark.
+    { what: "a mark without its project", name: `${plain} #${random}.${expiry}.${signed}` },
   ];
 }
 
@@ -57,6 +64,17 @@ test("blocker: a schedule identical to an agent schedule but without a valid mar
   const listed = await list();
   assert.equal(listed.status, 200);
   assert.deepEqual(JSON.parse(listed.body), { schedules: [] }, "nothing listed");
+  // On the settings page only Beta's mark verifies, for Beta, also on the copy in Alpha's root.
+  assert.deepEqual(
+    (await host.rpc(LIST_RPC, {})).schedules.map((s: { id: string; projectId: string }) => [s.id, s.projectId]),
+    [
+      ["a0000002", BETA.projectId],
+      ["0c000009", BETA.projectId],
+    ],
+  );
+  for (const fake of fakes.slice(0, -2)) {
+    await assert.rejects(host.rpc(DELETE_RPC, { id: fake.id }), /not an agent schedule/, `${fake.what}: not deleted from the settings page`);
+  }
   for (const fake of fakes) {
     assert.equal((await remove(fake.id)).status, 404, `${fake.what}: not deleted`);
     const run = addAlphaRun(host, { id: `run-${fake.id}`, scheduleId: fake.id, says: "silent" });
@@ -65,6 +83,43 @@ test("blocker: a schedule identical to an agent schedule but without a valid mar
   assert.deepEqual(callsOf(cli, "delete"), [], "no CLI delete");
   assert.deepEqual(archivedAgents(host), [], "no run archived");
   assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202, "none counted toward Alpha's cap of 1");
+});
+
+test("every create's mark names the sender's project", async (t) => {
+  const { create, cli } = await ready(t, { agentSchedules: { ...ALPHA_ON, ...BETA_ON } });
+  assert.equal((await create()).status, 202);
+  assert.equal((await create(VALID, "agent-2")).status, 202);
+  assert.deepEqual(
+    creates(cli).map((c) => MARK_FORM.exec(nameIn(c.argv))?.[1]),
+    [ALPHA.projectId, BETA.projectId],
+  );
+});
+
+test("blocker: a mark that names Beta but is signed for Alpha verifies for nobody: not for Alpha's agents, not for Beta's, not on the settings page", async (t) => {
+  const { host, create, list, remove, cli } = await ready(t, {
+    schedules: [],
+    agentSchedules: { ...alphaWith({ cap: 1 }), [BETA.projectId]: { ...BETA_ON[BETA.projectId], cap: 1 } },
+  });
+  assert.equal((await create()).status, 202);
+  const name = nameIn(creates(cli)[0]!.argv);
+  const [whole, project, random, expiry, signed] = MARK_FORM.exec(name)!;
+  assert.equal(project, ALPHA.projectId, "signed for Alpha");
+  cli.change("a0000001", { name: `${name.slice(0, -whole.length)} #${BETA.projectId}.${random}.${expiry}.${signed}` });
+
+  for (const agentId of ["agent-1", "agent-2"]) {
+    assert.deepEqual(JSON.parse((await list(agentId)).body), { schedules: [] }, `not listed to ${agentId}`);
+    assert.equal((await remove("a0000001", agentId)).status, 404, `not deleted by ${agentId}`);
+  }
+  assert.deepEqual((await host.rpc(LIST_RPC, {})).schedules, [], "not on the settings page");
+  await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), /not an agent schedule/, "not deleted from the settings page");
+  for (const [i, project] of [ALPHA, BETA].entries()) {
+    const run = addRunIn(host, project, { id: `run-${i}`, scheduleId: "a0000001", says: "silent" });
+    await host.fire("agent.turn.after", turnAfter(run));
+  }
+  assert.deepEqual(archivedAgents(host), [], "no run archived");
+  assert.deepEqual(callsOf(cli, "delete"), [], "no CLI delete");
+  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202, "not counted toward Alpha's cap of 1");
+  assert.equal((await create(VALID, "agent-2")).status, 202, "not counted toward Beta's cap of 1");
 });
 
 test("a create with an unclear outcome counts toward the cap: in memory before Paseo's list shows it, through the list after", async (t) => {

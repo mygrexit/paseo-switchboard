@@ -11,7 +11,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, sameProjectAllowed, stage3Rules, type AgentScheduleRules, type PairRule, type PushLanguage, type Settings } from "../shared/settings";
-import { agentScheduleOf, agentSchedulesOf, readListed, type AgentSchedule, type CliDeps, type Stage3Deps } from "./agent-schedules";
+import { agentScheduleOf, agentSchedulesOf, canMark, everyAgentSchedule, readListed, type AgentSchedule, type CliDeps, type Stage3Deps } from "./agent-schedules";
 import { agentNow, type AgentNow } from "./agents";
 import type { Counted } from "./rate";
 import type { Sender } from "./requests";
@@ -275,6 +275,8 @@ export async function decideSchedule(
   if (refused(first)) return no(first);
   const rules = admitStage3(first, sender.projectId, ctx.counted);
   if (refused(rules)) return no(rules);
+  // A schedule whose mark could not name its project would be no agent schedule: never counted.
+  if (!canMark(sender.projectId)) return no(refuse("project-not-markable"));
   const check = checkSchedule(fields, rules);
   promptBytes = check.promptBytes;
   if (!check.ok) return no(refuse(check.reason, { response: check.response, body: true }));
@@ -305,8 +307,8 @@ export async function decideSchedule(
   // last place.
   const shown = new Set<string>();
   for (const row of listed.rows.values()) {
-    const marked = agentScheduleOf(deps.secret, row, sender.projectId);
-    if (marked !== null) shown.add(marked.random);
+    const marked = agentScheduleOf(deps.secret, row);
+    if (marked?.projectId === sender.projectId) shown.add(marked.random);
   }
   const count = agentSchedulesOf(deps.secret, listed.rows, sender.projectId).length + deps.unclear.count(sender.projectId, decisionTime, shown);
   if (count >= rules.cap) return no(refuse("over-cap", { response: RESPONSES.tooMany }));
@@ -317,8 +319,8 @@ export type DeleteDecision = { ok: true; schedule: AgentSchedule } | Refusal;
 
 /**
  * `DELETE /schedules/<id>`: one `ls`, then the sender, then the settings (stage 3 on for its project,
- * the rate limit), then the schedule: only one whose mark verifies for the sender's project and that
- * Paseo has not completed. The list is read first, so the sender and the settings are read after it.
+ * the rate limit), then the schedule: only one whose mark names the sender's project and verifies,
+ * and that Paseo has not completed. The list is read first, so the sender and the settings are read after it.
  */
 export async function decideDelete(ctx: DecisionContext, deps: Stage3Deps, sender: Sender, id: string): Promise<DeleteDecision> {
   if (ctx.stopped()) return refuse("plugin-stopped");
@@ -336,25 +338,18 @@ export async function decideDelete(ctx: DecisionContext, deps: Stage3Deps, sende
 }
 
 /**
- * The owner's delete on the settings screen: one `ls`, then the projects the page knows of (`projects`:
- * those Paseo lists and those the settings name, whether or not stage 3 is on for them; null when they
- * cannot be read), then the schedule: only one whose mark, signed with `secret`, verifies for one of
- * them and that Paseo has not completed. The owner's own action needs no other rule. `cli` gives each
- * CLI call its limits when it starts.
+ * The owner's delete on the settings screen: one `ls`, then the schedule: only one whose mark, signed
+ * with `secret`, verifies for the project it names, whichever that is, and that Paseo has not
+ * completed. It reads neither Paseo's project list nor the settings: the owner's own action needs no
+ * other rule. `cli` gives each CLI call its limits when it starts.
  */
 export async function decideOwnerDelete(
   secret: Buffer,
   cli: () => CliDeps,
-  projects: () => Promise<readonly string[] | null>,
   id: string,
-): Promise<{ ok: true; schedule: AgentSchedule } | { ok: false; why: "unlisted"; failure: CliFailure } | { ok: false; why: "projects-unread" | "unknown" }> {
+): Promise<{ ok: true; schedule: AgentSchedule } | { ok: false; why: "unlisted"; failure: CliFailure } | { ok: false; why: "unknown" }> {
   const listed = await readListed(cli());
   if (!listed.ok) return { ok: false, why: "unlisted", failure: listed.why };
-  const projectIds = await projects();
-  if (projectIds === null) return { ok: false, why: "projects-unread" };
-  for (const projectId of projectIds) {
-    const schedule = agentSchedulesOf(secret, listed.rows, projectId).find((s) => s.listed.id === id);
-    if (schedule !== undefined) return { ok: true, schedule };
-  }
-  return { ok: false, why: "unknown" };
+  const schedule = everyAgentSchedule(secret, listed.rows).find((s) => s.listed.id === id);
+  return schedule === undefined ? { ok: false, why: "unknown" } : { ok: true, schedule };
 }
