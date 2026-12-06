@@ -49,7 +49,7 @@ const MARK_PROJECT = /^[0-9a-z_]{1,64}$/;
  * A mark at the end of a schedule's name, after " #": the project ID, a random value (16 hex digits),
  * the requested expiry (ms since 1970, decimal) and the signature (16 hex digits), separated by full
  * stops. Only ASCII digits, lower-case letters, `_`, `#` and `.`, ending in a hex digit, so trimming
- * and encoding cannot change it. An earlier version's mark, without the project, does not match.
+ * and encoding cannot change it. A mark without the project does not match.
  */
 export const MARK_IN_NAME = / #([0-9a-z_]{1,64})\.([0-9a-f]{16})\.([1-9][0-9]{0,15})\.([0-9a-f]{16})$/;
 
