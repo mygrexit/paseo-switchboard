@@ -8,7 +8,7 @@ import { Server, createServer } from "node:net";
 import { join } from "node:path";
 import { installFakePaseo } from "./fake-paseo";
 import { createHost, type Host } from "./harness";
-import { dataDir, freePort, start } from "./stage2";
+import { dataDir, freePort, listenOnFreePort, start } from "./stage2";
 
 const STATUS_RPC = "switchboard.listener.status";
 
@@ -48,6 +48,17 @@ test("a port the test already bound: not listening, bind failed with the code EA
   assert.deepEqual({ ...read, text: undefined }, { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE", text: undefined });
   assert.ok(read.text.includes("EADDRINUSE"), read.text);
   assert.ok(!read.text.includes("address already in use"), `the error message reached the status: ${read.text}`);
+});
+
+test("test helper listenOnFreePort: a port taken before the plugin's bind is replaced by a free one, where the plugin then listens", async (t) => {
+  const port = await freePort();
+  const busy = createServer();
+  await new Promise<void>((resolve) => busy.listen(port, "127.0.0.1", resolve));
+  t.after(() => busy.close());
+  const { host } = start(t);
+  const applied = await listenOnFreePort(host, { ...on(port), listenPort: port });
+  assert.notEqual(applied.listenPort, port);
+  assert.deepEqual(await kindOf(host), { state: "listening", address: "127.0.0.1", port: applied.listenPort });
 });
 
 for (const [what, settings, reason] of [

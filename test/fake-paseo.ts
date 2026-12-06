@@ -213,7 +213,9 @@ export type InProcessAnswer =
   /** Fails with Paseo's error shape and exit code 1, without effect. */
   | "exit"
   /** `create` only: makes the schedule, then fails with exit code 1, like `created-then` "exit". */
-  | "made-then-exit";
+  | "made-then-exit"
+  /** Exits 0 and prints `{}`: JSON in the shape of no command's answer, without effect. */
+  | "other-json";
 
 /** One `paseo` call of the in-process fake. */
 export interface InProcessCall {
@@ -261,6 +263,7 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
       return failed("SCHEDULE_FAILED");
     }
     call.done = true;
+    if (call.answer === "other-json") return { code: 0, stdout: "{}\n", stderr: "" };
     if (sub === "create") {
       counter++;
       const id = (0xa0000000 + counter).toString(16);
