@@ -182,6 +182,29 @@ test("a reply 7 days after the message gets 404; one just before is accepted", a
   assert.equal(sendsInto(host, "agent-1").length, 1);
 });
 
+test("a thread that turns 7 days old while its reply is counted gets 404 (thread-expired): the send decides the age at its own decision time", async (t) => {
+  const { host, time, thread, reply } = await ready(t);
+  const holder = await thread();
+  time.advance(7 * DAY - 1000);
+  // The clock moves on 2 s while the count is written into the holder's record.
+  const ref = host.paseo.agents.ref;
+  host.paseo.agents.ref = (id: string) => {
+    const handle = ref(id);
+    const setMetadata = handle.setMetadata;
+    handle.setMetadata = async (patch) => {
+      if (id === holder) time.advance(2000);
+      return setMetadata(patch);
+    };
+    return handle;
+  };
+  const answer = await reply(holder);
+  assert.equal(answer.status, 404);
+  const line = host.logs.find((l) => l.includes(`request from agent ${holder}`));
+  assert.ok(line?.includes(": 404 (thread-expired)"), `log line: ${line}`);
+  assert.deepEqual(sendsInto(host, "agent-1"), [], "the reply is not sent");
+  assert.equal(recordOf(host, holder).replies, 1, "the reply stays counted");
+});
+
 for (const state of ["is in a running turn", "waits on an open permission", "is in a turn waiting on a permission"] as const) {
   test(`when the origin agent ${state}, the reply is queued behind it and the permission stays open`, async (t) => {
     const { host, thread, reply } = await ready(t);

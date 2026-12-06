@@ -5,7 +5,9 @@
 // counts. Each decision reads the settings last, so no other call lies between that read and the
 // write. A refusal here is a refusal by rule. Paseo offers no compare-and-set, so a change made
 // between a decision's reads and the write itself still slips through. Once the plugin stops, every
-// decision refuses.
+// decision refuses. Every rule about time is decided on the decision's own decision time (GLOSSARY
+// "Write"): one read of the clock right after its last read, before anything else is awaited. Only
+// the rate limit keeps the request's arrival (`counted`).
 import { isDeepStrictEqual } from "node:util";
 import type { PluginHookContext } from "@getpaseo/plugin/server";
 import { pairRule, sameProjectAllowed, stage3Rules, type AgentScheduleRules, type PairRule, type PushLanguage, type Settings } from "../shared/settings";
@@ -13,7 +15,7 @@ import { agentScheduleOf, agentSchedulesOf, readListed, type AgentSchedule, type
 import { agentNow, type AgentNow } from "./agents";
 import type { Counted } from "./rate";
 import type { Sender } from "./requests";
-import { checkSchedule, type CheckedSchedule } from "./schedule-request";
+import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
 import type { CliFailure } from "./cli";
 import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, verifyThread, type ThreadRecord } from "./thread";
 import { RESPONSES, detailText, type DecisionReason, type Response } from "./texts";
@@ -31,10 +33,10 @@ export interface DecisionContext {
   stopped(): boolean;
   /** Time limit for one Paseo call. */
   paseoCallMs: number;
-  /** This request in its project's rate window. */
+  /** This request in its project's rate window, counted at its arrival. */
   counted: Counted;
-  /** When the request began. */
-  now: Date;
+  /** The plugin's clock: each decision reads it once, after its last read, for its decision time. */
+  clock(): Date;
 }
 
 /** Why a decision refuses, for the answer and the log line. */
@@ -141,7 +143,14 @@ export interface MessageRequest {
 }
 
 export type MessageDecision =
-  | { ok: true; targetProject: string; root: string; rule: PairRule }
+  | {
+      ok: true;
+      targetProject: string;
+      root: string;
+      rule: PairRule;
+      /** The clock after the decision's last read: a thread record's `created`. */
+      decisionTime: Date;
+    }
   | (Refusal & { targetProject: string | null });
 
 /**
@@ -168,13 +177,14 @@ export async function decideMessage(ctx: DecisionContext, request: MessageReques
     if (placed !== null) return no(placed);
   }
   const settings = await settingsNow(ctx);
+  const decisionTime = ctx.clock();
   if (refused(settings)) return no(settings);
   // `pairRule` decides; this only tells the log that the own-project switch is what is missing.
   if (targetProject === request.sender.projectId && !sameProjectAllowed(settings, targetProject)) return no(refuse("same-project"));
   const rule = pairRule(settings, request.sender.projectId, targetProject);
   if (rule === null) return no(refuse("pair-not-allowed"));
   if (!target.projectRootPath) return no(refuse("no-root-path"));
-  return { ok: true, targetProject, root: target.projectRootPath, rule };
+  return { ok: true, targetProject, root: target.projectRootPath, rule, decisionTime };
 }
 
 export type ReplyDecision =
@@ -189,11 +199,11 @@ export type ReplyDecision =
 
 /**
  * A reply (spec #1 "Stage 2: reply" and "Thread record"): the sender and the thread record it holds,
- * which must verify for it, be bound to its project, be younger than 7 days and below 5 replies, then
- * the thread's origin agent (when open, still placed in the sending project), then the
- * settings: stage 2 on, the rate limit, the pair still allowed. After this request counted the reply,
- * `counted` is the record it wrote: the record must still be that one, and the limit holds for the
- * count before it.
+ * which must verify for it, be bound to its project and be below 5 replies, then the thread's origin
+ * agent (when open, still placed in the sending project), then the settings: stage 2 on, the rate
+ * limit; the thread younger than 7 days at the decision time, the pair still allowed. After this
+ * request counted the reply, `counted` is the record it wrote: the record must still be that one, and
+ * the limit holds for the count before it.
  */
 export async function decideReply(
   ctx: DecisionContext,
@@ -210,8 +220,6 @@ export async function decideReply(
   const no = (refusal: Refusal): ReplyDecision => ({ ...refusal, thread });
   if (counted !== null && !isDeepStrictEqual(record, counted)) return no(refuse("thread-changed"));
   if (record.toProject !== sender.projectId) return no(refuse("thread-elsewhere"));
-  const age = ctx.now.getTime() - Date.parse(record.created);
-  if (!(age < THREAD_LIFETIME_MS)) return no(refuse("thread-expired"));
   if ((counted === null ? record.replies : record.replies - 1) >= REPLY_LIMIT) return no(refuse("thread-used-up"));
 
   let origin: AgentNow;
@@ -225,7 +233,10 @@ export async function decideReply(
   if (origin.state === "open" && origin.project?.id !== record.fromProject) return no(refuse("recipient-moved"));
 
   const settings = await settingsNow(ctx);
+  const decisionTime = ctx.clock();
   if (refused(settings)) return no(settings);
+  const age = decisionTime.getTime() - Date.parse(record.created);
+  if (!(age < THREAD_LIFETIME_MS)) return no(refuse("thread-expired"));
   // A pair the owner no longer allows takes no more replies either.
   if (pairRule(settings, record.fromProject, record.toProject) === null) return no(refuse("pair-not-allowed"));
   return { ok: true, record, origin };
@@ -240,13 +251,16 @@ export type ScheduleDecision =
       root: string;
       /** The language of the owner's push, as last read. */
       language: PushLanguage;
+      /** The clock after the decision's last read: the expiry in the mark is this plus the requested duration. */
+      decisionTime: Date;
     }
   | (Refusal & { promptBytes: number | null });
 
 /**
  * A schedule create (spec #1 "Stage 3", ticket #115): the settings, the project's stage-3 rules and
- * the rate limit; the body against those rules; the cap, on one `ls`; the sender project's root path;
- * the sender; then the settings again, last, with the same rules.
+ * the rate limit; the body against those rules; one `ls` for the cap; the sender project's root path;
+ * the sender; then the settings again, last, with the same rules. At the decision time after that
+ * read: the body's runs (first run, minimum interval) and the cap.
  */
 export async function decideSchedule(
   ctx: DecisionContext,
@@ -261,22 +275,13 @@ export async function decideSchedule(
   if (refused(first)) return no(first);
   const rules = admitStage3(first, sender.projectId, ctx.counted);
   if (refused(rules)) return no(rules);
-  const check = checkSchedule(fields, rules, ctx.now.getTime(), deps.limits.cliMs);
+  const check = checkSchedule(fields, rules);
   promptBytes = check.promptBytes;
   if (!check.ok) return no(refuse(check.reason, { response: check.response, body: true }));
 
-  // The cap: the project's agent schedules in Paseo's list, and its creates with an unclear outcome
-  // the list does not show yet. A list that cannot be read refuses (fail closed). Runs in the
-  // project's queue, so two requests cannot both take the last place.
+  // Paseo's list for the cap. A list that cannot be read refuses (fail closed).
   const listed = await readListed(deps);
   if (!listed.ok) return no(refuse("cli-failed", { detail: detailText.cli("ls", listed.why) }));
-  const shown = new Set<string>();
-  for (const row of listed.rows.values()) {
-    const marked = agentScheduleOf(deps.secret, row, sender.projectId);
-    if (marked !== null) shown.add(marked.random);
-  }
-  const count = agentSchedulesOf(deps.secret, listed.rows, sender.projectId).length + deps.unclear.count(sender.projectId, ctx.now, shown);
-  if (count >= rules.cap) return no(refuse("over-cap", { response: RESPONSES.tooMany }));
 
   // The project and its root come from the sender's placement, never from the body.
   const projects = await projectsNow(ctx);
@@ -287,11 +292,25 @@ export async function decideSchedule(
   const own = await senderNow(ctx, sender);
   if (refused(own)) return no(own);
   const last = await settingsRead(ctx);
+  const decisionTime = ctx.clock();
   if (refused(last)) return no(last);
   const rulesNow = admitStage3(last, sender.projectId, ctx.counted);
   if (refused(rulesNow)) return no(rulesNow);
   if (!isDeepStrictEqual(rulesNow, rules)) return no(refuse("rule-changed"));
-  return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, language: last.pushLanguage };
+
+  const runs = checkRuns(check, rules.minIntervalMinutes, decisionTime.getTime(), deps.limits.cliMs);
+  if (runs !== null) return no(refuse(runs, { body: true }));
+  // The cap: the project's agent schedules in Paseo's list, and its creates with an unclear outcome
+  // the list does not show yet. Runs in the project's queue, so two requests cannot both take the
+  // last place.
+  const shown = new Set<string>();
+  for (const row of listed.rows.values()) {
+    const marked = agentScheduleOf(deps.secret, row, sender.projectId);
+    if (marked !== null) shown.add(marked.random);
+  }
+  const count = agentSchedulesOf(deps.secret, listed.rows, sender.projectId).length + deps.unclear.count(sender.projectId, decisionTime, shown);
+  if (count >= rules.cap) return no(refuse("over-cap", { response: RESPONSES.tooMany }));
+  return { ok: true, checked: check.checked, promptBytes: check.promptBytes, root, language: last.pushLanguage, decisionTime };
 }
 
 export type DeleteDecision = { ok: true; schedule: AgentSchedule } | Refusal;

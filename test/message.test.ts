@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import type { FakeProject } from "./harness";
-import { NOW, TOKEN, addAgent, assertNoSecrets, badgeOf, freePort, send, start, stored, type Reply } from "./stage2";
+import { NOW, TOKEN, addAgent, assertNoSecrets, badgeOf, duringCreate, freePort, send, start, stored, type Reply } from "./stage2";
+import { clock } from "./stage3";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -200,6 +201,16 @@ test("the thread record has the spec's shape and its MAC verifies with the plugi
   const { mac, ...fields } = record;
   assert.deepEqual(fields, { v: 1, fromAgent: "agent-1", fromProject: ALPHA.projectId, toProject: BETA.projectId, created: NOW, replies: 0 });
   assert.equal(mac, threadMac(host, thread, record));
+});
+
+test("the thread record's created is the decision time of the record write: the clock moved on during the agent create counts", async (t) => {
+  const time = clock();
+  const { host, message } = await ready(t, {}, { now: time.now });
+  duringCreate(host, () => time.advance(5000));
+  const thread = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
+  const record = host.agents.get(thread)!.metadata["switchboard/thread"] as Record<string, any>;
+  assert.equal(record.created, new Date(Date.parse(NOW) + 5000).toISOString());
+  assert.equal(record.mac, threadMac(host, thread, record));
 });
 
 test("the record's MAC binds the agent it sits on: a copy on another agent does not verify", async (t) => {

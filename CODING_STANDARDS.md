@@ -46,10 +46,15 @@ with one pass over the whole code (all three stages) in the same pull request. E
 instances, what goes wrong, what makes it impossible ("none yet" if nothing) and what enforces it.
 
 - **Stale decision** (#77, #78, #86, #97, and in #104 a report's push, the workspace archive, a message's thread
-  record, a reply's count and `DELETE /schedules/<id>`): a write acts on reads from before another call.
-  Impossible by: every write is made in `server/writes.ts` and calls its flow's decision in full immediately
-  before its Paseo or CLI call (#104). Enforced by: `check:rules` rule 3, the question "Fresh decision", and
-  the request model's I1 for stages 2 and 3 (`test/request-model.ts`, #105).
+  record, a reply's count and `DELETE /schedules/<id>`; in #128 the clock read when the request began: a schedule
+  create's minimum-interval window, first run, mark's expiry and count of unclear creates, a reply's thread age
+  at its send, and a thread record's `created`): a write acts on reads from before another call; the clock is
+  one of those reads. Impossible by: every write is made in `server/writes.ts` and calls its flow's decision in
+  full immediately before its Paseo or CLI call (#104); a decision gets the clock, not a time, and decides every
+  rule about time on its decision time, one clock read after its last read, which it hands to the write (#128).
+  Enforced by: `check:rules` rule 3, the question "Fresh decision", the request model's I1 for stages 2 and 3
+  (`test/request-model.ts`, #105), and the decision-time tests in `test/schedules.test.ts`,
+  `test/stage3-marks.test.ts`, `test/reply.test.ts` and `test/message.test.ts` (#128).
 - **Recognised by resemblance** (#85, #98): the plugin acts on something because it looks like its own: fields
   the owner can reproduce, or the form of a value. Impossible by: a signed mark in the schedule's name, checked
   against `paseo schedule ls` (#115). Enforced by: the question "Own mark".

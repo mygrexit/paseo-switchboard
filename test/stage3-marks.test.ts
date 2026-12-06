@@ -92,6 +92,25 @@ test("a create that fails without Paseo making anything frees its place after tw
   assert.equal((await create()).status, 202, "after the window, the list alone counts");
 });
 
+test("the cap counts a create with an unclear outcome at the decision time: one whose two CLI time limits end during the cap's ls no longer counts", async (t) => {
+  let duringList = () => {};
+  const paseo = inProcessPaseo({
+    now: () => NOW,
+    begin: (call) => {
+      // The first create fails without Paseo making anything; the plugin cannot tell.
+      if (call.argv[1] === "create" && paseo.calls.filter((c) => c.argv[1] === "create").length === 1) call.answer = "exit";
+      if (call.argv[1] === "ls") duringList();
+      return Promise.resolve();
+    },
+  });
+  t.after(paseo.install());
+  const { create, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: CLI_MS } });
+  assert.equal((await create()).status, 404, "the unclear create");
+  // The next request begins inside the window; its `ls` takes until the window's end.
+  duringList = () => time.advance(2 * CLI_MS);
+  assert.equal((await create()).status, 202, "at the decision time the window has ended");
+});
+
 test("a create Paseo carries out at any later time counts toward the cap once Paseo's list shows it (#112, adapted)", async (t) => {
   const host = createHost();
   let held: InProcessCall | null = null;
