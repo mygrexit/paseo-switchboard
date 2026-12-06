@@ -4,13 +4,13 @@
 // call. Codes, defaults, arguments and texts come from the spec.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginDeps } from "../server/plugin";
 import { createHost } from "./harness";
 import type { FakePaseo } from "./fake-paseo";
-import { addRun, archivedAgents, turnAfter } from "./runs";
-import { NOW, badgeOf, dataDir, freePort, send, start, waitFor } from "./stage2";
+import { archivedAgents, turnAfter } from "./runs";
+import { NOW, badgeOf, send, start, waitFor } from "./stage2";
 import {
   ALPHA,
   ALPHA_ON,
@@ -24,11 +24,10 @@ import {
   creates,
   identityRefusal,
   nameIn,
+  addAlphaRun,
   ready,
-  recordFile,
-  recorded,
-  recordedIds,
   refusedWithoutCli,
+  refusedWithoutWrite,
   unmarked,
 } from "./stage3";
 
@@ -165,11 +164,11 @@ test("an identified agent with stage 3 on gets 404 and no CLI call for any metho
   const { port, headers, cli } = await ready(t);
   const body = JSON.stringify(VALID);
   const requests: Array<{ method: string; path: string }> = [
-    // GET /schedules lists and DELETE /schedules/<id> deletes (list-delete.test.ts); nothing updates.
+    // GET /schedules lists and DELETE /schedules/<id> deletes (list-delete.test.ts, also for an
+    // unknown ID); nothing updates.
     { method: "PUT", path: "/schedules" },
     { method: "PATCH", path: "/schedules" },
     { method: "DELETE", path: "/schedules" },
-    { method: "DELETE", path: "/schedules/a0000001" },
     { method: "PATCH", path: "/schedules/a0000001" },
     { method: "POST", path: "/schedules/" },
     { method: "POST", path: "/schedules?cwd=/etc" },
@@ -185,23 +184,22 @@ test("an identified agent with stage 3 on gets 404 and no CLI call for any metho
 // --- The sender's own project ---------------------------------------------------------------------
 
 test("blocker: project and cwd come from the sender's placement; cwd and project fields in the body are ignored", async (t) => {
-  const { host, create, cli } = await ready(t);
+  const { create, list, cli } = await ready(t);
   const answer = await create({ ...VALID, cwd: "/etc", project: "Beta", projectId: BETA.projectId, projectRootPath: BETA.rootPath, to: "Beta" });
   assert.equal(answer.status, 202);
   const argv = creates(cli)[0]!.argv;
   assert.deepEqual(argv.slice(2, 4), ["--cwd", ALPHA.rootPath]);
   assert.ok(!argv.includes("/etc") && !argv.includes(BETA.rootPath));
-  assert.equal(recorded(host)[0].projectId, ALPHA.projectId);
+  assert.deepEqual(JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id), ["a0000001"], "Alpha's agent schedule");
 });
 
 test("an agent in Beta creates its schedule in Beta's root, under Beta's switch only", async (t) => {
   const betaOn = { [BETA.projectId]: { enabled: true, allowed: [{ provider: "claude/sonnet", mode: "default" }] } };
   await t.test("Beta switched on", async (t) => {
-    const { host, create, cli, port } = await ready(t, { agentSchedules: betaOn });
+    const { create, list, cli, port } = await ready(t, { agentSchedules: betaOn });
     assert.equal((await create(VALID, "agent-2")).status, 202);
     assert.deepEqual(creates(cli)[0]!.argv.slice(2, 4), ["--cwd", BETA.rootPath]);
-    assert.equal(recorded(host)[0].projectId, BETA.projectId);
-    assert.equal(recorded(host)[0].createdBy, "agent-2");
+    assert.deepEqual(JSON.parse((await list("agent-2")).body).schedules.map((s: { id: string }) => s.id), ["a0000001"], "Beta's agent schedule");
     // Alpha's agent gets nothing from Beta's switch.
     const answer = await create(VALID, "agent-1");
     assert.equal(answer.status, 404);
@@ -214,12 +212,12 @@ test("an agent in Beta creates its schedule in Beta's root, under Beta's switch 
   });
 });
 
-test("a sender whose project Paseo lists without an absolute root path gets 404 and no CLI call", async (t) => {
+test("a sender whose project Paseo lists without an absolute root path gets 404 and no CLI create", async (t) => {
   const { host, create, cli, port } = await ready(t);
   host.projects.set(ALPHA.projectId, { ...ALPHA, rootPath: "" });
-  await refusedWithoutCli(cli, await create(), 404, "no root path", port);
+  await refusedWithoutWrite(cli, await create(), 404, "no root path", port);
   host.projects.set(ALPHA.projectId, { ...ALPHA, rootPath: "relative/alpha" });
-  await refusedWithoutCli(cli, await create(), 404, "a relative root path", port);
+  await refusedWithoutWrite(cli, await create(), 404, "a relative root path", port);
 });
 
 // --- Guard rails ----------------------------------------------------------------------------------
@@ -239,39 +237,39 @@ test("the cap is the project's own setting", async (t) => {
   assert.equal((await create()).status, 429);
 });
 
-test("the cap counts only agent schedules Paseo still lists and has not completed: at the cap, the list is read and stale entries dropped", async (t) => {
+test("the cap counts only agent schedules Paseo still lists and has not completed", async (t) => {
   for (const [what, change] of [
     ["deleted in the app", (cli: FakePaseo) => cli.remove("a0000002")],
     ["completed", (cli: FakePaseo) => cli.change("a0000002", { status: "completed" })],
   ] as const) {
     await t.test(what, async (t) => {
-      const { host, create, cli } = await ready(t);
+      const { create, cli } = await ready(t);
       for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
       change(cli);
       assert.equal((await create()).status, 202, "a place was free");
-      assert.deepEqual(recordedIds(host), ["a0000001", "a0000003", "a0000004"]);
       assert.equal((await create()).status, 429, "the cap holds again");
     });
   }
 });
 
-test("below the cap, creating reads no list", async (t) => {
+test("every create reads Paseo's list once, before its create", async (t) => {
   const { create, cli } = await ready(t);
   for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
-  assert.deepEqual(callsOf(cli, "ls"), []);
+  assert.deepEqual(
+    cli.calls().map((c) => c.argv[1]),
+    ["ls", "create", "ls", "create", "ls", "create"],
+  );
 });
 
-test("fail closed: at the cap, a list that cannot be read keeps the recorded count, 429 and no create call", async (t) => {
+test("fail closed: a list that cannot be read refuses the create: 404 and no create call", async (t) => {
   const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 400 } });
-  for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
-  cli.remove("a0000001");
+  assert.equal((await create()).status, 202);
   for (const answer of [{ kind: "exit", code: 1 }, { kind: "hang" }, { kind: "exit", code: 0, stdout: "{}" }] as const) {
     cli.answer("ls", answer);
-    assert.equal((await create()).status, 429, answer.kind);
+    assert.equal((await create()).status, 404, answer.kind);
   }
-  assert.equal(creates(cli).length, 3);
-  assert.deepEqual(recordedIds(host), ["a0000001", "a0000002", "a0000003"]);
-  assert.ok(host.logs.some((l) => l.includes(": 429 (over-cap); paseo schedule ls gave no answer within 400 ms")));
+  assert.equal(creates(cli).length, 1);
+  assert.ok(host.logs.some((l) => l.includes(": 404 (cli-failed); paseo schedule ls gave no answer within 400 ms")));
 });
 
 test("parallel requests cannot take more places than the cap", async (t) => {
@@ -281,13 +279,13 @@ test("parallel requests cannot take more places than the cap", async (t) => {
   assert.equal(creates(cli).length, 3);
 });
 
-test("an expired agent schedule no longer counts toward the cap", async (t) => {
-  const { create, time } = await ready(t);
+test("an agent schedule counts toward the cap until Paseo completes it, also past its expiry on the plugin's clock", async (t) => {
+  const { create, cli, time } = await ready(t);
   for (let i = 1; i <= 3; i++) assert.equal((await create()).status, 202);
-  time.advance(7 * DAY - MINUTE);
-  assert.equal((await create()).status, 429, "not expired yet");
-  time.advance(3 * MINUTE);
-  assert.equal((await create()).status, 202, "all three expired");
+  time.advance(7 * DAY + 3 * MINUTE);
+  assert.equal((await create()).status, 429, "expired, but Paseo has not completed them yet");
+  for (const s of cli.schedules()) cli.change(s.id, { status: "completed" });
+  assert.equal((await create()).status, 202, "all three completed");
 });
 
 test("blocker: any two runs up to the expiry closer than the minimum interval get 404 and no CLI call", async (t) => {
@@ -573,7 +571,7 @@ test("blocker: prompt text reaches no argument but the last, also when the name 
 
 // --- CLI failures ---------------------------------------------------------------------------------
 
-test("a CLI failure, timeout, missing executable, flood or unusable output gives 404; nothing is recorded or pushed; the log has a short detail and no prompt", async (t) => {
+test("a CLI failure, timeout, missing executable, flood or unusable output gives 404; nothing is pushed; the log has a short detail and no prompt", async (t) => {
   const echo = JSON.stringify({ error: { code: "DAEMON_UNREACHABLE", message: `could not schedule: ${PROMPT}` } });
   const cases: Array<[string, Parameters<FakePaseo["answer"]>[1] | "no-paseo", string]> = [
     ["exit 1 with Paseo's error", { kind: "exit", code: 1, stderr: echo }, "failed (exit 1, DAEMON_UNREACHABLE)"],
@@ -601,7 +599,6 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       assert.equal(reply.status, 404, what);
       assert.equal(reply.body, (await identityRefusal(port)).body);
       assert.ok(Date.now() - started < 5000, "the request did not wait on the CLI beyond its time limit");
-      assert.deepEqual(recorded(host), []);
       assert.deepEqual(host.notifications, []);
       const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404"));
       assert.ok(line?.includes("cli-failed"), `log line: ${line}`);
@@ -619,199 +616,42 @@ test("after a CLI that never answered, the listener serves the next request norm
   assert.equal((await create()).status, 202);
 });
 
-// --- A schedule left behind by a failed create ----------------------------------------------------
+// --- A create with an unclear outcome ------------------------------------------------------------
 
-test("a create that fails after Paseo made the schedule leaves nothing behind: the schedule is found through ls and inspect and deleted; 404", async (t) => {
+test("a create that fails after Paseo made the schedule: 404, nothing is looked for or deleted, and the schedule counts toward the cap", async (t) => {
   for (const then of ["hang", "not-json", "no-id", "exit"] as const) {
     await t.test(then, async (t) => {
-      const { host, create, cli, port } = await ready(t, {}, { limits: { cliMs: 400 } });
+      const { host, create, list, cli, port, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) }, { limits: { cliMs: 400 } });
       cli.answer("create", { kind: "created-then", then });
       const answer = await create();
       assert.equal(answer.status, 404);
       assert.equal(answer.body, (await identityRefusal(port)).body);
       assert.deepEqual(
-        callsOf(cli, "inspect").map((c) => c.argv),
-        [["schedule", "inspect", "a0000001", "--json"]],
+        cli.calls().map((c) => c.argv[1]),
+        ["ls", "create"],
       );
-      assert.deepEqual(
-        callsOf(cli, "delete").map((c) => c.argv),
-        [["schedule", "delete", "a0000001", "--json"]],
-      );
-      assert.deepEqual(cli.schedules(), []);
-      assert.deepEqual(recorded(host), []);
       assert.deepEqual(host.notifications, []);
       const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404 (cli-failed)"));
-      assert.ok(line?.includes("left behind: a0000001 deleted"), `log line: ${line}`);
+      assert.ok(line?.endsWith("; counted toward the cap for 800 ms, then only if paseo schedule ls shows it"), `log line: ${line}`);
+      time.advance(1000);
+      cli.answer("create", { kind: "paseo" });
+      assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429, "Paseo's list shows it");
+      assert.deepEqual(JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id), ["a0000001"]);
     });
   }
 });
 
-test("blocker: the clean-up deletes only what the failed request made: nothing recorded, and nothing without the request's mark, whatever its other fields", async (t) => {
-  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 5 }) });
-  // Recorded: matches in every field but the mark, created by an earlier request at the same time.
-  assert.equal((await create()).status, 202);
-  const same = {
-    name: "Switchboard: Daily build check",
-    cadence: "cron:0 9 * * *",
-    target: "new-agent:claude/sonnet",
-    prompt: PROMPT,
-    cwd: ALPHA.rootPath,
-    mode: "default",
-    createdAt: NOW,
-  };
-  cli.add({ ...same, id: "0b000001", cwd: "/projects/beta" });
-  cli.add({ ...same, id: "0b000002", createdAt: "2026-12-05T09:59:59.000Z" });
-  cli.add({ ...same, id: "0b000003", prompt: "Another prompt" });
-  cli.add({ ...same, id: "0b000004", mode: "bypassPermissions" });
-  cli.add({ ...same, id: "0b000005", cadence: "cron:0 9 * * * (Europe/Berlin)" });
-  cli.add({ ...same, id: "0b000006", target: "new-agent:claude/opus" });
-  cli.add({ ...same, id: "0b000007", name: "Daily build check" });
-  cli.add({ ...same, id: "0b000008", status: "completed" });
-  // Every field of the request, without a mark: as the owner would set it up by hand.
-  cli.add({ ...same, id: "0b000009" });
-  // With the mark of another create, or with a value of the same form that no create carried.
-  cli.add({ ...same, id: "0b00000a", name: nameIn(creates(cli)[0]!.argv) });
-  cli.add({ ...same, id: "0b00000b", name: `${same.name} #0123456789abcdef` });
-  cli.answer("create", { kind: "created-then", then: "no-id" });
-  assert.equal((await create()).status, 404);
-  assert.deepEqual(
-    callsOf(cli, "delete").map((c) => c.argv),
-    [["schedule", "delete", "a0000002", "--json"]],
-  );
-  assert.deepEqual(
-    cli.schedules().map((s) => s.id),
-    ["a0000001", "0b000001", "0b000002", "0b000003", "0b000004", "0b000005", "0b000006", "0b000007", "0b000008", "0b000009", "0b00000a", "0b00000b"],
-  );
-  assert.deepEqual(recordedIds(host), ["a0000001"]);
-  // Only the schedule that carries the failed create's mark was inspected.
-  assert.deepEqual(
-    callsOf(cli, "inspect").map((c) => c.argv[2]),
-    ["a0000002"],
-  );
-});
+// --- Restart --------------------------------------------------------------------------------------
 
-test("when the clean-up cannot read the list or a candidate, nothing is deleted and the log says to check by hand", async (t) => {
-  for (const sub of ["ls", "inspect"] as const) {
-    await t.test(sub, async (t) => {
-      const { host, create, cli } = await ready(t, {}, { limits: { cliMs: 400 } });
-      cli.answer("create", { kind: "created-then", then: "not-json" });
-      cli.answer(sub, { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "DAEMON_UNREACHABLE", message: PROMPT } }) });
-      assert.equal((await create()).status, 404);
-      assert.deepEqual(callsOf(cli, "delete"), []);
-      assert.deepEqual(
-        cli.schedules().map((s) => s.id),
-        ["a0000001"],
-      );
-      const line = host.logs.find((l) => l.includes(": 404 (cli-failed)"));
-      assert.ok(line?.includes("check `paseo schedule ls` by hand"), `log line: ${line}`);
-      assert.ok(line?.includes(`paseo schedule ${sub} failed (exit 1, DAEMON_UNREACHABLE)`), `log line: ${line}`);
-    });
-  }
-});
-
-test("a create that could not be started at all looks for nothing left behind", async (t) => {
-  const host = createHost();
-  const empty = join(host.dir, "empty-bin");
-  mkdirSync(empty);
-  const { create, cli } = await ready(t, {}, { env: { PASEO_HOME: host.dir, PATH: empty } }, host);
-  assert.equal((await create()).status, 404);
-  assert.deepEqual(cli.calls(), []);
-});
-
-// --- Recording ------------------------------------------------------------------------------------
-
-test("a created schedule is recorded in the private folder, 0600, before the 202 answer", async (t) => {
-  const { host, create } = await ready(t);
-  assert.equal((await create()).status, 202);
-  assert.deepEqual(recorded(host), [
-    { id: "a0000001", projectId: ALPHA.projectId, createdBy: "agent-1", created: NOW, expiresAt: "2026-12-12T10:00:00.000Z" },
-  ]);
-  assert.equal(statSync(recordFile(host)).mode & 0o777, 0o600);
-});
-
-test("recording keeps earlier entries and leaves no temporary file", async (t) => {
-  const { host, create } = await ready(t);
-  await create();
-  await create({ ...VALID, cron: "0 18 * * *" });
-  assert.deepEqual(
-    recorded(host).map((e: { id: string }) => e.id),
-    ["a0000001", "a0000002"],
-  );
-  assert.deepEqual(
-    readdirSync(dataDir(host)).filter((f) => f.endsWith(".tmp")),
-    [],
-  );
-});
-
-test("if recording fails, the schedule is deleted again through `paseo schedule delete <id> --json` and the answer is 404", async (t) => {
-  const { host, create, cli, port } = await ready(t);
-  // A folder where the list belongs: the atomic write cannot replace it.
-  mkdirSync(recordFile(host));
-  const answer = await create();
-  assert.equal(answer.status, 404);
-  assert.equal(answer.body, (await identityRefusal(port)).body);
-  const deletes = cli.calls().filter((c) => c.argv[1] === "delete");
-  assert.deepEqual(
-    deletes.map((c) => c.argv),
-    [["schedule", "delete", "a0000001", "--json"]],
-  );
-  assert.equal(deletes[0]!.env.PASEO_AGENT_ID, undefined);
-  assert.deepEqual(host.notifications, []);
-  assert.ok(host.logs.some((l) => l.includes("record-failed") && l.includes("schedule a0000001 deleted again")));
-});
-
-test("if recording fails and the delete fails too, the answer is still 404 and the log says to delete it by hand", async (t) => {
-  const { host, create, cli } = await ready(t);
-  mkdirSync(recordFile(host));
-  cli.answer("delete", { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "DAEMON_UNREACHABLE", message: "x" } }) });
-  assert.equal((await create()).status, 404);
-  assert.ok(host.logs.some((l) => l.includes("schedule a0000001 could not be deleted, delete it by hand") && l.includes("DAEMON_UNREACHABLE")));
-});
-
-test("a created schedule that could not be recorded but was deleted again does not count toward the cap", async (t) => {
-  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
-  mkdirSync(recordFile(host));
-  assert.equal((await create()).status, 404);
-  rmdirSync(recordFile(host));
-  // Without Paseo's list the recorded count stands.
-  cli.answer("ls", { kind: "exit", code: 1 });
-  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202);
-  assert.deepEqual(recordedIds(host), ["a0000002"]);
-});
-
-test("regression: a created schedule that can be neither recorded nor deleted still counts toward the cap", async (t) => {
-  const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
-  mkdirSync(recordFile(host));
-  cli.answer("delete", { kind: "exit", code: 1 });
-  assert.equal((await create()).status, 404);
-  // The list can be written again; the schedule is still in Paseo.
-  rmdirSync(recordFile(host));
-  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429);
-  assert.deepEqual(
-    cli.schedules().map((s) => s.id),
-    ["a0000001"],
-  );
-});
-
-test("a restart keeps the recorded agent schedules", async (t) => {
-  const first = await ready(t);
+test("after a restart, a run of an agent schedule is still tidied up: its mark verifies with the same secret", async (t) => {
+  const first = await ready(t, { schedules: [] });
   assert.equal((await first.create()).status, 202);
   await first.stop();
   first.host.restoreConsole();
-  const again = start(t, { schedules: [] }, { env: { PASEO_HOME: first.host.dir } }, createHost());
-  const run = addRun(again.host, { scheduleId: "a0000001", says: "silent" });
+  const again = start(t, { schedules: [], stage2Enabled: true, agentSchedules: ALPHA_ON }, { env: first.env }, createHost());
+  const run = addAlphaRun(again.host, { scheduleId: "a0000001", says: "silent" });
   await again.host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(again.host), ["run-1"]);
-});
-
-test("a malformed agent-schedule list is refused, not overwritten: stage 2 stays off", async (t) => {
-  const host = createHost();
-  mkdirSync(dataDir(host), { recursive: true, mode: 0o700 });
-  writeFileSync(recordFile(host), '[{"id":"x"}]', { mode: 0o600 });
-  const port = await freePort();
-  start(t, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, agentSchedules: ALPHA_ON }, {}, host);
-  assert.ok(host.logs.some((l) => l.includes("the private folder cannot be used")));
-  assert.equal(readFileSync(recordFile(host), "utf8"), '[{"id":"x"}]');
 });
 
 // --- Push -----------------------------------------------------------------------------------------
@@ -830,13 +670,13 @@ test("the push body follows the push language", async (t) => {
   assert.equal((host.notifications[0] as { body: string }).body, "Neuer Zeitplan von einem Agenten");
 });
 
-test("a push that fails or is rate limited does not undo the schedule: still 202, recorded, logged", async (t) => {
+test("a push that fails or is rate limited does not undo the schedule: still 202, kept, logged", async (t) => {
   for (const result of ["throw", "rate_limited"] as const) {
     await t.test(result, async (t) => {
-      const { host, create } = await ready(t);
+      const { host, create, cli } = await ready(t);
       host.notify.result = result;
       assert.equal((await create()).status, 202);
-      assert.equal(recorded(host).length, 1);
+      assert.equal(cli.schedules().length, 1);
       assert.ok(host.logs.some((l) => l.includes("schedule a0000001") && l.includes("push")));
     });
   }
@@ -847,7 +687,7 @@ test("a push that fails or is rate limited does not undo the schedule: still 202
 test("stage 1: a silent run of an agent schedule is archived like a run of an enabled schedule", async (t) => {
   const { host, create } = await ready(t, { schedules: [] });
   assert.equal((await create()).status, 202);
-  const run = addRun(host, { scheduleId: "a0000001", says: "silent" });
+  const run = addAlphaRun(host, { scheduleId: "a0000001", says: "silent" });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
 });
@@ -855,7 +695,7 @@ test("stage 1: a silent run of an agent schedule is archived like a run of an en
 test("stage 1: a report run of an agent schedule sends a push, as push is on", async (t) => {
   const { host, create } = await ready(t, { schedules: [] });
   assert.equal((await create()).status, 202);
-  const run = addRun(host, { scheduleId: "a0000001", says: "2" });
+  const run = addAlphaRun(host, { scheduleId: "a0000001", says: "2" });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(host.notifications.at(-1), {
@@ -870,7 +710,7 @@ test("stage 1: the owner switches an agent schedule's push off by listing it wit
   const { host, create, settle } = await ready(t, { schedules: [] });
   assert.equal((await create()).status, 202);
   await settle({ schedules: [{ scheduleId: "a0000001", push: false }] });
-  const run = addRun(host, { scheduleId: "a0000001", says: "2" });
+  const run = addAlphaRun(host, { scheduleId: "a0000001", says: "2" });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.equal(host.notifications.length, 1, "only the push about the new schedule");
   assert.deepEqual(host.agents.get("run-1")!.metadata["switchboard/handled"], { outcome: "reported", at: NOW });
@@ -879,7 +719,7 @@ test("stage 1: the owner switches an agent schedule's push off by listing it wit
 test("stage 1: a run of a schedule neither created through Switchboard nor enabled by the owner is left alone", async (t) => {
   const { host, create } = await ready(t, { schedules: [] });
   assert.equal((await create()).status, 202);
-  const run = addRun(host, { scheduleId: "a0000002", says: "silent" });
+  const run = addAlphaRun(host, { scheduleId: "a0000002", says: "silent" });
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
   assert.equal(host.agents.get("run-1")!.metadata["switchboard/handled"], undefined);

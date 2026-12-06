@@ -112,7 +112,8 @@ export const settingsDefinition = defineSettings({
 /**
  * The entry that enables `scheduleId`, if any. An empty or blank ID enables nothing. The owner's own
  * entry wins, so an agent schedule's push is switched off by listing it with push off; an agent
- * schedule without an entry of the owner is enabled with push on.
+ * schedule without an entry of the owner (`agentScheduleIds`: those Paseo's list showed with a valid
+ * mark) is enabled with push on.
  */
 export function enabledSchedule(
   settings: Settings,
@@ -130,6 +131,20 @@ export function agentScheduleRules(settings: Settings, projectId: string): Agent
   if (projectId === "" || !Object.hasOwn(settings.agentSchedules, projectId)) return null;
   const rules = settings.agentSchedules[projectId]!;
   return rules.enabled === true ? rules : null;
+}
+
+/** The project IDs the settings hold anything for: a pair rule from or to it, an own-project entry, a stage-3 entry. */
+export function projectsWithSettings(values: Settings): Set<string> {
+  return new Set([
+    ...values.pairs.flatMap((rule) => [rule.fromProject, rule.toProject]),
+    ...Object.keys(values.allowSameProject),
+    ...Object.keys(values.agentSchedules),
+  ]);
+}
+
+/** A project's stage-3 rules while stage 3 is on for it: stage 2 on and the project's switch on; else null. */
+export function stage3Rules(settings: Settings, projectId: string): AgentScheduleRules | null {
+  return settings.stage2Enabled ? agentScheduleRules(settings, projectId) : null;
 }
 
 /** "provider/model": a provider name, a slash and a model, no whitespace, nothing that reads as an option. */

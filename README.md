@@ -147,6 +147,10 @@ three minutes, it shows up there as an in-app notification instead of a push to 
 ## What is never touched
 
 - Runs of schedules you did not enable, background agents and subagents.
+- Schedules without Switchboard's mark (stage 3): only a schedule whose name ends in a mark Switchboard
+  signed for its project is ever counted, listed, deleted or tidied up as an agent schedule. One you set
+  up by hand, with the same name, prompt and cadence, is not; neither is one whose mark was copied
+  from another project's or changed.
 - Runs that failed, were canceled, wait on a permission, are already archived, or have more than one
   turn (for example because you already replied).
 - The project folder on disk.
@@ -266,68 +270,63 @@ Switchboard calls `paseo schedule create` without a shell: `--cwd`, `--cron`, `-
 `--provider`, `--mode`, `--expires-in <seconds>s`, `--no-archive-on-finish`,
 `--name "Switchboard: <name, or the cron expression> #<mark>"`, `--json`, then `--` and the prompt as
 the last argument. `PASEO_AGENT_ID` is removed from its environment; the call has a 30-second time
-limit and a bounded output buffer. The mark is 16 random hex digits, new for every create: in Paseo's
-own schedule list the name ends in it, and it is the one thing by which Switchboard later tells a
-schedule of its own from any other.
+limit and a bounded output buffer. The answer is `202 { "schedule": "<id>" }`. You get one push,
+titled with the project name, "New schedule by an agent", which opens this settings page.
 
-Before the create, Switchboard writes a pending clean-up for it into the private folder: the mark and
-what else recognises the schedule (the prompt only as a keyed hash). If that cannot be written, the
-answer is `404` and no create is called. The schedule is recorded in the private folder before the
-answer `202 { "schedule": "<id>" }`, and the pending clean-up is removed; if recording fails, the
-schedule is deleted again and the answer is `404`.
+Switchboard keeps no list of agent schedules: Paseo's own schedule list (`paseo schedule ls --json`) is
+the only truth, read each time it is needed. The mark tells a schedule of Switchboard's from any other:
+a random value new for every create, the requested expiry, and a signature with Switchboard's secret
+over the project, the random value and the expiry. Only Switchboard can make a mark that verifies for a
+project, and Paseo keeps a name as given apart from trimming its ends, so the mark arrives whole. An
+**agent schedule** of a project is a schedule whose mark verifies for that project and that Paseo has
+not completed.
 
-A pending clean-up stays when Paseo may have made a schedule Switchboard did not record: the create
-call failed (no answer in time, no usable ID, an error exit), or the plugin's process ended during it.
-Switchboard then looks for the schedule with `paseo schedule ls --json` and
-`paseo schedule inspect <id> --json`: right after a failed create, at the project's next schedule
-request before that request's own work, and when the plugin stops. Only a schedule it has not recorded
-whose name ends in the mark is looked at, and it is deleted when `inspect` also shows the name, prompt
-(as Paseo stores it, trimmed at both ends), cadence, project root, provider, mode and a creation time
-no earlier than the request. A schedule without the mark is never deleted, whatever its other fields:
-one you set up by hand with the same name, prompt and cadence stays. A schedule with the mark that
-shows something else is not deleted either; the log line names it, to be checked by hand. The pending
-clean-up is cleared once its schedule was deleted, or once a list read that began more than two CLI
-time limits after it was written showed no schedule with its mark. While one is still there (a look
-inspects at most five, a call failed, or it shows something else) the pending clean-up stays. It is
-dropped once the schedule would have expired.
-You get one push, titled with the project name, "New schedule by an agent", which opens this settings
-page.
-
-At the cap, Switchboard reads `paseo schedule ls --json` first: agent schedules Paseo no longer lists
-or lists as completed no longer count. If the list cannot be read, the recorded count stands (`429`).
-Each pending clean-up of the project counts as one schedule until it is cleared or dropped, so neither
-a retry after a failed create nor a restart during a create can go over the cap. A pending clean-up
-written by a version before the mark is not looked for and deletes nothing; it counts until it is
-dropped. A created schedule that could be neither recorded nor deleted again keeps its pending
-clean-up: it counts the same way and is looked for again, also after a restart; the request's log line
-names it.
+Before each create, Switchboard reads Paseo's list once and counts the project's agent schedules
+against its cap (`429` at the cap). If the list cannot be read, the answer is `404` and no create is
+called. A create whose outcome is unclear (no answer in time, no usable ID, an error exit) may still
+make its schedule; Switchboard does not look for it or delete it. Instead it counts toward the cap in
+memory for two CLI time limits (60 seconds) after the failure, until the list shows it, and from then
+on through the list. Two windows remain: a create Paseo carries out more than 60 seconds after it
+failed, and one under way while the plugin restarts (the restart forgets the count in memory) that
+Paseo carries out only after the restarted plugin's next create read the list. Until Paseo's list
+shows such a schedule it does not count, so the project can end up with more agent schedules than its
+cap; once the list shows it, it counts, and creates are refused while the project is at or over the
+cap.
 
 `GET /schedules` answers `200 { "schedules": [{ "id", "name", "cron", "timezone", "nextRunAt",
 "expiresAt" }] }` with the agent schedules of the sender's own project: name (without the mark), cron,
-time zone and next run from `paseo schedule ls --json`, the expiry from Switchboard's record. Never a
-prompt. Entries Paseo no longer lists or lists as completed are dropped from the record on the way. If Paseo's list
-cannot be read, the answer is `404`. `DELETE /schedules/<id>` deletes one of them with
-`paseo schedule delete <id> --json`, removes the entry and answers `202 {}`. The owner's schedules,
-another project's agent schedules and unknown IDs get `404` without any CLI call; so does every other
-method or path (agents cannot change a schedule). Both count toward the rate limit; a body is ignored.
+time zone and next run from `paseo schedule ls --json`, the expiry from the mark. Never a prompt. If
+Paseo's list cannot be read, the answer is `404`. `DELETE /schedules/<id>` reads the list once more and
+deletes one of them with `paseo schedule delete <id> --json`, then answers `202 {}`. The owner's
+schedules, another project's agent schedules, unknown IDs, and any ID while the list cannot be read get
+`404` without a delete; every other method or path gets `404` without any CLI call (agents cannot
+change a schedule). Both count toward the rate limit; a body is ignored.
 
-Runs of agent schedules are tidied up like those of the schedules you enabled, with push on. Each
-project's dialog lists its agent schedules with name, cron, next run, expiry and
-the creating agent, and switches push off per schedule (it then appears under **Enabled schedules**
-with push off). Its **Delete** button deletes a schedule with the same CLI call. Each call the page
+Runs of agent schedules are tidied up like those of the schedules you enabled, with push on, while
+stage 3 is on for their project: for a run of a schedule you did not enable, Switchboard reads Paseo's
+list once and checks the schedule's mark against the run's project. If the list cannot be read, the run
+is left alone. Each project's dialog lists its agent schedules, as Paseo's list shows them now, with
+name, cron, next run and expiry, and switches push off per schedule (it then appears under **Enabled
+schedules** with push off). The page checks each mark against every project it knows of: those
+Paseo lists and those the settings name. So the agent schedules of a project whose stage 3 is off, or
+whose stage-3 rules were removed, are listed too, marked "stage 3 off"; their runs are left alone.
+**Delete** reads the list again and deletes only an agent schedule, with the same CLI call, also
+one of those. Each call the page
 makes to the plugin has a 20-second time limit for all the Paseo and CLI calls it needs together, below
 Paseo's 30 seconds for a plugin request.
 
 A project Paseo no longer lists that still has settings (pair rules from or to it, its switch for
 messages within it, its rules for schedules by agents) appears under **Removed projects**. Its
 **Remove** deletes these settings in one save, but no schedule in Paseo: the agent schedules of
-projects Paseo no longer lists stay below, to be deleted one by one. While Paseo's project list cannot
+projects Paseo no longer lists stay below, to be deleted one by one. **Remove** waits until the
+project's agent schedules are deleted, and while Paseo's schedule list cannot be read. While Paseo's project list cannot
 be read, the page says so and offers no **Remove**. **Projects** and **Removed projects** stay on the
 page while stage 2 is off, so agent schedules can always be deleted and old settings cleaned up.
 
-The badge secret, an installation ID, the hash of the service token, the list of agent schedules and
-the pending clean-ups are kept in `$PASEO_HOME/plugin-data/switchboard`. The token itself is never stored, shown or logged, and no
-prompt is kept.
+The badge secret, an installation ID and the hash of the service token are kept in
+`$PASEO_HOME/plugin-data/switchboard`, nothing for stage 3. Files an earlier version kept there for
+stage 3 (`agent-schedules.json`, `pending-cleanups.json`) are neither read nor deleted; you may delete
+them by hand. The token itself is never stored, shown or logged, and no prompt is kept.
 
 ## Development
 

@@ -8,7 +8,7 @@ import type { PluginDeps } from "../server/plugin";
 import { answer, prompt, type FakeProject, type Host } from "./harness";
 import { addRun, archivedWorkspaces, duringMarkerWrite, start as startStage1, turnAfter } from "./runs";
 import { TOKEN, addAgent, badgeOf, freePort, send, start, waitFor } from "./stage2";
-import { ALPHA, VALID, alphaWith, callsOf, creates, identityRefusal, ready as readyStage3, recordedIds } from "./stage3";
+import { ALPHA, VALID, alphaWith, callsOf, creates, identityRefusal, ready as readyStage3 } from "./stage3";
 
 // ---- stage 1 ----
 
@@ -168,56 +168,46 @@ test("a replying agent archived while its reply waits in its project's queue: th
 // ---- stage 3 ----
 
 /**
- * Alpha with one recorded agent schedule (a0000001) and a pending clean-up of a create that never
- * answered, so the project's next stage-3 request first looks for left-behind schedules. Every `ls`
- * after that answers late, while the test changes something.
+ * Alpha with one agent schedule (a0000001). Every `ls` after that answers late, and `during` runs a
+ * change while the next one is under way.
  */
-async function withPendingLook(t: TestContext) {
-  const stage3 = await readyStage3(t, {}, { limits: { cliMs: 400 } });
+async function withSlowList(t: TestContext) {
+  const stage3 = await readyStage3(t, {}, { limits: { cliMs: 2000 } });
   const { create, cli } = stage3;
   assert.equal((await create()).status, 202);
-  cli.answer("create", { kind: "hang" });
-  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 404);
-  cli.answer("create", { kind: "paseo" });
   cli.answer("ls", { kind: "paseo", delayMs: 300 });
-  /** Runs `change` while the look's `ls` is under way. */
-  const duringLook = async (request: Promise<{ status: number; body: string }>, change: () => unknown) => {
+  /** Runs `change` while the request's `ls` is under way. */
+  const duringList = async (request: Promise<{ status: number; body: string }>, change: () => unknown) => {
     const lists = callsOf(cli, "ls").length;
-    await waitFor(() => callsOf(cli, "ls").length > lists, "the look's ls");
+    await waitFor(() => callsOf(cli, "ls").length > lists, "the request's ls");
     await change();
     return request;
   };
-  return { ...stage3, duringLook };
+  return { ...stage3, duringList };
 }
 
-test("stage 3 turned off during the look for left-behind schedules of a DELETE /schedules/<id>: no CLI delete, 404", async (t) => {
-  const { host, port, cli, remove, settle, duringLook } = await withPendingLook(t);
-  const answer = await duringLook(remove("a0000001"), () => settle({ agentSchedules: {} }));
+test("stage 3 turned off during the ls before the delete of a DELETE /schedules/<id>: no CLI delete, 404", async (t) => {
+  const { port, cli, remove, settle, duringList } = await withSlowList(t);
+  const answer = await duringList(remove("a0000001"), () => settle({ agentSchedules: {} }));
   assert.equal(answer.status, 404);
   assert.equal(answer.body, (await identityRefusal(port)).body);
   assert.deepEqual(callsOf(cli, "delete"), [], "deleted although stage 3 was off");
-  assert.deepEqual(recordedIds(host), ["a0000001"]);
+  assert.deepEqual(cli.schedules().map((s) => s.id), ["a0000001"]);
 });
 
-test("the sender archived during the look for left-behind schedules of a DELETE /schedules/<id>: no CLI delete, 404", async (t) => {
-  const { host, cli, remove, duringLook } = await withPendingLook(t);
-  const answer = await duringLook(remove("a0000001"), () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
+test("the sender archived during the ls before the delete of a DELETE /schedules/<id>: no CLI delete, 404", async (t) => {
+  const { host, cli, remove, duringList } = await withSlowList(t);
+  const answer = await duringList(remove("a0000001"), () => (host.agents.get("agent-1")!.archivedAt = "2026-12-05T10:00:01.000Z"));
   assert.equal(answer.status, 404);
   assert.deepEqual(callsOf(cli, "delete"), [], "deleted for an archived sender");
-  assert.deepEqual(recordedIds(host), ["a0000001"]);
+  assert.deepEqual(cli.schedules().map((s) => s.id), ["a0000001"]);
 });
 
-test("stage-3 rules changed during the look for left-behind schedules: the create is decided on the rules as saved", async (t) => {
-  const { cli, create, settle } = await readyStage3(t, {}, { limits: { cliMs: 400 } });
-  cli.answer("create", { kind: "hang" });
-  assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 404);
-  cli.answer("create", { kind: "paseo" });
-  cli.answer("ls", { kind: "paseo", delayMs: 300 });
-  const lists = callsOf(cli, "ls").length;
-  const answer = create();
-  await waitFor(() => callsOf(cli, "ls").length > lists, "the look's ls");
-  // The owner raises the cap; the request meets the rules before and after.
-  await settle({ agentSchedules: alphaWith({ cap: 5 }) });
-  assert.equal((await answer).status, 202);
-  assert.equal(creates(cli).length, 2);
+test("stage-3 rules changed during the cap's ls: the create, checked on the rules read before, is refused, no CLI create", async (t) => {
+  const { host, cli, create, settle, duringList } = await withSlowList(t);
+  // The owner raises the cap; the decision's last settings read no longer shows the rules it checked.
+  const answer = await duringList(create({ ...VALID, cron: "0 18 * * *" }), () => settle({ agentSchedules: alphaWith({ cap: 5 }) }));
+  assert.equal(answer.status, 404);
+  assert.equal(creates(cli).length, 1);
+  assert.ok(host.logs.some((l) => l.includes(": 404 (rule-changed); refused before paseo schedule create")));
 });

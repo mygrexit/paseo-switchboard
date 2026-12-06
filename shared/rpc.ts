@@ -103,10 +103,13 @@ export const pairNotesRpc = defineRpc({
 export type PairNotes = z.output<typeof pairNotesRpc.output>["rules"];
 
 /**
- * The agent schedules the plugin recorded (stage 3), oldest first, with name, cron, time zone, next
- * run and status from Paseo's list; whether the private folder that holds them can be used; and
- * whether Paseo's list could be read (if not, Paseo's fields are null). Never a prompt: the plugin
- * does not keep one and reads none.
+ * The agent schedules (stage 3) as one `paseo schedule ls --json` shows them, by project: those whose
+ * mark verifies for a project the page knows of (Paseo lists it or the settings name it, whether or not
+ * stage 3 is on for it) and that Paseo has not completed, with name (without the mark), cron, time
+ * zone, next run and status from the list, the expiry from the mark, and whether stage 3 is on for
+ * the project now (`stage3On`); whether the private folder that holds the secret the marks are signed
+ * with can be used; and whether Paseo's list could be read (if not, there are no rows). Fails when the
+ * settings or Paseo's project list cannot be read. Never a prompt: the plugin reads none.
  */
 export const agentSchedulesRpc = defineRpc({
   name: "switchboard.agent-schedules",
@@ -116,14 +119,13 @@ export const agentSchedulesRpc = defineRpc({
       z.object({
         id: z.string(),
         projectId: z.string(),
-        createdBy: z.string(),
-        created: z.string(),
         expiresAt: z.string(),
         name: z.string().nullable(),
         cron: z.string().nullable(),
         timezone: z.string().nullable(),
         nextRunAt: z.string().nullable(),
         status: z.string().nullable(),
+        stage3On: z.boolean(),
       }),
     ),
     usable: z.boolean(),
@@ -132,7 +134,7 @@ export const agentSchedulesRpc = defineRpc({
 });
 export type AgentScheduleRow = z.output<typeof agentSchedulesRpc.output>["schedules"][number];
 
-/** Deletes one recorded agent schedule through Paseo's CLI and removes its entry. Any other ID is refused. */
+/** Deletes one agent schedule, as Paseo's list shows it now with a valid mark, through Paseo's CLI. Any other ID is refused. */
 export const deleteAgentScheduleRpc = defineRpc({
   name: "switchboard.agent-schedules.delete",
   input: z.object({ id: z.string().min(1).max(200) }),

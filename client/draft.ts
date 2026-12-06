@@ -2,6 +2,7 @@ import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
   agentScheduleRules,
+  projectsWithSettings,
   RATE_LIMIT_MAX,
   sameProjectAllowed,
   type AgentScheduleRules,
@@ -161,15 +162,6 @@ export function changedFields(draft: Draft, values: Settings): Field[] {
   return [...listener, ...limits];
 }
 
-/** The project IDs the settings hold anything for: a pair rule from or to it, an own-project entry, a stage-3 entry. */
-function projectsWithSettings(values: Settings): Set<string> {
-  return new Set([
-    ...values.pairs.flatMap((rule) => [rule.fromProject, rule.toProject]),
-    ...Object.keys(values.allowSameProject),
-    ...Object.keys(values.agentSchedules),
-  ]);
-}
-
 /**
  * The project IDs with settings left that Paseo's project list (`listed`, its IDs) does not contain, sorted.
  * None while the list could not be read (`null`): then nothing is known to be removed.
@@ -177,6 +169,18 @@ function projectsWithSettings(values: Settings): Set<string> {
 export function removedProjects(values: Settings, listed: ReadonlySet<string> | null): string[] {
   if (listed === null) return [];
   return [...projectsWithSettings(values)].filter((id) => !listed.has(id)).sort();
+}
+
+/**
+ * Why Remove waits for a project, or null when it may remove it. `agentSchedules` are the rows of Paseo's
+ * schedule list as the page read it, null while it is not read or could not be. Remove waits while the list
+ * shows agent schedules of the project, or is not read: once neither Paseo nor the settings name the project,
+ * the page has no project to check their marks against, and they would run on unseen until they expire.
+ */
+export function removeWaits(projectId: string, agentSchedules: readonly { projectId: string }[] | null): string | null {
+  if (agentSchedules === null) return "Remove waits until Paseo's schedule list can be read.";
+  if (agentSchedules.some((row) => row.projectId === projectId)) return "Remove waits until the project's agent schedules, listed below, are deleted.";
+  return null;
 }
 
 /** `values` without the pair rules from and to `projectId`, its own-project entry and its stage-3 entry. */

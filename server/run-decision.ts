@@ -3,7 +3,7 @@
 // marker, the push, the archive of the run and the archive of its workspace each call it in full,
 // immediately before their Paseo call (`server/writes.ts`).
 import type { PluginHookContext, PluginHookEvents, PluginSettings } from "@getpaseo/plugin/server";
-import { enabledSchedule, type settingsDefinition } from "../shared/settings";
+import { enabledSchedule, stage3Rules, type settingsDefinition } from "../shared/settings";
 import { isSilent, reportLine } from "./answer";
 import { pushText } from "./texts";
 import { readFirstTurn, type FirstTurn } from "./timeline";
@@ -67,8 +67,11 @@ export type RunStage = "first" | "marked" | { archived: Extract<RunDecision, { r
 
 export interface RunDecisionDeps {
   settings: PluginSettings<typeof settingsDefinition.schema>;
-  /** The IDs of the recorded agent schedules: enabled with push on unless the owner lists them. */
-  agentScheduleIds: () => ReadonlySet<string>;
+  /**
+   * Whether a schedule is an agent schedule of a project: one `paseo schedule ls` shows it with a mark
+   * that verifies for that project. False when the list cannot be read.
+   */
+  isAgentSchedule(scheduleId: string, projectId: string): Promise<boolean>;
   /** Time limit for one Paseo call; a call over it counts as failed. */
   paseoCallMs: number;
 }
@@ -80,7 +83,8 @@ function hasMarker(metadata: Readonly<Record<string, unknown>> | undefined): boo
 /**
  * Rows 1 to 6 for the run as it is now: every call reads the agent, the settings and (but for an
  * archived run, see `RunStage`) the timeline again, one after the other, each under the time limit
- * for one Paseo call.
+ * for one Paseo call; for a schedule the owner did not list, while stage 3 is on for the run's
+ * project, Paseo's schedule list as well, after the settings.
  */
 export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: PaseoApi, stage: RunStage): Promise<RunDecision> {
   const limited = <T>(promise: Promise<T>): Promise<T> => within(promise, deps.paseoCallMs);
@@ -108,7 +112,15 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
     return { row: "unread", reason: "settings-unreadable", error };
   }
   if (settings.status !== "ready") return nothing("settings-invalid");
-  const schedule = enabledSchedule(settings.values, scheduleId, deps.agentScheduleIds());
+  // A schedule the owner did not list is enabled as an agent schedule of the run's project, only while
+  // stage 3 is on for that project and Paseo's list, read for this case only, shows it with its mark.
+  const projectId = refreshed.project?.projectKey;
+  const agentSchedule =
+    enabledSchedule(settings.values, scheduleId) === null &&
+    typeof projectId === "string" &&
+    stage3Rules(settings.values, projectId) !== null &&
+    (await deps.isAgentSchedule(scheduleId, projectId));
+  const schedule = enabledSchedule(settings.values, scheduleId, agentSchedule ? new Set([scheduleId]) : undefined);
   if (!schedule) return nothing("schedule-not-enabled");
 
   // Row 3: every run is handled at most once.
