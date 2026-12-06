@@ -104,30 +104,43 @@ export function createListener(limits: ListenerLimits, handler: Handler) {
     log(listenerText.closed(target));
   }
 
+  /** The last move begun; a shutdown waits for it. */
+  let moving: Promise<MoveOutcome> = Promise.resolve({ kind: "closed" });
+
+  async function move(target: ListenTarget | null): Promise<MoveOutcome> {
+    if (shutDown) return { kind: "closed" };
+    if (sameTarget(current?.target ?? null, target)) return { kind: current ? "listening" : "closed" };
+    await closeCurrent();
+    if (target === null) return { kind: "closed" };
+    const opened = await open(target);
+    if (!("server" in opened)) return { kind: "bind-failed", code: opened.code };
+    current = { target, server: opened.server };
+    // A shutdown while this one was opening closes it right away.
+    if (shutDown) {
+      await closeCurrent();
+      return { kind: "closed" };
+    }
+    return { kind: "listening" };
+  }
+
   return {
     /**
      * Listens on `target`, or nowhere for null. The same target keeps the running listener; any
      * other closes it first. Resolves to where the listener is then; never rejects. Callers run one
      * move at a time.
      */
-    async moveTo(target: ListenTarget | null): Promise<MoveOutcome> {
-      if (shutDown) return { kind: "closed" };
-      if (sameTarget(current?.target ?? null, target)) return { kind: current ? "listening" : "closed" };
-      await closeCurrent();
-      if (target === null) return { kind: "closed" };
-      const opened = await open(target);
-      if (!("server" in opened)) return { kind: "bind-failed", code: opened.code };
-      current = { target, server: opened.server };
-      // A shutdown while this one was opening closes it right away.
-      if (shutDown) {
-        await closeCurrent();
-        return { kind: "closed" };
-      }
-      return { kind: "listening" };
+    moveTo(target: ListenTarget | null): Promise<MoveOutcome> {
+      moving = move(target);
+      return moving;
     },
-    /** Closes the listener for good; later moves do nothing. */
+    /**
+     * Closes the listener for good; later moves do nothing. Resolves once no listener is bound: it
+     * waits for a move under way, which waits on nothing outside the process (a close that ends every
+     * connection, a bind to an IP literal).
+     */
     async shutdown(): Promise<void> {
       shutDown = true;
+      await moving;
       await closeCurrent();
     },
   };

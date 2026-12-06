@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { connect, createServer } from "node:net";
+import { Server as NetServer, connect, createServer } from "node:net";
 import { join } from "node:path";
 import { createHost } from "./harness";
 import { addRun, archivedAgents, turnAfter } from "./runs";
@@ -76,6 +76,46 @@ test("stopping the plugin while a connection is open still closes the listener",
   t.after(() => idle.destroy());
   await stop();
   assert.equal(await listening(port), false);
+});
+
+/** Binds 127.0.0.1:port exclusively and closes again; resolves to whether the bind succeeded. */
+async function bindable(port: number): Promise<boolean> {
+  const probe = createServer();
+  const bound = await new Promise<boolean>((resolve) => {
+    probe.once("error", () => resolve(false));
+    probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => resolve(true));
+  });
+  if (bound) await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return bound;
+}
+
+test("a stop while the listener is opening resolves only once the port is free: a new bind succeeds and no connection is accepted", async (t) => {
+  const port = await freePort();
+  // The plugin is stopped the moment its listener calls `listen` on the port. The bind goes ahead;
+  // the plugin hears of it 100 ms later, so a bind under way lasts long enough to be seen.
+  const listen = NetServer.prototype.listen;
+  t.after(() => {
+    NetServer.prototype.listen = listen;
+  });
+  let stopping: Promise<void> | null = null;
+  let stop: () => Promise<void> = async () => undefined;
+  NetServer.prototype.listen = function (this: NetServer, ...args: unknown[]) {
+    const options = args[0] as { port?: unknown } | undefined;
+    const done = args.at(-1);
+    if (stopping === null && options?.port === port && typeof done === "function") {
+      NetServer.prototype.listen = listen;
+      stopping = stop();
+      args[args.length - 1] = (...a: unknown[]) => setTimeout(() => (done as (...b: unknown[]) => void)(...a), 100);
+    }
+    return (listen as (...a: unknown[]) => NetServer).apply(this, args);
+  } as typeof listen;
+  ({ stop } = start(t, on(port)));
+  await waitFor(() => stopping !== null, "the listener to open");
+  await stopping;
+  // Within the 100 ms: a listener the stop left behind would still be bound.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(await listening(port), false, "a connection was accepted after the stop");
+  assert.equal(await bindable(port), true, "the port is still bound after the stop");
 });
 
 test("a busy port leaves the listener off with a log entry; the plugin keeps running", async (t) => {

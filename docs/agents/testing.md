@@ -59,6 +59,10 @@ such a behaviour, read the source first and update the facts in the same pull re
 - **Unpaired surrogates in a schedule request.** The name and the prompt are sent with U+FFFD in place of
   each, so `calls()` shows that form, not the body's. To send one, replace part of the JSON body text with
   the escape after `JSON.stringify`, as the surrogate test in `test/stage3-marks.test.ts` does.
-- **Ports.** Stage-2 tests take ephemeral ports; the request model binds below 32768 so they do not collide.
+- **Ports.** Every stage-2 test takes a port the system assigned (`freePort()`), the request model a new one per
+  run, so no listener of an earlier test or run meets it. No fixed port or range. A restart within a test binds
+  the same port again: the plugin's stop resolves only once its listener is closed (`test/listener.test.ts`).
+  Left open: a test file running at the same time can take the port between `freePort()` and the bind, or
+  while stage 2 is off in a model run.
 - **Invisible characters.** Write them as code points (`String.fromCodePoint`), not as `\uXXXX` escapes in an
   edit: the file-writing tool can turn escapes into the literal characters.

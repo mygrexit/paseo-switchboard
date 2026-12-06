@@ -58,7 +58,7 @@ import type fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
 import { createHost, type FakeAgent, type Host, type PacedCall } from "./harness";
-import { TOKEN, addAgent, badgeOf, dataDir, secretsOf, stored, type Exchange as SweptExchange } from "./stage2";
+import { TOKEN, addAgent, badgeOf, dataDir, freePort, secretsOf, stored, type Exchange as SweptExchange } from "./stage2";
 
 // ---- the world the events act on ----
 
@@ -318,27 +318,6 @@ const THREAD_KEY = "switchboard/thread";
 /** The fake calls that write (GLOSSARY "Write"); the workspace archive is stage 1's only. */
 const WRITE_OPS = new Set(["agent.create", "agent.send", "agent.setMetadata", "agent.archive", "notifications.send", "cli create", "cli delete"]);
 
-/** The port of the model's listener, the same for every run. */
-let port: number | null = null;
-
-/**
- * A free port below Linux's ephemeral range (32768 and up), found once. The other stage-2 test files,
- * running at the same time, take ephemeral ports and bind them a moment later; a port from that
- * range, probed a hundred times over, could be taken by one of them in between.
- */
-async function modelPort(): Promise<number> {
-  for (let candidate = port ?? 23_000; candidate < 24_000; candidate++) {
-    const probe = net.createServer();
-    const free = await new Promise<boolean>((resolve) => {
-      probe.once("error", () => resolve(false));
-      probe.listen({ host: "127.0.0.1", port: candidate, exclusive: true }, () => resolve(true));
-    });
-    if (free) await new Promise<void>((resolve) => probe.close(() => resolve()));
-    if (free) return (port = candidate);
-  }
-  throw new Error("no free port for the request model");
-}
-
 // The world of the run under way, for the hooks on Node's HTTP server below.
 let current: World | null = null;
 const als = new AsyncLocalStorage<Who>();
@@ -483,7 +462,8 @@ export class World {
       addAgent(this.host, chat.id, { id: p.id, name: p.name });
       this.host.workspaces.get(`ws-${chat.id}`)!.cwd = p.root;
     }
-    this.port = await modelPort();
+    // A port the system assigned, new for every run: a listener of an earlier run never meets it.
+    this.port = await freePort();
     this.save(initialDoc(this.port));
     this.startPlugin();
     await this.drive(() => true);

@@ -74,6 +74,11 @@ instances, what goes wrong, what makes it impossible ("none yet" if nothing) and
   `.stack` read in `server/texts.ts` either, no thrown literal); a text through a variable is not seen.
 - **Limit off at its bound** (#80): a limit does not hold at the value the owner sets. Impossible by: none.
   Enforced by: the question "Bounds" and its tests (`test/bounds.test.ts`, the rate-limit tests named there).
+- **Outlives the stop** (#117): the plugin's stop resolves while something the stopped instance began can still
+  take effect: a listener bound after the stop (#117), a CLI call that completes after it (see "Lost intent").
+  Impossible by: the listener's shutdown awaits the move under way, which closes what it opened once it sees the
+  shutdown (#117); Paseo disposes its API before the cleanup, so later Paseo calls fail. Enforced by: the stop
+  test in `test/listener.test.ts`.
 
 ## README
 
