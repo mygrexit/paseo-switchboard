@@ -33,8 +33,6 @@ in the same pull request (`CODING_STANDARDS.md` "Upstream watch").
 
 ## GitHub
 
-- Exception to the global rule "`gh` works without login": pull requests go through `gh api` as in
-  `docs/agents/issue-tracker.md`, because `gh pr …` finds none here.
 - Once a pull request is handed over for merging, follow-ups go into a new pull request.
 - After a merge, delete the merged branch on `origin` (`git push origin --delete <branch>`) and locally
   (`git branch -d`), plus its worktree. A branch with an open pull request or not merged into `main` stays.

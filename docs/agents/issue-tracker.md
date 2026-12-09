@@ -1,12 +1,10 @@
 # Issue tracker: GitHub (REST, one GraphQL mutation)
 
-Issues and specs for this repo live as GitHub issues in `mygrexit/paseo-switchboard`. `gh pr …` finds no
-pull requests here (an empty answer with exit 0). Use the REST API through
-`gh api`, always prefixed with `AV_DEFAULT=AGENT_VAULT_PROXY`; the one exception is marking a pull request ready
-(below). Never print or log the values of `AV_*` variables.
+Issues and specs for this repo live as GitHub issues in `mygrexit/paseo-switchboard`. The commands below use
+the REST API through `gh api`; the one exception is marking a pull request ready (below).
 
-In the commands below, `R=repos/mygrexit/paseo-switchboard` and `GH="AV_DEFAULT=AGENT_VAULT_PROXY gh api"`
-are shorthand; write the commands out in full.
+In the commands below, `R=repos/mygrexit/paseo-switchboard` and `GH="gh api"` are shorthand; write the commands
+out in full.
 
 ## Writing style
 
