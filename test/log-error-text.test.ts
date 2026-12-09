@@ -137,8 +137,9 @@ test("an error of the running listener: the log line gives the error's code, not
 });
 
 // A settings RPC that fails logs the first 160 characters of the upstream error's message
-// (`rpcText.failed`). CLAUDE.md: error texts free of secrets. Whatever a Paseo error carries, here the
-// service token, must not reach the log; request lines already carry no message, only `failureOf`.
+// (`rpcText.failed`). Blocker in CODING_STANDARDS.md: a secret leaves the process. Whatever a Paseo error
+// carries, here the service token, must not reach the log; request lines already carry no message, only
+// `failureOf`.
 const LEAK = `upstream diagnostic, token ${TOKEN}`;
 
 const RPC_FAILURES: Array<{ rpc: string; breaks: string; fail(host: Host): void; message: string }> = [
