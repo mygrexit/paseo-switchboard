@@ -2,7 +2,7 @@
 // system prompt of an agent in a project that an allowed pair rule starts or ends in. It only tells the
 // agent how to use Switchboard; every request is still decided on its own, so a text that is out of date
 // (pairs changed since the agent opened) costs a 404 at most.
-import { agentUrl, pairRule, type Settings } from "../shared/settings";
+import { agentUrl, pairRule, stage3Rules, type Settings } from "../shared/settings";
 import type { PaseoProject, Reads } from "./reads";
 import { instructionsText, oneLine } from "./texts";
 
@@ -14,7 +14,7 @@ const nameable = (name: string): boolean => name.trim() !== "" && oneLine(name) 
 
 /**
  * The text for an agent in `projectId` under `values`, or null: stage 2 on, an address for agents that
- * counts, and at least one allowed pair rule from or to the project. The targets are the projects of the
+ * counts, and at least one allowed pair rule from or to the project or schedules set by agents on for it. The targets are the projects of the
  * allowed rules from it, by the name Paseo lists, in name order; a name Paseo lists for more than one
  * project is left out, since a message to it is refused, and so is one the text cannot name as it is.
  */
@@ -31,8 +31,9 @@ export function instructionsFor(values: Settings, projectId: string, projects: r
     .map((rule) => projects.find((p) => p.projectId === rule.toProject)?.projectDisplayName)
     .filter((name): name is string => name !== undefined && nameable(name) && names.get(name) === 1)
     .sort((a, b) => a.localeCompare(b));
-  if (targets.length === 0 && !replies) return null;
-  return instructionsText(url, targets, replies);
+  const schedules = stage3Rules(values, projectId);
+  if (targets.length === 0 && !replies && schedules === null) return null;
+  return instructionsText(url, targets, replies, schedules);
 }
 
 /**

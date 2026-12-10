@@ -95,6 +95,11 @@ export const pairNotesRpc = defineRpc({
 });
 export type PairNotes = z.output<typeof pairNotesRpc.output>["rules"];
 
+/** The most replies a thread takes. */
+export const REPLY_LIMIT = 5;
+/** How many days a thread takes replies, from the message. */
+export const THREAD_DAYS = 7;
+
 /** A message agent's state on the threads screen (GLOSSARY "Threads screen"). */
 export const THREAD_STATES = ["working", "waiting", "done", "error", "archived"] as const;
 /** An origin agent's state on the threads screen. */
