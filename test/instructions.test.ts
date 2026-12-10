@@ -51,6 +51,7 @@ test("an agent in a sending project learns the projects it may message, the addr
   assert.ok(text.includes("X-Switchboard-Badge: $SWITCHBOARD_BADGE"), text);
   assert.match(text, /202.*404.*400.*413.*429/s);
   assert.ok(!text.includes("/reply"), "Alpha is no target, so no reply line");
+  assert.ok(!text.includes("/schedules"), "Alpha does not allow schedules set by agents");
   void host;
 });
 
@@ -202,4 +203,54 @@ test("the settings page's text is null while stage 2 is off", async (t) => {
   const { host } = await ready(t);
   await host.setSettings({ ...BASE, stage2Enabled: false });
   assert.deepEqual(await host.rpc("switchboard.instructions", { projectId: ALPHA.projectId }), { text: null });
+});
+
+// Schedules set by agents (GLOSSARY "Agent instructions"): an agent in a project that allows them learns, in one line,
+// to set one up only when the user asks, the three endpoints, the body's fields and the project's limits.
+const SCHEDULING = {
+  ...BASE,
+  pairs: [],
+  agentSchedules: {
+    [DELTA.projectId]: {
+      enabled: true,
+      cap: 2,
+      minIntervalMinutes: 60,
+      maxExpiryDays: 14,
+      allowed: [{ provider: "claude/opus", mode: "plan" }, { provider: "", mode: "" }, { provider: "codex/gpt-5", mode: "auto" }],
+    },
+    [GAMMA.projectId]: { enabled: false, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] },
+  },
+};
+
+test("an agent in a project that allows schedules set by agents learns the endpoints, the fields and the limits", async (t) => {
+  const { open } = await ready(t, SCHEDULING);
+  const text = textOf(await open("agent-1", DELTA));
+  assert.ok(text !== null, "a text for Delta without any pair rule");
+  const line = text.split("\n").find((l) => l.includes("/schedules"));
+  assert.ok(line !== undefined, text);
+  assert.match(line, /only when the user asks/);
+  assert.ok(line.includes("POST http://127.0.0.1:8787/schedules"), line);
+  assert.ok(line.includes("GET http://127.0.0.1:8787/schedules"), line);
+  assert.ok(line.includes("DELETE http://127.0.0.1:8787/schedules/<id>"), line);
+  for (const field of ['"prompt"', '"cron"', '"timezone"', '"expiresIn"', '"provider"', '"mode"', '"name"']) assert.ok(line.includes(field), field);
+  assert.ok(line.includes("at most 2 at a time"), line);
+  assert.ok(line.includes("at least 60 minutes apart"), line);
+  assert.ok(line.includes("within 14 days"), line);
+  assert.ok(line.includes("claude/opus plan, codex/gpt-5 auto"), line);
+  assert.ok(text.includes("X-Switchboard-Badge: $SWITCHBOARD_BADGE"), text);
+  assert.ok(!text.includes("/message") && !text.includes("/reply"), text);
+  assert.equal(textOf(await open("agent-2", GAMMA)), null, "Gamma's switch is off");
+});
+
+test("a project that allows schedules set by agents but approves no provider and mode is told none is approved yet", async (t) => {
+  const { open } = await ready(t, { ...SCHEDULING, agentSchedules: { [DELTA.projectId]: { ...SCHEDULING.agentSchedules[DELTA.projectId], allowed: [] } } });
+  const text = textOf(await open("agent-1", DELTA));
+  assert.ok(text?.includes("none approved yet"), text ?? "no text");
+});
+
+test("the settings page shows the schedules line too", async (t) => {
+  const { host, open } = await ready(t, SCHEDULING);
+  const opened = textOf(await open("agent-1", DELTA));
+  assert.ok(opened?.includes("/schedules"), opened ?? "no text");
+  assert.deepEqual(await host.rpc("switchboard.instructions", { projectId: DELTA.projectId }), { text: opened });
 });

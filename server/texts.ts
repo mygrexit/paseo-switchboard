@@ -5,18 +5,16 @@
 // Nothing in this file reads an error's message.
 
 import { randomBytes } from "node:crypto";
-import type { AgentScheduleRow, PairNoteKind } from "../shared/rpc";
-import type { PushLanguage } from "../shared/settings";
+import { REPLY_LIMIT, THREAD_DAYS, type AgentScheduleRow, type PairNoteKind } from "../shared/rpc";
+import { approvedComplete, type AgentScheduleRules, type PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
 import type { DoneReason } from "./done-decision";
 import type { KeptReason } from "./run-decision";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
-import { REPLY_LIMIT, THREAD_LIFETIME_MS } from "./thread";
 
 const PREFIX = "switchboard:";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** An error code or class name a log line may carry. */
 const PLAIN_WORD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
@@ -533,7 +531,7 @@ export const messageText = {
       text,
       `<<<switchboard-message-end ${nonce}>>>`,
       "",
-      `You may reply up to ${REPLY_LIMIT} times within ${THREAD_LIFETIME_MS / DAY_MS} days: send POST /reply to Switchboard with the JSON body ` +
+      `You may reply up to ${REPLY_LIMIT} times within ${THREAD_DAYS} days: send POST /reply to Switchboard with the JSON body ` +
         '{"text": "<your reply>"}. A reply goes to the chat that sent this message.' +
         (doneHint
           ? ' Add "done": true to your last reply once you have nothing more to do here; Switchboard then archives you when your turn ends.'
@@ -544,11 +542,17 @@ export const messageText = {
 
 /**
  * The agent instructions (GLOSSARY "Agent instructions"): one line to message the `targets` when there are
- * any (names the caller checked to be on one line), one line to reply when the project is a target, and the
- * line on sending and the answers. They name
+ * any (names the caller checked to be on one line), one line to reply when the project is a target, one line
+ * on schedules set by agents when `schedules` holds the project's rules, and the line on sending and the
+ * answers. They name
  * the variables that hold the badge and the proxy, never a value.
  */
-export function instructionsText(url: string, targets: readonly string[], replies: boolean): string {
+export function instructionsText(
+  url: string,
+  targets: readonly string[],
+  replies: boolean,
+  schedules: AgentScheduleRules | null,
+): string {
   return [
     ...(targets.length > 0
       ? [
@@ -559,9 +563,23 @@ export function instructionsText(url: string, targets: readonly string[], replie
     ...(replies
       ? [`Switchboard: a message from another project may start you; answer with POST ${url}/reply {"text": "…"} and add "done": true to your last answer.`]
       : []),
+    ...(schedules !== null ? [schedulesLine(url, schedules)] : []),
     "Send through the proxy in $AGENT_VAULT_PROXY with headers X-Switchboard-Agent: $PASEO_AGENT_ID and " +
       "X-Switchboard-Badge: $SWITCHBOARD_BADGE. Answers: 202 accepted, 404 refused, 400 or 413 bad body, 429 too many.",
   ].join("\n");
+}
+
+/** The instructions' line on schedules set by agents: the endpoints, the body's fields and the project's limits. */
+function schedulesLine(url: string, rules: AgentScheduleRules): string {
+  const approved = rules.allowed.filter(approvedComplete).map((entry) => `${entry.provider} ${entry.mode}`);
+  return (
+    "Switchboard: only when the user asks, you may set up a schedule for this project: " +
+    `POST ${url}/schedules {"prompt": "…", "cron": "<5 fields>", "timezone": "<optional>", "expiresIn": "<like 7d>", ` +
+    `"provider": "<provider/model>", "mode": "…", "name": "<optional>"}; GET ${url}/schedules lists them, ` +
+    `DELETE ${url}/schedules/<id> deletes one. Limits: at most ${rules.cap} at a time, runs at least ` +
+    `${rules.minIntervalMinutes} minutes apart, ending within ${rules.maxExpiryDays} days, provider and mode one of: ` +
+    `${approved.length > 0 ? approved.join(", ") : "none approved yet"}.`
+  );
 }
 
 /**
