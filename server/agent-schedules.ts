@@ -22,8 +22,11 @@ export interface ListedSchedule {
    */
   cron: string | null;
   timezone: string | null;
+  /** The interval of an interval cadence (`every:1h30m`), in milliseconds; null for any other cadence. */
+  everyMs: number | null;
   status: string | null;
   nextRunAt: string | null;
+  lastRunAt: string | null;
 }
 
 /** What a CLI call needs: the plugin's environment (the CLI gets it without `PASEO_AGENT_ID`) and the limits. */

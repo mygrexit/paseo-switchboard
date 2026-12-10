@@ -45,14 +45,15 @@ test("a refused private folder: the log line gives the refusal's code, not where
   assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
 });
 
-test("an agent list that does not end: the RPC's log line gives the error's code", async (t) => {
+test("an agent list that does not end: the schedule list's log line gives the error's code", async (t) => {
   const { host } = start(t);
   // Paseo says there are more pages but gives no cursor to read them.
   const list = host.paseo.agents.list;
   host.paseo.agents.list = async (options) => ({ ...(await list(options)), pageInfo: { nextCursor: null, prevCursor: null, hasMore: true } });
-  await assert.rejects(host.rpc("switchboard.seen-schedules", {}), (error: Error) => error.message === "The agents could not be listed");
-  const line = lineWith(host, "switchboard.seen-schedules failed");
-  assert.match(line, /^switchboard: switchboard\.seen-schedules failed: error \(/);
+  const answer = (await host.rpc("switchboard.schedules", {})) as { runsRead: boolean };
+  assert.equal(answer.runsRead, false);
+  const line = lineWith(host, "switchboard.schedules: the runs could not be read");
+  assert.match(line, /^switchboard: switchboard\.schedules: the runs could not be read: error \(/);
   assert.match(line, OWN_CODE);
 });
 
@@ -164,17 +165,7 @@ const RPC_FAILURES: Array<{ rpc: string; breaks: string; fail(host: Host): void;
     message: LEAK,
   },
   {
-    rpc: "switchboard.seen-schedules",
-    breaks: "agents.list",
-    fail: (host) => {
-      host.paseo.agents.list = async () => {
-        throw new Error(LEAK);
-      };
-    },
-    message: LEAK,
-  },
-  {
-    rpc: "switchboard.schedule-notes",
+    rpc: "switchboard.agent-schedules",
     breaks: "the settings read",
     fail: (host) => {
       host.fail.settingsRead = true;
@@ -194,3 +185,12 @@ for (const c of RPC_FAILURES) {
     assert.deepEqual(leaked, [], "log lines with the upstream message");
   });
 }
+
+test("the schedule list with the agent list failing: its log line carries no part of the upstream message", async (t) => {
+  const { host } = start(t);
+  host.paseo.agents.list = async () => {
+    throw new Error(LEAK);
+  };
+  assert.equal(((await host.rpc("switchboard.schedules", {})) as { runsRead: boolean }).runsRead, false);
+  assert.deepEqual(carrying(host, LEAK), [], "log lines with the upstream message");
+});

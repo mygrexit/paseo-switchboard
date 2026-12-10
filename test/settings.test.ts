@@ -57,27 +57,6 @@ test("settings: schedules is empty by default; an entry is { scheduleId, push } 
   ]);
 });
 
-test("the settings screen gets the schedule IDs seen on visible run agents, each once", async (t) => {
-  const host = start(t);
-  addAgent(host, "run-1", { "paseo.schedule-id": "sched-b" });
-  addAgent(host, "run-2", { "paseo.schedule-id": "sched-a" });
-  addAgent(host, "run-3", { "paseo.schedule-id": "sched-b" });
-  addAgent(host, "agent-1", {});
-  addAgent(host, "run-old", { "paseo.schedule-id": "sched-archived" }, { archivedAt: "2026-12-01T10:00:00.000Z" });
-  addAgent(host, "helper", { "paseo.schedule-id": "sched-background" }, { background: true });
-  addAgent(host, "run-blank", { "paseo.schedule-id": "  " });
-  const result = await host.rpc("switchboard.seen-schedules", {});
-  assert.deepEqual(result, { scheduleIds: ["sched-a", "sched-b"] });
-});
-
-test("when the agents cannot be listed, the settings screen gets an error and the plugin keeps running", async (t) => {
-  const host = start(t);
-  host.fail.listAgents = true;
-  await assert.rejects(host.rpc("switchboard.seen-schedules", {}), /could not be listed/);
-  host.fail.listAgents = false;
-  assert.deepEqual(await host.rpc("switchboard.seen-schedules", {}), { scheduleIds: [] });
-});
-
 test("the settings screen gets Paseo's projects (ID, name, root) and enabled providers with their models and modes", async (t) => {
   const host = start(t);
   host.projects.set("prj_bbbbbbbbbbbbbbbb", { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" });
