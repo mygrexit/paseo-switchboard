@@ -66,7 +66,7 @@ test("A → A with the switch on and an A → A pair starts an agent in A's root
   assert.equal(creates[0]!.cwd, ALPHA.rootPath);
   assert.equal(creates[0]!.title, "Message from Alpha");
   assert.deepEqual(creates[0]!.config, { provider: "codex/gpt-5", modeId: "acceptEdits" });
-  assert.deepEqual(creates[0]!.labels, { "switchboard.from-project": ALPHA.projectId });
+  assert.deepEqual(creates[0]!.labels, { "switchboard.from-project": ALPHA.projectId, switchboard: "message" });
   const thread = JSON.parse(answer.body).thread as string;
   assert.equal(sendsInto(host, thread).length, 1, "the framed text reaches the new agent");
 });
