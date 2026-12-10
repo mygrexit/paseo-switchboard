@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
-import { cadenceInWords, scheduleDoubt, scheduleTexts, scheduleView, unlistedIds, type ScheduleSay } from "../client/draft";
+import { cadenceInWords, scheduleDoubt, scheduleTexts, scheduleView, tidiedUp, unlistedIds, type ScheduleSay } from "../client/draft";
 
 const BERLIN = "Europe/Berlin";
 
@@ -150,4 +150,28 @@ test("a doubt about Archive on finish when the last run was archived before Swit
 test("a run archived before Switchboard read it says so", () => {
   const last = scheduleView({ ...ROW, lastRun: { at: "2026-12-05T12:55:00.000Z", result: "unchecked" } }, NOW, BERLIN, say).hint;
   assert.equal(last.split(" · ")[1], "last run 5 min ago: archived before Switchboard read it");
+});
+
+test("a schedule is tidied up when the owner switched it on, or when it is an agent schedule of a project that allows them", () => {
+  type Settings = Parameters<typeof tidiedUp>[0];
+  const rules = (enabled: boolean) => ({ enabled, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] });
+  const values: Settings = {
+    schedules: [{ scheduleId: ROW.id, push: true }],
+    pushLanguage: "en",
+    stage2Enabled: true,
+    listenAddress: null,
+    listenPort: null,
+    agentAddress: null,
+    allowSameProject: {},
+    pairs: [],
+    rateLimitPerHour: 6,
+    agentSchedules: { [ROW.project!.id]: rules(true), prj_b: rules(false) },
+  };
+  const agent = { ...ROW, id: "agent1", agent: true };
+  assert.equal(tidiedUp(values, ROW), true);
+  assert.equal(tidiedUp(values, { ...ROW, id: "other" }), false);
+  assert.equal(tidiedUp(values, agent), true);
+  assert.equal(tidiedUp(values, { ...agent, project: { id: "prj_b", name: "B" } }), false);
+  assert.equal(tidiedUp({ ...values, stage2Enabled: false }, agent), false);
+  assert.equal(tidiedUp(values, { ...agent, project: null }), false);
 });

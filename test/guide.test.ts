@@ -77,6 +77,14 @@ test("each open item says what to do", () => {
   ]);
 });
 
+test("a saved listen address that is not listening says to look in the plugin log, not to enter one", () => {
+  const list = messagesChecklist(SETTINGS, { ...READY, listener: { state: "read", value: "not-listening" } }, say);
+  assert.deepEqual([list[1]!.state, list[1]!.hint], [
+    "todo",
+    "The saved address is not listening, for example because the port is in use; see the plugin log.",
+  ]);
+});
+
 test("an item still being read is checking; one that could not be read is unknown, never done", () => {
   const reading = messagesChecklist(SETTINGS, { listener: { state: "reading" }, token: { state: "reading" }, pairs: [CHECKING] }, say);
   assert.deepEqual(reading.map((item) => item.state), ["done", "checking", "done", "checking", "checking"]);
