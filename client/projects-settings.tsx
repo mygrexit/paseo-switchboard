@@ -1,14 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "@getpaseo/plugin/client";
 import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { AgentScheduleList, ProjectRules, useAgentSchedules } from "./agent-schedules-settings";
-import { projectSummary, removeWaits, removedProjects, withoutProject } from "./draft";
+import { pageTexts, projectSummary, removeWaits, removedProjects, withoutProject } from "./draft";
 import { latest } from "./reads";
 import { ProjectPairs } from "./pairs-settings";
 import { SaveCard, usePage } from "./save";
-
-const PROJECTS_INFO =
-  "Stages 2 and 3 per project: which projects it may message and receives from, messages within the project, " +
-  "and whether its agents may create schedules. Pair rules are edited in the sending project.";
 
 const REMOVED_INFO =
   "Projects Paseo no longer lists that still have settings here: pair rules from or to them, a switch for messages " +
@@ -23,12 +20,13 @@ const REMOVE_HINT =
 const idLabel = (id: string) => (id === "" ? "(empty project ID)" : id);
 
 /**
- * The Projects section: every project of Paseo's list with a summary and Edit, which opens the project's stage-2
- * and stage-3 settings in a dialog. Then, while Paseo's list was read, the projects it no longer lists that have
+ * The Projects section: every project of Paseo's list with a summary and Edit, which opens the project's rules for
+ * messages and for schedules set by agents in a dialog. Then, while Paseo's list was read, the projects it no longer lists that have
  * settings left, each with Remove, and the agent schedules of projects it no longer lists.
  */
 export function ProjectsSettings() {
   const page = usePage();
+  const { t: say } = useTranslation(pageTexts);
   const values = page.values;
   // The page's one read of Paseo's lists; Refresh reads every status again.
   const { lists: read, refresh } = page.reads;
@@ -65,8 +63,9 @@ export function ProjectsSettings() {
 
   return (
     <>
-      <SettingsSection title="Projects" info={PROJECTS_INFO}>
+      <SettingsSection title={say("projects.title")} info={say("projects.info")}>
         <SettingsCard>
+          <SettingsRow label={say("projects.what")} />
           {error !== null ? (
             <SettingsAction label="Paseo's projects not read" error={error} actionLabel="Retry" onPress={refresh} />
           ) : lists === null ? (
@@ -97,7 +96,7 @@ export function ProjectsSettings() {
             <ProjectPairs key={project.projectId} projectId={project.projectId} lists={lists} projectName={projectName} />
             <ProjectRules key={project.projectId} projectId={project.projectId} lists={lists} />
             <AgentScheduleList
-              title="Agent schedules"
+              title="Its schedules set by agents"
               rows={recorded.rows.filter((row) => row.projectId === project.projectId)}
               recorded={recorded}
             />
@@ -127,7 +126,7 @@ export function ProjectsSettings() {
       ) : null}
       {unlistedRows.length > 0 ? (
         <AgentScheduleList
-          title="Agent schedules of removed projects"
+          title="Schedules set by agents of removed projects"
           rows={unlistedRows}
           recorded={recorded}
           projectName={(id) => `project ${idLabel(id)}`}

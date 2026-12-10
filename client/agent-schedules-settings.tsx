@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { useRpc } from "@getpaseo/plugin/client";
+import { useRpc, useTranslation } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, type AgentScheduleRow, type Lists } from "../shared/rpc";
 import {
@@ -8,21 +8,8 @@ import {
   type AgentScheduleRules,
   type ApprovedProviderMode,
 } from "../shared/settings";
-import { limitField, limitFields, rulesOf } from "./draft";
+import { cadenceInWords, limitField, limitFields, pageTexts, rulesOf, scheduleTexts, type PageSay, type ScheduleSay } from "./draft";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
-
-const STAGE3_INFO =
-  "While a project's switch is on (and stage 2 is on), its agents may create schedules for that project through " +
-  "Switchboard: in the project's root, at most the cap at a time, no two runs closer than the minimum interval, " +
-  "always with an expiry within the maximum, and only with a provider, model and mode approved here. There is no " +
-  "default mode. You get a push for every new schedule.";
-
-const LIST_INFO =
-  "Schedules agents created through Switchboard, as Paseo's schedule list shows them now: each carries a mark " +
-  "only Switchboard can make for its project. While stage 3 is on for their project, their runs are tidied up like " +
-  'the schedules you enabled, with push on; switching push off here switches the schedule on under "Schedules" with ' +
-  "push off. Those of a project whose stage 3 is off, or whose rules were removed, are listed as off. Delete removes " +
-  "the schedule from Paseo, also for those; completed ones are not listed.";
 
 const NONE = "";
 
@@ -62,14 +49,16 @@ export function useAgentSchedules(): { rows: AgentScheduleRow[]; usable: boolean
   return { rows, usable, listed, read, error, refresh };
 }
 
-/** One line about a schedule: whether stage 3 is off for its project, cron and time zone, next run and expiry. */
-function scheduleHint(row: AgentScheduleRow): string {
-  const minute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
-  const cron = row.cron === null ? "cron unknown" : `cron ${row.cron}${row.timezone === null ? " (UTC)" : ` (${row.timezone})`}`;
-  const next = row.nextRunAt === null ? "" : `, next run ${minute(row.nextRunAt)}`;
-  const paused = row.status === "paused" ? ", paused" : "";
-  const off = row.stage3On ? "" : "stage 3 off, ";
-  return `${off}${cron}${next}${paused}, expires ${minute(row.expiresAt)}.`;
+/** One line about a schedule: whether it is off for its project, its rhythm in words, next run and end. */
+function scheduleHint(row: AgentScheduleRow, t: ScheduleSay, say: PageSay): string {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const parts = [
+    ...(row.stage3On ? [] : [say("rules.offHere")]),
+    cadenceInWords({ cron: row.cron, timezone: row.timezone, everyMs: null }, zone, t),
+    row.status === "paused" ? t("row.paused") : row.nextRunAt === null ? null : `${t("row.nextRun", { when: row.nextRunAt.slice(0, 16).replace("T", " ") })} UTC`,
+    say("rules.expires", { date: `${row.expiresAt.slice(0, 10)}` }),
+  ];
+  return parts.filter((part) => part !== null).join(" · ");
 }
 
 const approvedKey = (entry: ApprovedProviderMode) => `${entry.provider}|${entry.mode}`;
@@ -77,6 +66,7 @@ const approvedKey = (entry: ApprovedProviderMode) => `${entry.provider}|${entry.
 /** A project's stage-3 rules in its dialog: the switch, the limits (typed, part of the draft) and the approved providers and modes. */
 export function ProjectRules({ projectId, lists }: { projectId: string; lists: Lists }) {
   const page = usePage();
+  const { t: say } = useTranslation(pageTexts);
   const values = page.values;
   const rules = rulesOf(values, projectId);
   const [provider, setProvider] = useState(NONE);
@@ -115,30 +105,22 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
   }, [provider, model, mode, rules, saveRules]);
 
   return (
-    <SettingsSection title="Schedules by agents" info={STAGE3_INFO}>
+    <SettingsSection title={say("rules.title")} info={say("rules.info")}>
       <SettingsCard>
         <SettingsSwitch
-          label="Schedules by agents"
-          hint="Off by default. Needs stage 2 on."
+          label={say("rules.title")}
+          hint={say("rules.switchHint")}
           value={agentScheduleRules(values, projectId) !== null}
           disabled={page.saving}
           onValueChange={(enabled) => void saveRules((r) => ({ ...r, enabled }))}
         />
-        <DraftInput field={limitField(projectId, "cap")} label="Cap" hint="Agent schedules at a time; 3 by default." />
-        <DraftInput
-          field={limitField(projectId, "minIntervalMinutes")}
-          label="Minimum interval in minutes"
-          hint="No two runs closer than this; 30 by default."
-        />
-        <DraftInput
-          field={limitField(projectId, "maxExpiryDays")}
-          label="Maximum expiry in days"
-          hint="Every schedule must expire within this; 30 by default."
-        />
+        <DraftInput field={limitField(projectId, "cap")} label={say("rules.cap")} hint={say("rules.capHint")} />
+        <DraftInput field={limitField(projectId, "minIntervalMinutes")} label={say("rules.interval")} hint={say("rules.intervalHint")} />
+        <DraftInput field={limitField(projectId, "maxExpiryDays")} label={say("rules.expiry")} hint={say("rules.expiryHint")} />
       </SettingsCard>
       <SectionSaveCard fields={limitFields(projectId)} />
       <SettingsCard>
-        {rules.allowed.length === 0 ? <SettingsRow label="Nothing approved" hint="Agents cannot create schedules in this project." /> : null}
+        {rules.allowed.length === 0 ? <SettingsRow label={say("rules.noneApproved")} hint={say("rules.noneApprovedHint")} /> : null}
         {rules.allowed.map((entry) => (
           <SettingsAction
             key={approvedKey(entry)}
@@ -160,7 +142,7 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
           }}
         />
         <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
-        <SettingsSelect label="Mode" value={mode} options={modeOptions} onValueChange={setMode} />
+        <SettingsSelect label="Mode" hint={say("rules.modeHint")} value={mode} options={modeOptions} onValueChange={setMode} />
         <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={page.saving} onPress={addApproved} />
         {approvedError ? <SettingsRow label="Not added" error={approvedError} /> : null}
       </SettingsCard>
@@ -186,6 +168,8 @@ export function AgentScheduleList({
   projectName?(id: string): string;
 }) {
   const page = usePage();
+  const { t: say } = useTranslation(pageTexts);
+  const { t } = useTranslation(scheduleTexts);
   const values = page.values;
   const { save } = page;
 
@@ -224,7 +208,7 @@ export function AgentScheduleList({
   );
 
   return (
-    <SettingsSection title={title} info={LIST_INFO}>
+    <SettingsSection title={title} info={say("rules.listInfo")}>
       <SettingsCard>
         {!recorded.usable ? <SettingsRow label="Agent schedules" error="The plugin's private folder cannot be used; see the plugin log" /> : null}
         {recorded.error ? <SettingsRow label="Agent schedules" error={recorded.error} /> : null}
@@ -232,7 +216,7 @@ export function AgentScheduleList({
           <SettingsRow label="Paseo's schedules not read" error="The agent schedules cannot be shown; see the plugin log" />
         ) : null}
         {recorded.usable && !recorded.error && rows.length === 0 ? (
-          <SettingsRow label="No agent schedules" hint="Paseo lists none created through Switchboard." />
+          <SettingsRow label="No schedules set by agents" hint="Paseo lists none set up through Switchboard." />
         ) : null}
         {deleteError ? <SettingsRow label="Not deleted" error={deleteError} /> : null}
         <SettingsAction label="Read the list again" actionLabel="Refresh" onPress={recorded.refresh} />
@@ -243,14 +227,15 @@ export function AgentScheduleList({
             <Fragment key={row.id}>
               <SettingsAction
                 label={row.name ?? row.id}
-                hint={`${projectName ? `${projectName(row.projectId)}, ` : ""}${row.id}: ${scheduleHint(row)}`}
+                hint={`${projectName ? `${projectName(row.projectId)} · ` : ""}${scheduleHint(row, t, say)}`}
                 actionLabel={deleting === row.id ? "Deleting…" : "Delete"}
                 disabled={deleting !== null}
                 onPress={() => void remove(row.id)}
               />
               {enabledSchedule(values, row.id, ids) !== null ? (
                 <SettingsSwitch
-                  label="Push for report runs"
+                  label={t("row.push")}
+                  hint={say("rules.pushHint")}
                   value={enabledSchedule(values, row.id, ids)?.push ?? true}
                   disabled={page.saving}
                   onValueChange={(push) => setPush(row.id, push)}

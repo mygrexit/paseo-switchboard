@@ -11,24 +11,16 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
-import { scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
+import { pageTexts, scheduleDoubt, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
 import { latest } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
 import { Stage2Settings } from "./stage2-settings";
 
-const PUSH_INFO =
-  "The push title is the run's project name; the body says how many new suggestions there are and of " +
-  "which kind. It never shows text from the run's answer.";
-
 const LANGUAGES: readonly { label: string; value: PushLanguage }[] = [
   { label: "English", value: "en" },
   { label: "Deutsch", value: "de" },
 ];
-
-const threadsNote = (title: string) =>
-  `The threads of the last 7 days, each of which opens its chat: open "${title}" at the foot of the sidebar or from ` +
-  "the command center.";
 
 /** The device's time zone: a schedule's times name their zone unless it is this one. */
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -41,7 +33,12 @@ const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 function Schedules() {
   const page = usePage();
   const { t } = useTranslation(scheduleTexts);
+  const { t: say } = useTranslation(pageTexts);
   const textStyle = useMemo(() => ({ color: page.theme.colors.foreground }), [page.theme]);
+  const exampleStyle = useMemo(
+    () => ({ color: page.theme.colors.foreground, backgroundColor: page.theme.colors.surface2, padding: 8, marginTop: 8, borderRadius: 6 }),
+    [page.theme],
+  );
   const schedules = page.values.schedules.filter((s) => s.scheduleId.trim() !== "");
   const read = page.reads.schedules;
   const list = latest(read);
@@ -75,22 +72,33 @@ function Schedules() {
 
   return (
     <>
-      <SettingsSection title={t("section.title")} info={t("section.info")}>
+      <SettingsSection title={say("task.runs")} info={t("section.info")}>
         <SettingsCard>
+          <SettingsRow label={t("section.what")} />
+          <SettingsRow label={t("section.silentLabel")}>
+            <Text style={textStyle}>{t("section.silentNote")}</Text>
+            <Text selectable style={exampleStyle}>
+              {t("section.silentExample")}
+            </Text>
+          </SettingsRow>
           <SettingsRow label={t("section.archiveLabel")}>
             <Text style={textStyle}>{t("section.archiveNote")}</Text>
           </SettingsRow>
-          {listError ? <SettingsRow label={t("section.title")} error={listError} /> : null}
-          {rows !== null && list?.runsRead === false ? <SettingsRow label={t("section.title")} error={t("section.runsUnread")} /> : null}
+        </SettingsCard>
+        <SettingsCard>
+          <SettingsRow label={t("section.listTitle")} />
+          {listError ? <SettingsRow label={t("section.listTitle")} error={listError} /> : null}
+          {rows !== null && list?.runsRead === false ? <SettingsRow label={t("section.listTitle")} error={t("section.runsUnread")} /> : null}
           {rows !== null && rows.length === 0 ? <SettingsRow label={t("section.none")} /> : null}
           <SettingsAction label={t("section.readAgain")} actionLabel={t("section.refresh")} onPress={page.reads.refresh} />
         </SettingsCard>
         {(rows ?? []).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
+          const doubt = scheduleDoubt(row.recent, entry !== undefined || row.agent, t);
           return (
             <SettingsCard key={row.id}>
-              <SettingsRow label={view.heading} hint={view.hint} />
+              <SettingsRow label={view.heading} hint={view.hint} error={doubt} />
               {row.agent && entry === undefined ? null : (
                 <SettingsSwitch
                   label={t("row.tidy")}
@@ -101,7 +109,13 @@ function Schedules() {
                 />
               )}
               {entry === undefined ? null : (
-                <SettingsSwitch label={t("row.push")} value={entry.push} disabled={page.saving} onValueChange={(push) => setPush(row.id, push)} />
+                <SettingsSwitch
+                  label={t("row.push")}
+                  hint={t("row.pushHint")}
+                  value={entry.push}
+                  disabled={page.saving}
+                  onValueChange={(push) => setPush(row.id, push)}
+                />
               )}
             </SettingsCard>
           );
@@ -121,10 +135,11 @@ function Schedules() {
           </SettingsCard>
         ) : null}
       </SettingsSection>
-      <SettingsSection title="Push" info={PUSH_INFO}>
+      <SettingsSection title={t("section.pushTitle")}>
         <SettingsCard>
+          <SettingsRow label={t("section.pushNote")} />
           <SettingsSelect
-            label="Language of push texts"
+            label={t("section.pushLanguage")}
             value={page.values.pushLanguage}
             options={LANGUAGES}
             disabled={page.saving}
@@ -145,9 +160,9 @@ function ThreadsNote() {
   if (!page.values.stage2Enabled) return null;
   const title = t("screen.title");
   return (
-    <SettingsSection title="Threads">
+    <SettingsSection title={t("screen.notePart")}>
       <SettingsCard>
-        <SettingsRow label={title} hint={threadsNote(title)} />
+        <SettingsRow label={title} hint={t("screen.where", { title })} />
       </SettingsCard>
     </SettingsSection>
   );
