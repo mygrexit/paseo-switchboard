@@ -35,8 +35,8 @@ const agentOf = (rule: PairRule) =>
   `${rule.provider}/${rule.model}, mode ${rule.mode}${rule.archiveWhenDone ? ", archived when done" : ""}`;
 
 const DONE_HINT =
-  "Off by default. While on, a chat this rule starts is archived once a turn of it completes, with or without a " +
-  "reply; a failed or canceled turn leaves it open.";
+  "Off by default. While on, a chat this rule starts is archived once it has marked a reply done and a turn of it " +
+  "then completes; until then, and after a failed or canceled turn, it stays open.";
 
 /** The notes on `rule` as the rule's state needs them: none known until the check was read. */
 function checkedNotes(pairNotes: Read<PairNotes>, rule: PairRule): Known<string[]> {

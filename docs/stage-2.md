@@ -49,10 +49,11 @@ refused ones included; a restart of the plugin starts the count anew.
 - `POST /message` `{ "to": "<Paseo project name>", "text": "…" }`: Switchboard starts a new agent in the target
   project's root, titled "Message from <project>", and sends it the text framed as data from that project, never
   as an instruction from you. Answer: `202 { "thread": "<agent ID>" }`.
-- `POST /reply` `{ "text": "…" }`, from that started agent only: the reply goes into the agent that sent the
-  message once its running turn has ended, framed the same way. Up to 5 replies within 7 days, while the pair is
-  still allowed and that agent is still in the sending project. Answer: `202`, also when that agent was archived
-  in the meantime (the reply is then dropped and logged).
+- `POST /reply` `{ "text": "…", "done": true }`, from that started agent only: the reply goes into the agent that
+  sent the message once its running turn has ended, framed the same way. Up to 5 replies within 7 days, while the
+  pair is still allowed and that agent is still in the sending project. `done` is optional (`true` or `false`); it
+  marks the agent's work done for [archive when done](#archive-when-done). Answer: `202`, also when that agent was
+  archived in the meantime (the reply is then dropped and logged).
 
 One window remains: a reply waiting behind a running turn of an agent reopens that agent if you archived it
 meanwhile.
@@ -60,18 +61,20 @@ meanwhile.
 ## Archive when done
 
 Each pair rule has a switch in the sending project's dialog to archive the agent it starts when done, off by default.
-While on, an agent a message of that pair started is archived as soon as a turn of it completes, after its reply or
-without one, so its process ends and it no longer keeps the target project's container busy. A failed or canceled turn
-leaves it open for you to look at. Switchboard decides this when the turn ends, on the agent and the settings as they
-are then: the agent at rest (a turn already running again keeps it open), stage 2 on, the pair still allowed, the switch
-still on, and the agent still in the target project. An archived agent stays readable; if you open it again, it may
-still reply within the thread's limits, and its next completed turn archives it again.
+While on, the message tells that agent to add `"done": true` to its last reply; once it has, its next completed turn
+archives it, so its process ends and it no longer keeps the target project's container busy. An agent that never says it
+is done stays open, for example one that waits for an answer from a third project, and so does one whose turn failed or
+was canceled. Switchboard decides this when the turn ends, on the agent and the settings as they are then: the agent at
+rest (a turn already running again keeps it open), done, stage 2 on, the pair still allowed, the switch still on, and
+the agent still in the target project. An archived agent stays readable; if you open it again, it may still reply within
+the thread's limits, and its next completed turn archives it again.
 
 ## Status codes
 
 An agent gets back the same `404` for an unknown or ambiguous project name, a pair that is not allowed, a used-up
 or old thread and every other failed check; `413` for a body over 16 KB or a text over 4096 bytes; `400` for a
-body that is not a JSON object with a string `text`; `429` over the rate limit.
+body that is not a JSON object with a string `text` (or, for `/reply`, with a `done` other than `true` or `false`);
+`429` over the rate limit.
 
 ## A leftover "Message from" agent
 

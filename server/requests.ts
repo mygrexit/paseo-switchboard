@@ -217,6 +217,7 @@ async function decideRoute(ctx: RequestContext, subject: RequestSubject, bytes: 
   // Checks 6 and 7: the body and the text.
   const fields = parseObject(bytes);
   if (fields === null || typeof fields.text !== "string") return refuse("bad-body", RESPONSES.badRequest);
+  if (subject.route === "reply" && fields.done !== undefined && typeof fields.done !== "boolean") return refuse("bad-body", RESPONSES.badRequest);
   const text = fields.text;
   subject.textBytes = Buffer.byteLength(text, "utf8");
   if (subject.textBytes > TEXT_CAP) return refuse("text-too-large", RESPONSES.tooLarge);
@@ -225,7 +226,7 @@ async function decideRoute(ctx: RequestContext, subject: RequestSubject, bytes: 
   if (isRefusal(settings)) return settings;
   // Check 8: the sending project's rate limit, before the target or the thread is looked up.
   if (ctx.counted.over(settings.rateLimitPerHour)) return refuse("rate-limited", RESPONSES.tooMany);
-  if (subject.route === "reply") return reply(ctx, subject, text);
+  if (subject.route === "reply") return reply(ctx, subject, text, fields.done === true);
   return message(ctx, subject, fields.to, text);
 }
 
@@ -280,10 +281,10 @@ async function message(ctx: RequestContext, subject: RequestSubject, to: unknown
  * thread. The reply is counted in the record before anything is sent, then goes into the thread's
  * origin agent. Runs inside the sending project's queue: the record is read there, and only a holder
  * placed in the record's target project gets past its decision, so every reply on one thread runs in
- * that one project's queue, one after another.
+ * that one project's queue, one after another. `done` marks the holder's work done in the same count.
  */
-async function reply(ctx: RequestContext, subject: RequestSubject, text: string): Promise<Answered> {
-  const counted = await countReply(ctx);
+async function reply(ctx: RequestContext, subject: RequestSubject, text: string, done: boolean): Promise<Answered> {
+  const counted = await countReply(ctx, done);
   subject.thread = counted.thread;
   if (!counted.ok) return counted;
   const record = counted.counted;
