@@ -80,6 +80,11 @@ export const settingsSchema = z.object({
   listenAddress: z.string().trim().max(255).nullable().default(null),
   listenPort: z.number().nullable().default(null),
   /**
+   * Stage 2: the address agents send their requests to through Agent Vault, as the agent instructions
+   * name it; null for the listen address and port. Kept loose here; `agentUrl` decides what counts.
+   */
+  agentAddress: z.string().trim().max(255).nullable().default(null),
+  /**
    * Stage 2: per project ID, whether an agent may message an agent in its own project (still only under
    * an A → A pair). All off by default. A value other than `true` counts as off and never
    * invalidates the whole document.
@@ -187,4 +192,33 @@ export function pairRule(settings: Settings, fromProject: string, toProject: str
   const rule = rules[0]!;
   if (rule.provider === "" || rule.provider.includes("/") || rule.model === "" || rule.mode === "") return null;
   return rule;
+}
+
+/**
+ * An address for agents as a plain origin (`http` or `https`, a host, a port at most; no user, path, query
+ * or fragment), or null when `text` is not one.
+ */
+export function agentOrigin(text: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") return null;
+  if (url.pathname !== "/" || /[?#]$/.test(text.trim())) return null;
+  return url.origin;
+}
+
+/**
+ * The address the agent instructions name (GLOSSARY "Address for agents"): the address for agents when
+ * set, else `http://` with the listen address and port; null when the one that applies is not complete or
+ * not a plain origin.
+ */
+export function agentUrl(values: Settings): string | null {
+  if (values.agentAddress !== null && values.agentAddress !== "") return agentOrigin(values.agentAddress);
+  const { listenAddress, listenPort } = values;
+  if (listenAddress === null || listenAddress === "" || listenPort === null) return null;
+  return agentOrigin(`http://${listenAddress.includes(":") ? `[${listenAddress}]` : listenAddress}:${listenPort}`);
 }

@@ -56,6 +56,19 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   `S/plugins/lifecycle/index.ts:111-131`, `:304-354`, `S/plugins/session-attachments.ts:84-103`,
   `S/agent/agent-manager.ts:811-826`. VM: checked (#12, badge only in project containers); open: agents already
   open when stage 2 is switched on get no badge until Paseo opens them again.
+- **`appendSystemPrompt` from `agent.open.before`.** A list of texts; Paseo joins the daemon's text and every
+  plugin's, in plugin order, after the agent's own prompt. It is used only for an interactive open, is not saved in
+  the agent's config, and reaches the provider at each open: Claude as an appended system prompt, Codex as developer
+  instructions. With Codex older than 0.121.0 the open of a new thread fails ("Update Codex to 0.121.0 or newer");
+  from 0.121.0 Paseo adds a snapshot of changed instructions to an existing thread. The ACP adapter drops them.
+  Source: `S/agent/agent-manager.ts:6818-6854`, `:7032-7036`, `S/agent/system-prompt.ts`,
+  `S/agent/providers/claude/agent.ts:4166-4172`, `S/agent/providers/codex-app-server-agent.ts:4076-4085`;
+  0.20.3 `S/plugins/lifecycle/index.ts:125`, `:353-360`, `public-docs/plugins/hooks.md:430-438`. VM: open (a Claude
+  agent in a project with a pair rule shows the text; Codex version on the host).
+- **A workspace read.** `paseo.workspaces.ref(id).refresh()` pages through `fetch_workspaces` with the ID as
+  query and returns the entry with exactly that ID, or null. Its `projectId` is the project's ID, the one an
+  agent's placement names as `projectKey`. Source: `packages/client/src/daemon-client-core.ts:3101-3122`,
+  `S/session.ts:2523`, `:6426-6428`. VM: open. Fake: `workspaces.ref(…).refresh`.
 - **Settings.** `read()` returns `ready { values, revision }` or `invalid { error, revision }`. The server cannot
   write settings. `subscribe` does not fire on registration, only on a save, a reset or a read that migrates the
   document. Only `scope: "host"` is accepted on the server. The document lives in

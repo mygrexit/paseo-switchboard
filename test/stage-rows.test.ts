@@ -50,6 +50,7 @@ const SETTINGS: Settings = {
   stage2Enabled: true,
   listenAddress: "100.64.0.1",
   listenPort: 8787,
+  agentAddress: null,
   allowSameProject: {},
   pairs: [],
   rateLimitPerHour: 6,

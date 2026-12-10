@@ -27,6 +27,7 @@ const SAVED: Settings = {
   stage2Enabled: true,
   listenAddress: "100.64.0.1",
   listenPort: 8787,
+  agentAddress: null,
   allowSameProject: {},
   pairs: [],
   rateLimitPerHour: 6,
@@ -114,6 +115,20 @@ test("the checks used today: port 1 to 65535, rate 1 to 1000, cap 1 to 20, inter
   assert.notEqual(problemOf("rateLimitPerHour", ""), null);
   assert.notEqual(problemOf(limitField("alpha", "cap"), " "), null);
   assert.equal(problemOf("listenAddress", "anything"), null);
+});
+
+test("the address for agents: empty or a plain http or https origin; it is saved trimmed, and empty saves null", () => {
+  for (const ok of ["", " ", "http://127.0.0.1:8787", "https://switchboard.example.com", " https://example.com:8443 "]) {
+    assert.equal(problemOf("agentAddress", ok), null, ok);
+  }
+  for (const bad of ["example.com", "ftp://example.com", "http://user:pw@example.com", "https://example.com/path", "https://example.com/?q"]) {
+    assert.notEqual(problemOf("agentAddress", bad), null, bad);
+  }
+  assert.ok(LISTENER_FIELDS.includes("agentAddress"));
+  const set = saveDraft(SAVED, withEdit(NONE, SAVED, "agentAddress", " https://example.com "), LISTENER_FIELDS);
+  assert.equal(set.next.agentAddress, "https://example.com");
+  const cleared = saveDraft(set.next, withEdit(NONE, set.next, "agentAddress", ""), LISTENER_FIELDS);
+  assert.equal(cleared.next.agentAddress, null);
 });
 
 test("after a save of one section, the other edits and a refused value stay unsaved", () => {

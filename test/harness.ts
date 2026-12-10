@@ -93,6 +93,7 @@ export interface Failures {
   listProjects: boolean;
   providers: boolean;
   settingsRead: boolean;
+  workspace: boolean;
   send: boolean | Error;
 }
 
@@ -153,6 +154,7 @@ export function createHost() {
     listProjects: false,
     providers: false,
     notify: false,
+    workspace: false,
   };
   /**
    * While set, Paseo takes the named call and completes it only on `releaseSends` or
@@ -183,6 +185,7 @@ export function createHost() {
     providers: false,
     settingsRead: false,
     send: false,
+    workspace: false,
   };
   /** Projects in Paseo's list, besides those derived from workspaces. Order is creation order. */
   const projects = new Map<string, FakeProject>();
@@ -491,7 +494,22 @@ export function createHost() {
     },
     workspaces: {
       ref(id: string) {
-        return { id, archive: async () => archiveWorkspaceNow(id) };
+        return {
+          id,
+          archive: async () => archiveWorkspaceNow(id),
+          /**
+           * As Paseo 0.18.2's client `findWorkspace` (packages/client/src/daemon-client-core.ts:3101-3122):
+           * the workspace with exactly this ID, or null; its `projectId` is the project's ID, the same
+           * one an agent's placement names (session.ts:2523, :6426-6428).
+           */
+          async refresh() {
+            calls.push({ op: "workspace.refresh", id });
+            if (fail.workspace) throw new Error("workspace read failed");
+            if (hang.workspace) return new Promise<never>(() => {});
+            const ws = workspaces.get(id);
+            return ws ? { id: ws.id, projectId: ws.projectId, projectDisplayName: ws.projectName, archivedAt: ws.archivedAt } : null;
+          },
+        };
       },
     },
     projects: {

@@ -41,6 +41,9 @@ opens that run.
 | 2. Messages between projects | in addition [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way to the listener, and a protected network path from its proxy to the plugin's listener: on the same host or inside an encrypted tunnel, because the listener speaks plain HTTP ([details](docs/stage-2.md#the-path-to-the-listener)) | your projects run apart (separate containers or users) |
 | 3. Schedules created by agents | as stage 2, with stage 2 on | as stage 2 |
 
+Stage 2 tells the agents of projects with a pair rule how to use it ([details](docs/stage-2.md#what-agents-are-told));
+for Codex agents there this needs Codex 0.121.0 or later.
+
 If your agents share one user and Paseo's agent tools are open to them, those tools already cover much of what
 stages 2 and 3 do; stage 1 is useful either way. Plugin id `switchboard`, npm package `paseo-switchboard`.
 

@@ -1,6 +1,7 @@
 // The badge: spec #1 "Badge" and "Settings document", ticket #4. `agent.open.before` sets
 // SWITCHBOARD_BADGE = HMAC-SHA256 with the secret over `["badge", <agent ID>]` (JSON), hex (GLOSSARY
-// "Badge", ticket #132), only while stage 2 is on, and never waits for anything.
+// "Badge", ticket #132), only while stage 2 is on, and never waits for anything (only the agent instructions
+// may, with a pair rule: test/instructions.test.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";

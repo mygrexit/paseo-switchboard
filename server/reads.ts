@@ -84,6 +84,11 @@ export interface Reads {
   /** Paseo's project list as it answers. */
   projects(): Promise<Read<PaseoProject[]>>;
   /**
+   * The project ID of the workspace with exactly `workspaceId`, or null when Paseo does not know it; the
+   * same ID an agent's placement names (docs/agents/paseo-facts.md).
+   */
+  workspaceProject(workspaceId: string): Promise<Read<string | null>>;
+  /**
    * The project and provider lists for the settings screen, read at once, so that the screen offers
    * what the request path sees. Not read when either fails.
    */
@@ -201,6 +206,11 @@ export function createReads(deps: ReadsDeps): ReadsModule {
       }),
 
       projects: () => read(async () => (await within(paseo.projects.list(), time.paseoMs())).projects),
+
+      workspaceProject: (workspaceId) => read(async () => {
+        const found = await within(paseo.workspaces.ref(workspaceId).refresh(), time.paseoMs());
+        return found && found.id === workspaceId && typeof found.projectId === "string" && found.projectId !== "" ? found.projectId : null;
+      }),
 
       lists: () => read(async () => {
         const [{ projects }, { entries }] = await Promise.all([

@@ -121,6 +121,23 @@ decision, since it reports a create that happened; the owner may have deleted th
 HMAC-SHA256 with the secret over `["badge", <agent ID>]` (JSON), hex, handed to each agent as the environment
 variable `SWITCHBOARD_BADGE` while stage 2 is on.
 
+**Agent instructions**:
+A short text `agent.open.before` appends to the system prompt of an agent while stage 2 is on, for an interactive open
+in a workspace whose project an allowed pair rule starts or ends in: to message, only when the user asks, the projects
+of the allowed rules from that project by the name Paseo lists (a name Paseo lists for more than one project, one not on
+one line and one over 100 characters are left out); to reply and add `"done": true`, when the project is a target; and
+how to send (the address for agents, `$AGENT_VAULT_PROXY`, the headers with `$PASEO_AGENT_ID` and `$SWITCHBOARD_BADGE`)
+and what the answers mean. It names those variables, never their values. It is read when the agent opens (the settings,
+the workspace's project, Paseo's project list), each read under a 2 s limit; a read that fails or runs late leaves the
+text out, never the badge. The text is a hint only: every request is decided on its own, so a text out of date since the
+agent opened costs a 404 at most.
+
+**Address for agents**:
+The settings field `agentAddress`: the address agents send their requests to through Agent Vault, as the agent
+instructions name it; empty (null) means `http://` with the listen address (in brackets for IPv6) and port. Only a plain
+origin counts (`http` or `https`, a host, at most a port; no user, path, query or fragment); otherwise the instructions
+are left out.
+
 **Service token**:
 The token the shared Infisical service attaches to every request to the plugin, as `Authorization: Bearer
 <token>`. The plugin stores only its SHA-256 hash.

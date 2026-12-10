@@ -102,10 +102,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       stage2.keepPaseo(paseo);
       await Promise.all([stage1.turnAfter(event, paseo), stage2.turnAfter(event, paseo)]);
     }),
-    // No `await` in here: an agent's start never waits on the plugin.
+    // An agent's start waits on the plugin only for the agent instructions, at most `instructionsMs`.
     server.addHook("agent.open.before", async ({ request }, { paseo }) => {
       stage2.keepPaseo(paseo);
-      return stage2.openBefore(request);
+      return stage2.openBefore(request, paseo);
     }),
   ];
 
