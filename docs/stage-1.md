@@ -1,6 +1,14 @@
-# Stage 1: scheduled runs
+# Tidy up scheduled runs
 
-Stage 1 is on by default. How to enable a schedule is in the README, [Set up](../README.md#set-up).
+On by default. How to enable a schedule is in the README, [Set up](../README.md#set-up).
+
+## The word silent
+
+Paseo does not ask a run for `silent`; the schedule's prompt has to. A sentence like this does it: "If there is nothing
+new since the last run, reply with only the word silent." Without it every run is a report. The settings page asks
+whether a prompt has it once the last three or more runs of an enabled schedule all reported, and asks whether
+**Archive on finish** is still on once Paseo archived the last run before Switchboard read it (Paseo does not show that
+setting without the prompt, so Switchboard cannot read it).
 
 ## Answer protocol for scheduled runs
 
@@ -21,7 +29,7 @@ The push is built from fixed texts only; no other character of the answer reache
 project name ("Scheduled run" without one), and tapping it opens the run. Its body, for a report line in the
 format above, gives the count and the tags in the order given: `3 deadline reply` gives "3 new suggestions ·
 Deadline · Reply possible" (German: "3 neue Vorschläge · Frist · Antwort möglich"); `info` reads "FYI" ("zur
-Info"). Any other first line gives "New report" ("Neuer Bericht").
+Info"). Any other first line gives "New report from a scheduled run" ("Neuer Bericht eines geplanten Laufs").
 
 A push is sent at most once per run and never retried; a failed one is only logged. While one of your Paseo
 clients was active in the last three minutes, Paseo shows it there instead of on your phone.
@@ -29,10 +37,15 @@ clients was active in the last three minutes, Paseo shows it there instead of on
 ## What is never touched
 
 - Runs of schedules you did not enable, background agents and subagents.
-- Schedules without Switchboard's signed mark, as agent schedules: see [stage 3, the mark](stage-3.md#the-mark).
-- Runs that failed, were canceled, wait on a permission, are already archived, or have more than one turn (for
-  example because you already replied).
+- Schedules without Switchboard's signed mark, as agent schedules: see [schedules set by agents, the
+  mark](stage-3.md#the-mark).
+- Runs that failed, were canceled, wait on a permission, are already archived, or have more than one turn (for example
+  because you already replied).
 - Your projects' files on disk.
+
+Switchboard adds no label to runs: Paseo lets a plugin set labels only on agents it creates. Each run already carries
+Paseo's labels `paseo.schedule-id` and `paseo.schedule-run`, which find a schedule's runs (`paseo agent ls --label` from
+Paseo 0.20 on).
 
 ## Remaining windows
 
@@ -45,4 +58,5 @@ Paseo answers promptly:
   still gets its push or archive, and a reply you send then is archived with the run.
 - An agent that starts in a run's workspace right before the workspace is archived is not seen.
 
-A stage-2 reply has a window of its own; see [stage 2, `/reply`](stage-2.md#what-an-agent-can-send).
+A reply between projects has a window of its own; see [messages between projects,
+`/reply`](stage-2.md#what-an-agent-can-send).
