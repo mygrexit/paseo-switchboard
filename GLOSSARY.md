@@ -122,22 +122,22 @@ when the page opens, when the enabled schedules change and on Refresh. Per sched
 without its mark; the ID when it has none); its project, for an agent schedule the one its mark names, for any other the
 placement of its newest run, by the name Paseo lists (else the ID), none without a run; its rhythm in words (see Cadence
 in words); its last run, the newest run of the last 35 days with when it started and its result ("report" when its run
-record says reported, "nothing new" when it says archived, "running" while the run agent is running or starting,
-"error" while its status is error, else none), or else only the time Paseo gives as the last run; its next run, or
-"paused" or "finished" as Paseo's status says. An owner's schedule has a switch for being an enabled schedule and,
-while on, one for its push; an agent schedule has none (stage 3 decides) unless it is an enabled schedule, as after its
-push was switched off in its project's dialog: then it has both, so it can be removed. Enabled IDs that Paseo's list
-does not show are listed by ID with Remove. A list that cannot be read shows why, and the enabled schedules by ID; runs
-that cannot be read leave out projects and results. The schedule list never shows a prompt or a run's answer, and the
-RPC writes nothing. A run is an agent with `paseo.schedule-id`, not in the background and without
-`paseo.parent-agent-id`, as for stage 1.
+record says reported, "nothing new" when it says archived, "running" while the run agent is running or starting, "error"
+while its status is error, else none), or else only the time Paseo gives as the last run; its next run ("due" once its
+time has passed), or "paused" or "finished" as Paseo's status says. An owner's schedule has a switch for being an
+enabled schedule and, while on, one for its push; an agent schedule has none (stage 3 decides) unless it is an enabled
+schedule, as after its push was switched off in its project's dialog: then it has both, so it can be removed. Enabled
+IDs that Paseo's list does not show are listed by ID with Remove. A list that cannot be read shows why, and the enabled
+schedules by ID; runs that cannot be read leave out projects and results. The schedule list never shows a prompt or a
+run's answer, and the RPC writes nothing. Runs are those of **Run**.
 
 **Cadence in words**:
 A schedule's rhythm as the schedule list says it, for the common cron shapes of fixed minutes and hours: "daily at 9:00,
-12:00 and 17:00", "on weekdays at 8:00", "on weekends at …", "on Monday and Thursday at …", "monthly on day 1 at …",
-"on days 1 and 15 of each month at …", "every hour at :05", "every 15 minutes", "every 2 hours", "every minute"; an
-interval cadence as "every 30 minutes" or "every 2 hours"; any other cron expression as "cron <expression>". Times are
-in the schedule's time zone, named in brackets (UTC without one) unless it is the device's.
+12:00 and 17:00", "on weekdays at 8:00", "on weekends at …", "on Monday and Thursday at …", "monthly on day 1 at …", "on
+days 1 and 15 of each month at …", "every hour at :05", "every 15 minutes", "every 2 hours", "every minute" (a step only
+when it divides the hour or the day, since cron starts it again at each); an interval cadence as "every 30 minutes" or
+"every 2 hours"; any other cron expression as "cron <expression>". Times are in the schedule's time zone, named in
+brackets (UTC without one) unless it is the device's.
 
 ## Stages 2 and 3: requests
 
