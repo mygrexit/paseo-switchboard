@@ -11,6 +11,7 @@ import {
   type PairRule,
   type Settings,
 } from "../shared/settings";
+import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
 import type { ThreadRow } from "../shared/rpc";
 import type { Tone } from "./visuals";
 
@@ -324,34 +325,89 @@ export function pairRuleState(
   return { tone: "success", label: "Active", reason: null };
 }
 
-/** The projects of a thread in the overview: by the name Paseo lists, else by ID. */
-export function threadLabel(row: ThreadRow): string {
-  return `${row.fromProject.name ?? row.fromProject.id} → ${row.toProject.name ?? row.toProject.id}`;
+/** The threads screen's texts (GLOSSARY "Threads screen"), resolved in the Paseo app's language; English only. */
+export const threadTexts = defineTranslations({
+  resources: {
+    en: {
+      screen: {
+        title: "Switchboard threads",
+        open: "Open threads",
+        noneOpen: "No open threads in the last 7 days.",
+        finished_one: "{{count}} finished thread",
+        finished_other: "{{count}} finished threads",
+        show: "Show",
+        hide: "Hide",
+        unread: "The threads could not be read.",
+        readAgain: "Read the threads again",
+        refresh: "Refresh",
+        openChat: "Open the chat of {{title}}",
+      },
+      row: {
+        untitled: "(no title)",
+        route: "{{from}} → {{to}}",
+        minutesAgo: "{{count}} min ago",
+        hoursAgo: "{{count}} h ago",
+        daysAgo_one: "{{count}} day ago",
+        daysAgo_other: "{{count}} days ago",
+        repliesLeft_zero: "no replies left",
+        repliesLeft_one: "{{count}} reply left",
+        repliesLeft_other: "{{count}} replies left",
+        markedDone: "marked done",
+        senderArchived: "sender archived",
+        senderGone: "sender gone",
+        senderUnknown: "sender unknown",
+      },
+      state: { working: "Working", waiting: "Waiting", done: "Done", error: "Error", archived: "Archived" },
+    },
+  },
+});
+
+/** The threads screen's texts resolved in the app's language: the `t` of `useTranslation(threadTexts)`. */
+export type ThreadSay = ReturnType<typeof useTranslation<(typeof threadTexts.resources)["en"]>>["t"];
+
+/** A thread is finished once its message agent is archived or its record is done; else it is open. */
+const finished = (row: ThreadRow): boolean => row.state === "archived" || row.done;
+
+/** The threads as the screen lists them, newest first: the open ones, those in error first, and the finished ones. */
+export function threadGroups(rows: readonly ThreadRow[]): { open: ThreadRow[]; finished: ThreadRow[] } {
+  const newest = [...rows].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  const open = newest.filter((row) => !finished(row));
+  return {
+    open: [...open.filter((row) => row.state === "error"), ...open.filter((row) => row.state !== "error")],
+    finished: newest.filter(finished),
+  };
 }
 
-const THREAD_PILLS: Record<ThreadRow["state"], { tone: Tone; label: string }> = {
-  working: { tone: "success", label: "Working" },
-  waiting: { tone: "warning", label: "Waiting" },
-  done: { tone: "success", label: "Done" },
-  error: { tone: "danger", label: "Error" },
-  archived: { tone: "muted", label: "Archived" },
+const THREAD_TONES: Record<ThreadRow["state"], Tone> = {
+  working: "success",
+  waiting: "warning",
+  done: "success",
+  error: "danger",
+  archived: "muted",
 };
 
-/** The pill of a message agent's state in the overview. */
-export const threadPill = (state: ThreadRow["state"]): { tone: Tone; label: string } => THREAD_PILLS[state];
-
 /** How long ago `created` was at `now`, in whole minutes, hours or days. */
-function ago(created: string, now: Date): string {
+function ago(created: string, now: Date, say: ThreadSay): string {
   const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(created)) / 60_000));
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ago`;
-  return `${Math.floor(minutes / (24 * 60))} days ago`;
+  if (minutes < 60) return say("row.minutesAgo", { count: minutes });
+  if (minutes < 24 * 60) return say("row.hoursAgo", { count: Math.floor(minutes / 60) });
+  return say("row.daysAgo", { count: Math.floor(minutes / (24 * 60)) });
 }
 
-/** A thread's hint: its age, the replies left, done unless the pill says it, and the origin agent unless open. */
-export function threadHint(row: ThreadRow, now: Date): string {
-  const left = row.repliesLeft === 0 ? "no replies left" : `${row.repliesLeft} ${row.repliesLeft === 1 ? "reply" : "replies"} left`;
-  const done = row.done && row.state !== "done" ? ", marked done" : "";
-  const origin = row.origin === "open" ? "" : `, sender ${row.origin}`;
-  return `Started ${ago(row.created, now)}, ${left}${done}${origin}.`;
+const SENDER = { archived: "row.senderArchived", gone: "row.senderGone", unknown: "row.senderUnknown" } as const;
+
+/**
+ * One thread on the screen: its title, its two projects (by name, else by ID), the pill of its message agent's state,
+ * and a hint with its age, the replies left, done unless the pill says it, and the origin agent unless open.
+ */
+export function threadView(row: ThreadRow, now: Date, say: ThreadSay): { heading: string; route: string; hint: string; pill: { tone: Tone; label: string } } {
+  const hint = [ago(row.created, now, say), say("row.repliesLeft", { count: row.repliesLeft })];
+  if (row.done && row.state !== "done") hint.push(say("row.markedDone"));
+  if (row.origin !== "open") hint.push(say(SENDER[row.origin]));
+  return {
+    heading: row.title ?? say("row.untitled"),
+    route: say("row.route", { from: row.fromProject.name ?? row.fromProject.id, to: row.toProject.name ?? row.toProject.id }),
+    hint: hint.join(" · "),
+    pill: { tone: THREAD_TONES[row.state], label: say(`state.${row.state}`) },
+  };
 }

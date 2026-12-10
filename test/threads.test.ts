@@ -1,6 +1,6 @@
-// The thread overview: GLOSSARY "Thread overview". The RPC `switchboard.threads` lists the threads of the
+// The threads screen's read: GLOSSARY "Threads screen". The RPC `switchboard.threads` lists the threads of the
 // last 7 days, newest first: every agent Paseo lists (archived ones too) created within the thread lifetime
-// and one hour more, whose thread record verifies for it, with its projects, age, replies left, done, the
+// and one hour more, whose thread record verifies for it, with its title, projects, age, replies left, done, the
 // state of the message agent and of its origin agent. It reads only, and never returns a text.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -30,7 +30,7 @@ async function ready(t: TestContext) {
     "x-switchboard-badge": badgeOf(host, agentId),
   });
   const thread = async (): Promise<string> => {
-    const answer = await send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "Secret invoice text" }) });
+    const answer = await send(port, { headers: headers("agent-1"), body: JSON.stringify({ to: "Beta", subject: "Invoice check", text: "Secret invoice text" }) });
     assert.equal(answer.status, 202);
     return JSON.parse(answer.body).thread;
   };
@@ -42,13 +42,14 @@ async function ready(t: TestContext) {
   return { host, time, thread, reply, threads };
 }
 
-test("a new thread is listed with its projects, age, replies left, and both agents' states; never its text", async (t) => {
+test("a new thread is listed with its title, projects, age, replies left, and both agents' states; never its text", async (t) => {
   const { host, thread, threads } = await ready(t);
   const holder = await thread();
   const rows = await threads();
   assert.deepEqual(rows, [
     {
       agentId: holder,
+      title: "Alpha: Invoice check",
       fromProject: { id: ALPHA.projectId, name: "Alpha" },
       toProject: { id: BETA.projectId, name: "Beta" },
       fromAgent: "agent-1",
@@ -98,6 +99,15 @@ test("the origin agent's state: archived, gone when Paseo no longer knows it, un
   assert.equal((await threads())[0]!.origin, "archived");
   host.agents.delete("agent-1");
   assert.equal((await threads())[0]!.origin, "gone");
+});
+
+test("the title is the message agent's title as Paseo holds it now, or null without one", async (t) => {
+  const { host, thread, threads } = await ready(t);
+  const holder = await thread();
+  host.agents.get(holder)!.title = "Renamed by the owner";
+  assert.equal((await threads())[0]!.title, "Renamed by the owner");
+  host.agents.get(holder)!.title = null;
+  assert.equal((await threads())[0]!.title, null);
 });
 
 test("a project Paseo no longer lists is named by its ID only", async (t) => {

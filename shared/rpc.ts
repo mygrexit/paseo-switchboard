@@ -102,13 +102,13 @@ export const pairNotesRpc = defineRpc({
 });
 export type PairNotes = z.output<typeof pairNotesRpc.output>["rules"];
 
-/** A message agent's state in the thread overview (GLOSSARY "Thread overview"). */
+/** A message agent's state on the threads screen (GLOSSARY "Threads screen"). */
 export const THREAD_STATES = ["working", "waiting", "done", "error", "archived"] as const;
-/** An origin agent's state in the thread overview. */
+/** An origin agent's state on the threads screen. */
 export const ORIGIN_STATES = ["open", "archived", "gone", "unknown"] as const;
 
 /**
- * The thread overview (GLOSSARY "Thread overview"): the threads of the last 7 days, newest first, each with
+ * The threads screen's read (GLOSSARY "Threads screen"): the threads of the last 7 days, newest first, each with
  * its message agent, projects (a name only while Paseo lists the project), origin agent, the record's
  * creation time, the replies left, whether it is done, and both agents' states. Never a message or reply
  * text. Fails when Paseo's agent list cannot be read completely or the private folder cannot be used.
@@ -120,6 +120,7 @@ export const threadsRpc = defineRpc({
     threads: z.array(
       z.object({
         agentId: z.string(),
+        title: z.string().nullable(),
         fromProject: z.object({ id: z.string(), name: z.string().nullable() }),
         toProject: z.object({ id: z.string(), name: z.string().nullable() }),
         fromAgent: z.string(),

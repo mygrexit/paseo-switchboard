@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useState } from "react";
+import { Pressable, View } from "react-native";
+import { useRpc, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { Icon, Loading, ScrollView, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
+import { threadsRpc, type ThreadRow } from "../shared/rpc";
+import { threadGroups, threadTexts, threadView, type ThreadSay } from "./draft";
+import { StatusPill } from "./visuals";
+
+/** The screen's ID: the sidebar row and the command center entry open it. */
+export const THREADS_SCREEN = "threads";
+
+type Threads = { state: "reading" } | { state: "read"; rows: ThreadRow[] } | { state: "failed"; error: string };
+
+/** The threads of the last 7 days, read on mount and on `refresh`. A failed read shows no rows. */
+function useThreads(): { threads: Threads; refresh(): void } {
+  const fetchThreads = useRpc(threadsRpc);
+  const [threads, setThreads] = useState<Threads>({ state: "reading" });
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let current = true;
+    fetchThreads({}).then(
+      (result) => {
+        if (current) setThreads({ state: "read", rows: result.threads });
+      },
+      (e: unknown) => {
+        if (current) setThreads({ state: "failed", error: e instanceof Error ? e.message : String(e) });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [fetchThreads, round]);
+  const refresh = useCallback(() => setRound((r) => r + 1), []);
+  return { threads, refresh };
+}
+
+/** One thread: title, projects and hint, the state's pill, and, where the app offers it, a press that opens its agent. */
+function ThreadItem({ row, now, say, theme, navigation }: { row: ThreadRow; now: Date; say: ThreadSay } & Pick<PluginScreenProps, "theme" | "navigation">) {
+  const view = threadView(row, now, say);
+  const item = (
+    <SettingsRow label={view.heading} hint={`${view.route} · ${view.hint}`}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <StatusPill tone={view.pill.tone} label={view.pill.label} theme={theme} />
+        {navigation ? <Icon name="ChevronRight" size={16} color={theme.colors.foregroundMuted} /> : null}
+      </View>
+    </SettingsRow>
+  );
+  if (!navigation) return item;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={say("screen.openChat", { title: view.heading })}
+      onPress={() => navigation.openAgent({ agentId: row.agentId })}
+    >
+      {item}
+    </Pressable>
+  );
+}
+
+/** The threads screen (GLOSSARY "Threads screen"): open threads, then the finished ones behind a toggle. */
+export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
+  const { t: say } = useTranslation(threadTexts);
+  const { threads, refresh } = useThreads();
+  const [showFinished, setShowFinished] = useState(false);
+  if (threads.state === "reading") return <Loading />;
+  const now = new Date();
+  const groups = threadGroups(threads.state === "read" ? threads.rows : []);
+  const item = (row: ThreadRow) => <ThreadItem key={row.agentId} row={row} now={now} say={say} theme={theme} navigation={navigation} />;
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <SettingsSection title={say("screen.open")}>
+        <SettingsCard>
+          {threads.state === "failed" ? <SettingsRow label={say("screen.unread")} error={threads.error} /> : null}
+          {threads.state === "read" && groups.open.length === 0 ? <SettingsRow label={say("screen.noneOpen")} /> : null}
+          {groups.open.map(item)}
+          <SettingsAction label={say("screen.readAgain")} actionLabel={say("screen.refresh")} onPress={refresh} />
+        </SettingsCard>
+      </SettingsSection>
+      {groups.finished.length > 0 ? (
+        <SettingsSection title={say("screen.finished", { count: groups.finished.length })}>
+          <SettingsCard>
+            <SettingsAction
+              label={say("screen.finished", { count: groups.finished.length })}
+              actionLabel={showFinished ? say("screen.hide") : say("screen.show")}
+              onPress={() => setShowFinished((shown) => !shown)}
+            />
+            {showFinished ? groups.finished.map(item) : null}
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
+    </ScrollView>
+  );
+}
