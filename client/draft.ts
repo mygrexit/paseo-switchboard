@@ -365,8 +365,8 @@ export const threadTexts = defineTranslations({
 /** The threads screen's texts resolved in the app's language: the `t` of `useTranslation(threadTexts)`. */
 export type ThreadSay = ReturnType<typeof useTranslation<(typeof threadTexts.resources)["en"]>>["t"];
 
-/** A thread is finished once its message agent is archived or its record is done; else it is open. */
-const finished = (row: ThreadRow): boolean => row.state === "archived" || row.done;
+/** A thread is finished once its message agent is archived, or at rest with its record done; else it is open. */
+const finished = (row: ThreadRow): boolean => row.state === "archived" || row.state === "done";
 
 /** The threads as the screen lists them, newest first: the open ones, those in error first, and the finished ones. */
 export function threadGroups(rows: readonly ThreadRow[]): { open: ThreadRow[]; finished: ThreadRow[] } {

@@ -2,7 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { threadTexts } from "./client/draft";
 import { SettingsScreen } from "./client/settings-screen";
 import { ThreadsSidebarRow } from "./client/threads-entry";
-import { THREADS_SCREEN, ThreadsScreen } from "./client/threads-screen";
+import { THREADS_ICON, THREADS_SCREEN, ThreadsScreen } from "./client/threads-screen";
 
 const SETTINGS_SCREEN = "settings";
 
@@ -17,7 +17,7 @@ export default function contribute(client: PluginClientContext) {
     id: THREADS_SCREEN,
     context: "global",
     title,
-    icon: "Radio",
+    icon: THREADS_ICON,
     keywords: ["switchboard", "threads", "messages"],
     onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),
   });

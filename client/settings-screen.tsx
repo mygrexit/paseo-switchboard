@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
-import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useRpc, useSettings, useTranslation, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
   Loading,
   SettingsAction,
@@ -13,6 +13,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { seenSchedulesRpc } from "../shared/rpc";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
+import { threadTexts } from "./draft";
 import { latest, SCHEDULE_LIST_UNREAD } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
@@ -61,9 +62,9 @@ function useSeenSchedules(): { ids: string[]; error: string | null; refresh(): v
   return { ids, error, refresh };
 }
 
-const THREADS_NOTE =
-  'The threads of the last 7 days, with a way to open each chat: open "Switchboard threads" at the foot of the ' +
-  "sidebar or from the command center.";
+const threadsNote = (title: string) =>
+  `The threads of the last 7 days, each of which opens its chat: open "${title}" at the foot of the sidebar or from ` +
+  "the command center.";
 
 const UNLISTED_NOTE = "Paseo does not list this schedule";
 
@@ -202,14 +203,18 @@ function Schedules() {
   );
 }
 
-/** Where the threads are, while stage 2 is on; the settings page cannot open their screen (GLOSSARY "Threads screen"). */
+/**
+ * Where the threads are, while stage 2 is on: the settings page cannot open their screen (GLOSSARY "Threads screen").
+ */
 function ThreadsNote() {
   const page = usePage();
+  const { t } = useTranslation(threadTexts);
   if (!page.values.stage2Enabled) return null;
+  const title = t("screen.title");
   return (
     <SettingsSection title="Threads">
       <SettingsCard>
-        <SettingsRow label="Switchboard threads" hint={THREADS_NOTE} />
+        <SettingsRow label={title} hint={threadsNote(title)} />
       </SettingsCard>
     </SettingsSection>
   );
