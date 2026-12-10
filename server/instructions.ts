@@ -1,7 +1,7 @@
 // The agent instructions (GLOSSARY "Agent instructions"): the text `agent.open.before` appends to the
-// system prompt of an agent in a project that an allowed pair rule starts or ends in. It only tells the
-// agent how to use Switchboard; every request is still decided on its own, so a text that is out of date
-// (pairs changed since the agent opened) costs a 404 at most.
+// system prompt of an agent in a project that an allowed pair rule starts or ends in, or that allows
+// schedules set by agents. It only tells the agent how to use Switchboard; every request is still decided
+// on its own, so a text that is out of date (pairs changed since the agent opened) costs a 404 at most.
 import { agentUrl, pairRule, stage3Rules, type Settings } from "../shared/settings";
 import type { PaseoProject, Reads } from "./reads";
 import { instructionsText, oneLine } from "./texts";
