@@ -20,6 +20,7 @@ export type DoneReason =
   | "no-store"
   | "agent-gone"
   | "archived"
+  | "busy"
   | "no-thread"
   | "switch-off"
   | "plugin-stopped"
@@ -48,7 +49,7 @@ export interface DoneDecisionDeps {
 const keep = (reason: DoneReason): DoneDecision => ({ archive: false, reason, quiet: QUIET.has(reason) });
 
 /**
- * Archive when done, decided now: the turn completed; the agent, read again, open and holding a thread
+ * Archive when done, decided now: the turn completed; the agent, read again, open, idle and holding a thread
  * record that verifies for it, placed in the record's target project; then the settings: valid, stage 2
  * on, the record's pair allowed by its one rule, and that rule's switch on. An agent whose snapshot in
  * the event holds no such record is left alone without a read. Premise: a message agent's thread record
@@ -67,6 +68,9 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   if (now.state === "unread") return { archive: false, reason: "agent-unreadable", quiet: false, error: now.error };
   if (now.state === "unknown") return keep("agent-gone");
   if (now.state === "archived") return keep("archived");
+  // Paseo sets an agent idle before it reports the turn's end; anything else means a next turn (a message
+  // queued behind this one) or an error, and archiving would end it.
+  if (now.agent.status !== "idle") return keep("busy");
   const record = verifyThread(secret, agentId, now.metadata[THREAD_KEY]);
   if (record === null) return keep("no-thread");
   if (now.project?.id !== record.toProject) return keep("thread-elsewhere");

@@ -147,6 +147,35 @@ test("an archived message agent is not archived again", async (t) => {
   assert.deepEqual(archived(host), []);
 });
 
+test("a message agent whose next turn already runs when it is read again stays open", async (t) => {
+  // A message the owner or a delivery queued behind the turn starts the next one before Switchboard reads
+  // the agent; archiving it then would end that turn.
+  const { host, thread, reply, turnEnds } = await ready(t);
+  const holder = await thread();
+  await reply(holder);
+  const event = turnAfter(host.agents.get(holder)!);
+  host.agents.get(holder)!.running = true;
+  await host.fire("agent.turn.after", event);
+  assert.deepEqual(archived(host), []);
+  host.agents.get(holder)!.running = false;
+  await turnEnds(holder);
+  assert.deepEqual(archived(host), [holder], "archived once a later turn completed and it rests");
+});
+
+test("an agent read that fails keeps the message agent open and logs the error", async (t) => {
+  const { host, thread, turnEnds } = await ready(t);
+  const holder = await thread();
+  const before = host.logs.length;
+  host.fail.refresh = Object.assign(new Error("refresh failed"), { code: "ECONNRESET" });
+  await turnEnds(holder);
+  host.fail.refresh = false;
+  assert.deepEqual(archived(host), []);
+  // Stage 1 reads the agent too and logs its own line; only stage 2's line is looked at here.
+  const lines = host.logs.slice(before).filter((line) => line.includes("message agent"));
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.ok(lines[0]!.includes(holder) && lines[0]!.includes("error (ECONNRESET)"), lines[0]);
+});
+
 test("a settings read that fails keeps the message agent open", async (t) => {
   const { host, thread, turnEnds } = await ready(t);
   const holder = await thread();

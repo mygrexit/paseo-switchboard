@@ -143,7 +143,9 @@ export function createStage2(deps: Stage2Deps) {
   function doneLine(agentId: string, result: DoneResult): string | null {
     if (result.kind === "archived") return doneText.archived(agentId);
     if (result.kind === "failed") return doneText.archiveFailed(agentId, result.error);
-    return result.decided.quiet ? null : doneText.kept(agentId, result.decided.reason);
+    const { decided } = result;
+    if (decided.reason === "agent-unreadable") return doneText.agentUnread(agentId, decided.error);
+    return decided.quiet ? null : doneText.kept(agentId, decided.reason);
   }
 
   /**

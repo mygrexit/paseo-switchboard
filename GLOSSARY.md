@@ -157,8 +157,8 @@ queued send.
 
 **Pair rule**:
 An entry `{ fromProject, toProject, provider, model, mode, archiveWhenDone }` of the settings list `pairs`, by
-project ID; `mode` is `plan` unless set, `archiveWhenDone` off (see Archive when done). It allows its **pair**, the two projects in order (from → to), and sets provider, model and
-mode of the message agent. A pair is always two projects, never a provider and a mode. A pair is
+project ID; `mode` is `plan` unless set, `archiveWhenDone` off (see Archive when done). It allows its **pair**,
+the two projects in order (from → to), and sets provider, model and mode of the message agent. A pair is always two projects, never a provider and a mode. A pair is
 allowed only by exactly one complete rule (no empty field, no `/` in the provider); two rules for the same pair
 allow nothing. A pair within one project also needs that project's own-project switch.
 
@@ -218,10 +218,10 @@ exact ID, the reply is counted and dropped and the answer is still `202`.
 A pair rule's switch `archiveWhenDone`, off by default; only the value `true` counts, any other value is off and
 leaves the rest of the settings valid. While on, a message agent of that pair is archived once a turn of it
 completed, after its reply or without one. It is decided when Paseo reports the turn's end: the agent read again
-must be open, hold a thread record that verifies for it and be placed in the record's `toProject`; then the
-settings, read last: stage 2 on, the pair allowed by its one rule, and that rule's switch on. An agent whose
-snapshot in Paseo's report holds no such record is not read at all. A failed or canceled turn leaves the agent
-open. The archive keeps the thread record: an agent the owner opens again may still reply within the thread's
+must be open and idle (a next turn already running keeps it open), hold a thread record that verifies for it and
+be placed in the record's `toProject`; then the settings, read last: stage 2 on, the pair allowed by its one rule,
+and that rule's switch on. An agent whose snapshot in Paseo's report holds no such record is not read at all. A
+failed or canceled turn leaves the agent open. The archive keeps the thread record: an agent the owner opens again may still reply within the thread's
 limits, and its next completed turn archives it again.
 
 ### Stage 3: agent schedules

@@ -170,8 +170,9 @@ export const stage2Text = {
 /** Archive when done: what became of a message agent whose turn ended; `reason` is one of its fixed words. */
 export const doneText = {
   archived: (agentId: string) => `${PREFIX} message agent ${agentId}: archived, its turn is done`,
-  kept: (agentId: string, reason: DoneReason | "agent-unreadable") =>
-    `${PREFIX} message agent ${agentId}: not archived when done (${reason})`,
+  kept: (agentId: string, reason: DoneReason) => `${PREFIX} message agent ${agentId}: not archived when done (${reason})`,
+  agentUnread: (agentId: string, error: unknown) =>
+    `${PREFIX} message agent ${agentId}: not archived when done, it could not be read again: ${failureOf(error)}`,
   archiveFailed: (agentId: string, error: unknown) =>
     `${PREFIX} message agent ${agentId}: the archive when done failed and is not retried: ${failureOf(error)}`,
   unexpected: (agentId: string, error: unknown) => `${PREFIX} archive when done stopped for agent ${agentId}: ${failureOf(error)}`,
