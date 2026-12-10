@@ -8,16 +8,31 @@ import type { Reads } from "./reads";
 import { RUN_RECORD_KEY, runScheduleOf } from "./run-decision";
 import { working } from "./threads";
 
+/** How many of a schedule's newest runs give their results. */
+const RECENT = 5;
+
 /** How far back the newest run of a schedule is looked for. */
 export const RUNS_BACK_MS = 35 * 24 * 60 * 60 * 1000;
 
 type Entry = Extract<Awaited<ReturnType<Reads["recentAgents"]>>, { ok: true }>["value"][number];
 
-/** A run's result: its run record's outcome, else what its agent does now; null when neither says. */
+/**
+ * Whether a run Switchboard skipped was archived when it wrote the record at `at`: archived before it read the run, as
+ * Paseo does with "Archive on finish" on. A run skipped for another reason and archived later is not.
+ */
+function archivedBefore(archivedAt: string | null | undefined, at: unknown): boolean {
+  if (archivedAt == null || typeof at !== "string") return false;
+  const archived = Date.parse(archivedAt);
+  const recorded = Date.parse(at);
+  return Number.isFinite(archived) && Number.isFinite(recorded) && archived <= recorded;
+}
+
+/** A run's result: its run record's outcome (with whether it is archived), else what its agent does now; else null. */
 function resultOf(agent: Entry["agent"]): ScheduleRun["result"] {
-  const record = agent.metadata?.[RUN_RECORD_KEY] as { outcome?: unknown } | undefined;
+  const record = agent.metadata?.[RUN_RECORD_KEY] as { outcome?: unknown; at?: unknown } | undefined;
   if (record?.outcome === "reported") return "report";
   if (record?.outcome === "archived") return "nothing";
+  if (record?.outcome === "skipped" && archivedBefore(agent.archivedAt, record.at)) return "unchecked";
   if (working(agent)) return "running";
   if (agent.status === "error") return "error";
   return null;
@@ -38,17 +53,20 @@ export async function readScheduleList(
     reads.projects(),
   ]);
   const nameOf = (id: string) => (projects.ok ? (projects.value.find((p) => p.projectId === id)?.projectDisplayName ?? null) : null);
-  // The newest run of each schedule: the list comes newest first.
-  const newest = new Map<string, Entry>();
+  // The newest runs of each schedule, at most `RECENT` of them: the list comes newest first.
+  const runs = new Map<string, Entry[]>();
   for (const entry of agents.ok ? agents.value : []) {
     const id = runScheduleOf(entry.agent);
-    if (id !== null && !newest.has(id)) newest.set(id, entry);
+    if (id === null) continue;
+    const of = runs.get(id) ?? [];
+    if (of.length < RECENT) runs.set(id, [...of, entry]);
   }
   const runsError = agents.ok ? null : agents.error;
   if (!listed.ok) return { listed: false, runsRead: agents.ok, schedules: [], lsFailed: listed.why, runsError };
   const schedules = [...listed.rows.values()].map((row): ScheduleListRow => {
     const marked = secret === null ? null : agentScheduleOf(secret, row);
-    const run = newest.get(row.id);
+    const recent = runs.get(row.id) ?? [];
+    const run = recent[0];
     const projectId = marked?.projectId ?? run?.project?.projectKey ?? null;
     return {
       id: row.id,
@@ -60,6 +78,7 @@ export async function readScheduleList(
       everyMs: row.everyMs,
       status: row.status,
       nextRunAt: row.nextRunAt,
+      recent: recent.map((entry) => resultOf(entry.agent)),
       lastRun:
         run !== undefined
           ? { at: run.agent.createdAt, result: resultOf(run.agent) }

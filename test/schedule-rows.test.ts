@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
-import { cadenceInWords, scheduleTexts, scheduleView, unlistedIds, type ScheduleSay } from "../client/draft";
+import { cadenceInWords, scheduleDoubt, scheduleTexts, scheduleView, scheduleEnabled, unlistedIds, type ScheduleSay } from "../client/draft";
 
 const BERLIN = "Europe/Berlin";
 
@@ -22,6 +22,7 @@ const ROW: ScheduleListRow = {
   status: "active",
   nextRunAt: "2026-12-05T16:00:00.000Z",
   lastRun: { at: "2026-12-05T11:00:00.000Z", result: "report" },
+  recent: ["report"],
 };
 const NOW = new Date("2026-12-05T13:00:00.000Z");
 
@@ -87,14 +88,14 @@ test("the time zone in brackets unless it is the device's, UTC without one; not 
 
 test("a row: the name and the project, the rhythm, the last run with its result and the next run", () => {
   assert.deepEqual(scheduleView(ROW, NOW, BERLIN, say), {
-    heading: "hauskauf lagebericht · Alpha",
+    heading: "hauskauf lagebericht · in Alpha",
     hint: "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · next run in 3 h",
   });
 });
 
 test("a row's heading: the ID without a name, the project's ID without its name, no project without one", () => {
-  assert.equal(scheduleView({ ...ROW, name: null }, NOW, BERLIN, say).heading, "0a1b2c3d · Alpha");
-  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "hauskauf lagebericht · prj_b");
+  assert.equal(scheduleView({ ...ROW, name: null }, NOW, BERLIN, say).heading, "0a1b2c3d · in Alpha");
+  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "hauskauf lagebericht · in prj_b");
   assert.equal(scheduleView({ ...ROW, project: null }, NOW, BERLIN, say).heading, "hauskauf lagebericht");
 });
 
@@ -114,10 +115,10 @@ test("a row's next run: in minutes, hours or days; paused or finished as Paseo's
   assert.equal(next({ nextRunAt: "2026-12-05T13:20:00.000Z" }), "next run in 20 min");
   assert.equal(next({ nextRunAt: "2026-12-06T14:00:00.000Z" }), "next run in 1 day");
   assert.equal(next({ nextRunAt: "2026-12-05T12:59:00.000Z" }), "next run due");
-  assert.equal(next({ status: "paused" }), "paused");
-  assert.equal(next({ status: "completed", nextRunAt: null }), "finished");
+  assert.equal(next({ status: "paused" }), "schedule paused");
+  assert.equal(next({ status: "completed", nextRunAt: null }), "schedule finished");
   assert.equal(next({ nextRunAt: null }), "");
-  assert.equal(next({ agent: true }), "next run in 3 h · created by an agent");
+  assert.equal(next({ agent: true }), "next run in 3 h · set up by an agent");
 });
 
 test("a row without a rhythm Switchboard can tell leaves it out", () => {
@@ -127,4 +128,50 @@ test("a row without a rhythm Switchboard can tell leaves it out", () => {
 
 test("the enabled IDs Paseo's list does not show, each once, in the settings' order; blank IDs left out", () => {
   assert.deepEqual(unlistedIds(["b", "0a1b2c3d", "Daily build check", "b", " "], [ROW]), ["b", "Daily build check"]);
+});
+
+test("a doubt about silent once an enabled schedule's last three or more runs all reported", () => {
+  const doubt = "The last 3 runs all reported. Does the prompt ask for silent when there is nothing new?";
+  assert.equal(scheduleDoubt(["report", "report", "report"], true, say), doubt);
+  assert.equal(scheduleDoubt(["report", "report", "report", "report", "report"], true, say)?.startsWith("The last 5 runs"), true);
+  assert.equal(scheduleDoubt(["report", "report"], true, say), null);
+  assert.equal(scheduleDoubt(["report", "nothing", "report"], true, say), null);
+  assert.equal(scheduleDoubt(["report", "report", "running"], true, say), null);
+  assert.equal(scheduleDoubt(["report", "report", "report"], false, say), null);
+});
+
+test("a doubt about Archive on finish when the last run was archived before Switchboard read it", () => {
+  const doubt = scheduleDoubt(["unchecked", "report", "report", "report"], true, say);
+  assert.equal(doubt, 'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule in Paseo? Turn it off.');
+  assert.equal(scheduleDoubt(["report", "unchecked"], true, say), null);
+  assert.equal(scheduleDoubt(["unchecked"], false, say), null);
+});
+
+test("a run archived before Switchboard read it says so", () => {
+  const last = scheduleView({ ...ROW, lastRun: { at: "2026-12-05T12:55:00.000Z", result: "unchecked" } }, NOW, BERLIN, say).hint;
+  assert.equal(last.split(" · ")[1], "last run 5 min ago: archived before Switchboard read it");
+});
+
+test("a schedule is enabled when the owner switched it on, or when it is an agent schedule of a project that allows them", () => {
+  type Settings = Parameters<typeof scheduleEnabled>[0];
+  const rules = (enabled: boolean) => ({ enabled, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] });
+  const values: Settings = {
+    schedules: [{ scheduleId: ROW.id, push: true }],
+    pushLanguage: "en",
+    stage2Enabled: true,
+    listenAddress: null,
+    listenPort: null,
+    agentAddress: null,
+    allowSameProject: {},
+    pairs: [],
+    rateLimitPerHour: 6,
+    agentSchedules: { [ROW.project!.id]: rules(true), prj_b: rules(false) },
+  };
+  const agent = { ...ROW, id: "agent1", agent: true };
+  assert.equal(scheduleEnabled(values, ROW), true);
+  assert.equal(scheduleEnabled(values, { ...ROW, id: "other" }), false);
+  assert.equal(scheduleEnabled(values, agent), true);
+  assert.equal(scheduleEnabled(values, { ...agent, project: { id: "prj_b", name: "B" } }), false);
+  assert.equal(scheduleEnabled({ ...values, stage2Enabled: false }, agent), false);
+  assert.equal(scheduleEnabled(values, { ...agent, project: null }), false);
 });

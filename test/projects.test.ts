@@ -82,10 +82,10 @@ test("the summary names the targets, the projects it receives from, the own-proj
   const names: Record<string, string> = { [ALPHA]: "Alpha", [BETA]: "Beta", [GAMMA]: "Gamma" };
   const name = (id: string) => names[id] ?? `unknown project ${id}`;
   const settings = { ...SAVED, pairs: [pair(ALPHA, GAMMA), pair(ALPHA, BETA), pair(BETA, ALPHA), pair(ALPHA, ALPHA)] };
-  assert.equal(projectSummary(settings, ALPHA, name, 1), "may message Beta, Gamma · receives from Beta · own project on · schedules on, 1 of 3");
+  assert.equal(projectSummary(settings, ALPHA, name, 1), "may message Beta, Gamma · receives from Beta · within the project on · schedules set by agents on, 1 of at most 3");
   assert.equal(
     projectSummary({ ...SAVED, pairs: [], allowSameProject: {}, agentSchedules: {} }, GAMMA, name, 0),
-    "may message no project · receives from no project · own project off · schedules off, 0 of 3",
+    "may message no project · receives from no project · within the project off · schedules set by agents off, 0 of at most 3",
   );
 });
 

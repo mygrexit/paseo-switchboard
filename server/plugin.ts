@@ -8,6 +8,7 @@ import {
   listsRpc,
   pairNotesRpc,
   schedulesRpc,
+  instructionsRpc,
   setTokenRpc,
   threadsRpc,
   tokenStatusRpc,
@@ -23,6 +24,7 @@ import { createReads, type Reads, type ReadTime } from "./reads";
 import { createStage1 } from "./stage1";
 import { createStage2 } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
+import { instructionsFor } from "./instructions";
 import { readScheduleList } from "./schedule-list";
 import { readThreads } from "./threads";
 import { carriesScreenText, listenerStatusText, log, pairNoteText, rpcError, rpcText, stage2Text, type ScreenText } from "./texts";
@@ -193,6 +195,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (lsFailed !== null) log(rpcText.cliFailed(schedulesRpc.name, "ls", lsFailed));
     if (!answer.runsRead) log(rpcText.runsUnread(schedulesRpc.name, runsError));
     return answer;
+  });
+
+  rpc(instructionsRpc, "listsUnread", async ({ projectId }, { reads }) => {
+    const [settings, projects] = await Promise.all([reads.settings(), reads.projects()]);
+    if (settings.state === "unread") throw settings.error;
+    if (settings.state === "invalid") throw rpcError.settingsUnread();
+    if (!projects.ok) throw projects.error;
+    return { text: instructionsFor(settings.values, projectId, projects.value) };
   });
 
   rpc(tokenStatusRpc, "notAnswered", () => ({ set: store?.tokenHash() != null, usable: store !== null }));

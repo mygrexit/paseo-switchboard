@@ -3,15 +3,13 @@
 // and the ID of the agent that holds it, so a record edited by anyone but the plugin, or copied to
 // another agent, no longer verifies. The holder is not stored: it is the agent the record sits on.
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { REPLY_LIMIT, THREAD_DAYS } from "../shared/rpc";
 
 /** The metadata key the record is kept under. */
 export const THREAD_KEY = "switchboard/thread";
 
-/** The most replies a thread takes. */
-export const REPLY_LIMIT = 5;
-
-/** How long a thread takes replies: 7 days from the message. */
-export const THREAD_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long a thread takes replies, from the message. */
+export const THREAD_LIFETIME_MS = THREAD_DAYS * 24 * 60 * 60 * 1000;
 
 export interface ThreadFields {
   v: 1;
