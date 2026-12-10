@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Text } from "react-native";
 import { useRpc, useTranslation } from "@getpaseo/plugin/client";
 import {
   ExternalLink,
@@ -17,7 +16,7 @@ import { ListenerStatus } from "./listener-status";
 import { latest } from "./reads";
 import { ProjectsSettings } from "./projects-settings";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
-import { StatusPill } from "./visuals";
+import { Prose, StatusPill } from "./visuals";
 
 /** Whether a service token is set, or an error text. */
 function useTokenStatus() {
@@ -166,7 +165,6 @@ function Checklist({ token }: { token: ReturnType<typeof useTokenStatus> }) {
 export function Stage2Settings() {
   const page = usePage();
   const { t: say } = useTranslation(pageTexts);
-  const textStyle = useMemo(() => ({ color: page.theme.colors.foreground }), [page.theme]);
   // The listener read before stays while it is read again, so the setup does not unfold on every save.
   const listener = latest(page.reads.listener);
   const token = useTokenStatus();
@@ -192,9 +190,7 @@ export function Stage2Settings() {
         trailing={<ExternalLink href={README_LINKS.stage2}>README</ExternalLink>}
       >
         <SettingsCard>
-          <SettingsRow label={say("messages.what")}>
-            <Text style={textStyle}>{`${say("messages.who")} ${say("messages.needs")}`}</Text>
-          </SettingsRow>
+          <Prose lines={[say("messages.what"), say("messages.who"), say("messages.needs")]} theme={page.theme} />
           <SettingsSwitch
             label={say("messages.switchLabel")}
             hint={say("messages.switchHint")}
@@ -203,7 +199,7 @@ export function Stage2Settings() {
             onValueChange={(stage2Enabled) => void page.save((v) => ({ ...v, stage2Enabled }))}
           />
         </SettingsCard>
-        <Checklist token={token} />
+        {page.values.stage2Enabled ? <Checklist token={token} /> : null}
         {view !== "hidden" && state.listening && state.tokenSet ? (
           <SettingsCard>
             <SettingsAction
@@ -251,13 +247,10 @@ export function Stage2Settings() {
 function AgentSchedulesPart() {
   const page = usePage();
   const { t: say } = useTranslation(pageTexts);
-  const textStyle = useMemo(() => ({ color: page.theme.colors.foreground }), [page.theme]);
   return (
     <SettingsSection title={say("task.agentSchedules")} trailing={<ExternalLink href={README_LINKS.stage3}>README</ExternalLink>}>
       <SettingsCard>
-        <SettingsRow label={say("agentSchedulesPart.what")}>
-          <Text style={textStyle}>{say("agentSchedulesPart.needs")}</Text>
-        </SettingsRow>
+        <Prose lines={[say("agentSchedulesPart.what"), say("agentSchedulesPart.needs")]} theme={page.theme} />
         <SettingsRow label={say("agentSchedulesPart.state")} hint={stage3State(page.values, say)} />
       </SettingsCard>
     </SettingsSection>

@@ -163,7 +163,7 @@ export function SectionSaveCard({ fields }: { fields: readonly Field[] }) {
   if (changed.length === 0) return null;
   const saveable = changed.length > refusedOf(page, changed).length;
   return (
-    <AttentionCard theme={page.theme}>
+    <AttentionCard theme={page.theme} tone="warning">
       <SettingsAction
         key="save"
         label="Not saved yet"
@@ -193,7 +193,7 @@ export function SaveCard() {
   const n = page.changed.length;
   const refused = refusedOf(page, page.changed);
   return (
-    <AttentionCard theme={page.theme} tone={n > 0 || page.error !== null ? "danger" : "neutral"}>
+    <AttentionCard theme={page.theme} tone={page.error !== null ? "danger" : n > 0 ? "warning" : "neutral"}>
       <SettingsAction
         key="save"
         label={n > 0 ? `You have ${count(n, "unsaved change")}` : "All changes saved"}
