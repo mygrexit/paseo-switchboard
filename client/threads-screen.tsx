@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { useRpc, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Loading, ScrollView, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { threadsRpc, type ThreadRow } from "../shared/rpc";
-import { threadGroups, threadTexts, threadView, type ThreadSay } from "./draft";
+import { threadGroups, threadLegend, threadTexts, threadView, type ThreadSay } from "./draft";
 import { StatusPill } from "./visuals";
 
 /** The screen's ID: the sidebar row and the command center entry open it. */
@@ -69,12 +69,20 @@ export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
   const now = new Date();
   const groups = threadGroups(threads.state === "read" ? threads.rows : []);
   const renderRow = (row: ThreadRow) => <ThreadItem key={row.agentId} row={row} now={now} say={say} theme={theme} navigation={navigation} />;
+  const none = threads.state === "read" && threads.rows.length === 0;
   return (
     <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <SettingsSection title={say("about.title")}>
+        <SettingsCard>
+          <SettingsRow label={say("about.what")} />
+          <SettingsRow label={say("about.when")} />
+        </SettingsCard>
+      </SettingsSection>
       <SettingsSection title={say("screen.open")}>
         <SettingsCard>
           {threads.state === "failed" ? <SettingsRow label={say("screen.unread")} error={threads.error} /> : null}
-          {threads.state === "read" && groups.open.length === 0 ? <SettingsRow label={say("screen.noneOpen")} /> : null}
+          {none ? <SettingsRow label={say("about.none")} /> : null}
+          {threads.state === "read" && !none && groups.open.length === 0 ? <SettingsRow label={say("screen.noneOpen")} /> : null}
           {groups.open.map(renderRow)}
           <SettingsAction label={say("screen.readAgain")} actionLabel={say("screen.refresh")} onPress={refresh} />
         </SettingsCard>
@@ -91,6 +99,16 @@ export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
           </SettingsCard>
         </SettingsSection>
       ) : null}
+      <SettingsSection title={say("about.legend")}>
+        <SettingsCard>
+          {threadLegend(say).map((entry) => (
+            <SettingsRow key={entry.label} label={entry.meaning}>
+              <StatusPill tone={entry.tone} label={entry.label} theme={theme} />
+            </SettingsRow>
+          ))}
+          <SettingsRow label={say("about.senders")} />
+        </SettingsCard>
+      </SettingsSection>
     </ScrollView>
   );
 }

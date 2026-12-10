@@ -1,17 +1,13 @@
-import { Fragment, useCallback, useMemo, useState } from "react";
-import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
-import type { Lists, PairNotes } from "../shared/rpc";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import { useRpc, useTranslation } from "@getpaseo/plugin/client";
+import { Icon, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { instructionsRpc, type Lists, type PairNotes } from "../shared/rpc";
 import { sameProjectAllowed, type PairRule } from "../shared/settings";
-import { pairRuleState, pairTargets, type Known } from "./draft";
+import { pageTexts, pairRuleState, pairTargets, type Known, type PageSay } from "./draft";
 import { latest, type ListenerStatusResult, type Read } from "./reads";
 import { usePage } from "./save";
 import { StatusPill } from "./visuals";
-
-const PAIRS_INFO =
-  "An agent in this project may send a message to a project it has a pair rule for. Switchboard then starts a new " +
-  "agent in that project's root with the provider, model and mode of the rule; nothing in the message changes them. " +
-  "Rules are stored by project ID: a project removed and added again needs its rules again. A rule to this project " +
-  "itself also needs the switch for messages within this project.";
 
 const DEFAULT_MODE = "plan";
 const NONE = "";
@@ -31,15 +27,12 @@ function notesOn(notes: PairNotes, rule: PairRule): string | null {
   return checked !== undefined && checked.notes.length > 0 ? checked.notes.map((n) => n.text).join(" ") : null;
 }
 
-const agentOf = (rule: PairRule) =>
-  `${rule.provider}/${rule.model}, mode ${rule.mode}${rule.archiveWhenDone ? ", archived when done" : ""}`;
-
-const DONE_HINT =
-  "Off by default. While on, a chat this rule starts is archived once it has marked a reply done and a turn of it " +
-  "then completes; until then, and after a failed or canceled turn, it stays open.";
+/** The agent a rule starts, in words; and that it is archived when done, while that switch is on. */
+const agentOf = (rule: PairRule, say: PageSay) =>
+  `${say("pairs.agent", { provider: rule.provider, model: rule.model, mode: rule.mode })}${rule.archiveWhenDone ? ` ${say("pairs.archived")}` : ""}`;
 
 /** The notes on `rule` as the rule's state needs them: none known until the check was read. */
-function checkedNotes(pairNotes: Read<PairNotes>, rule: PairRule): Known<string[]> {
+export function knownNotes(pairNotes: Read<PairNotes>, rule: PairRule): Known<string[]> {
   if (pairNotes.state !== "read") return { state: pairNotes.state };
   const checked = pairNotes.value.find(
     ({ rule: r }) =>
@@ -53,7 +46,7 @@ function checkedNotes(pairNotes: Read<PairNotes>, rule: PairRule): Known<string[
 }
 
 /** The listener as the rule's state needs it. */
-function listening(listener: Read<ListenerStatusResult>): Known<"listening" | "not-listening" | "off"> {
+export function knownListener(listener: Read<ListenerStatusResult>): Known<"listening" | "not-listening" | "off"> {
   return listener.state === "read" ? { state: "read", value: listener.value.state } : { state: listener.state };
 }
 
@@ -72,6 +65,7 @@ export function ProjectPairs({
   projectName(id: string): string;
 }) {
   const page = usePage();
+  const { t: say } = useTranslation(pageTexts);
   const values = page.values;
   // The page's one pair-note read; notes read before stay while it is read again.
   const pairNotes = page.reads.pairNotes;
@@ -144,9 +138,9 @@ export function ProjectPairs({
   const incoming = values.pairs.filter((rule) => rule.toProject === projectId && rule.fromProject !== projectId);
   const ruleHint = (rule: PairRule) =>
     rule.toProject !== projectId
-      ? agentOf(rule)
-      : `${agentOf(rule)}; within the project${sameProject ? ", switched on" : ""}`;
-  const stateOf = (rule: PairRule) => pairRuleState(values, rule, listening(page.reads.listener), checkedNotes(pairNotes, rule));
+      ? agentOf(rule, say)
+      : `${agentOf(rule, say)} Within the project${sameProject ? ", switched on" : ""}.`;
+  const stateOf = (rule: PairRule) => pairRuleState(values, rule, knownListener(page.reads.listener), knownNotes(pairNotes, rule));
   /** A rule's hint with the reason it is not active, when the row does not show it otherwise. */
   const withReason = (hint: string, rule: PairRule) => {
     const { reason } = stateOf(rule);
@@ -158,11 +152,12 @@ export function ProjectPairs({
   };
 
   return (
-    <SettingsSection title="Messages" info={PAIRS_INFO}>
+    <SettingsSection title={say("pairs.title")} info={say("pairs.info")}>
+      <Instructions projectId={projectId} />
       <SettingsCard>
         <SettingsSwitch
-          label="Messages within this project"
-          hint="Off by default. While on, a chat here may wake another chat here, under a pair rule to this project itself; turning it off also stops replies on threads within the project."
+          label={say("pairs.sameProject")}
+          hint={say("pairs.sameProjectHint")}
           value={sameProject}
           disabled={page.saving}
           onValueChange={setSameProject}
@@ -184,8 +179,8 @@ export function ProjectPairs({
             </SettingsRow>
             <SettingsAction label={`Rule to ${projectName(rule.toProject)}`} actionLabel="Remove" disabled={page.saving} onPress={() => remove(rule)} />
             <SettingsSwitch
-              label="Archive the started chat when done"
-              hint={DONE_HINT}
+              label={say("pairs.archiveWhenDone")}
+              hint={say("pairs.archiveWhenDoneHint")}
               value={rule.archiveWhenDone}
               disabled={page.saving}
               onValueChange={(on) => setArchiveWhenDone(rule, on)}
@@ -202,7 +197,8 @@ export function ProjectPairs({
           onValueChange={setTo}
         />
         <SettingsSelect
-          label="Provider"
+          label={say("pairs.provider")}
+          hint={say("pairs.providerHint")}
           value={provider}
           options={providerOptions}
           onValueChange={(next) => {
@@ -211,8 +207,8 @@ export function ProjectPairs({
             setMode(DEFAULT_MODE);
           }}
         />
-        <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
-        <SettingsSelect label="Mode" hint="Plan mode unless you choose another." value={mode} options={modeOptions} onValueChange={setMode} />
+        <SettingsSelect label={say("pairs.model")} value={model} options={modelOptions} onValueChange={setModel} />
+        <SettingsSelect label={say("pairs.mode")} hint={say("pairs.modeHint")} value={mode} options={modeOptions} onValueChange={setMode} />
         <SettingsAction label="Allow messages to the chosen project" actionLabel="Add" disabled={page.saving} onPress={add} />
         {formError ? <SettingsRow label="Not added" error={formError} /> : null}
       </SettingsCard>
@@ -225,7 +221,7 @@ export function ProjectPairs({
             key={ruleKey(rule)}
             label={`Receives from ${projectName(rule.fromProject)}`}
             hint={[
-              `${agentOf(rule)}.`,
+              agentOf(rule, say),
               stateOf(rule).reason,
               listed(rule.fromProject) ? `Edited in ${projectName(rule.fromProject)}.` : "Removed with that project under Removed projects.",
             ]
@@ -238,5 +234,76 @@ export function ProjectPairs({
         ))}
       </SettingsCard>
     </SettingsSection>
+  );
+}
+
+/** The project's agent instructions as an agent opened there now would get them, read again when the settings change. */
+function useInstructions(projectId: string, revision: string): { state: "reading" } | { state: "read"; text: string | null } | { state: "failed" } {
+  const fetchText = useRpc(instructionsRpc);
+  const [result, setResult] = useState<{ key: string; text: string | null } | { key: string; failed: true } | null>(null);
+  const key = `${projectId}:${revision}`;
+  useEffect(() => {
+    let current = true;
+    fetchText({ projectId }).then(
+      ({ text }) => {
+        if (current) setResult({ key, text });
+      },
+      () => {
+        if (current) setResult({ key, failed: true });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [fetchText, projectId, key]);
+  if (result === null || result.key !== key) return { state: "reading" };
+  return "failed" in result ? { state: "failed" } : { state: "read", text: result.text };
+}
+
+/**
+ * What agents opened in the project are told (GLOSSARY "Agent instructions"), folded until the owner opens it. The text
+ * names the variables of the badge and the proxy, never their values.
+ */
+function Instructions({ projectId }: { projectId: string }) {
+  const page = usePage();
+  const { t: say } = useTranslation(pageTexts);
+  const read = useInstructions(projectId, page.revision);
+  const [open, setOpen] = useState(false);
+  const { colors } = page.theme;
+  const textStyle = useMemo(
+    () => ({ color: colors.foreground, backgroundColor: colors.surface2, padding: 8, marginTop: 8, borderRadius: 6, fontFamily: "monospace" }),
+    [colors],
+  );
+  const hint =
+    read.state === "failed"
+      ? say("pairs.instructionsUnread")
+      : read.state === "read" && read.text === null
+        ? say("pairs.instructionsNone")
+        : say("pairs.instructionsHint");
+  const text = read.state === "read" ? read.text : null;
+  return (
+    <SettingsCard>
+      <SettingsRow label={say("pairs.instructions")} hint={hint}>
+        {text !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={open ? say("pairs.hideText") : say("pairs.showText")}
+            onPress={() => setOpen((shown) => !shown)}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={{ color: colors.foregroundMuted }}>{open ? say("pairs.hideText") : say("pairs.showText")}</Text>
+              <Icon name={open ? "ChevronDown" : "ChevronRight"} size={16} color={colors.foregroundMuted} />
+            </View>
+          </Pressable>
+        ) : null}
+      </SettingsRow>
+      {open && text !== null ? (
+        <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+          <Text selectable style={textStyle}>
+            {text}
+          </Text>
+        </View>
+      ) : null}
+    </SettingsCard>
   );
 }
