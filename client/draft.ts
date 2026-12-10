@@ -395,6 +395,7 @@ function spanOf(ms: number): { unit: "minutes" | "hours" | "days"; count: number
   return { unit: "days", count: Math.floor(minutes / (24 * 60)) };
 }
 
+/** The keys of a span ago, alike in the threads screen's texts and the schedule list's. */
 const AGO = { minutes: "row.minutesAgo", hours: "row.hoursAgo", days: "row.daysAgo" } as const;
 
 /** How long ago `created` was at `now`. */
@@ -453,6 +454,7 @@ export const scheduleTexts = defineTranslations({
         lastRun: "last run {{when}}",
         lastRunResult: "last run {{when}}: {{result}}",
         nextRun: "next run {{when}}",
+        due: "next run due",
         paused: "paused",
         finished: "finished",
         minutesAgo: "{{count}} min ago",
@@ -519,11 +521,15 @@ function numbersOf(field: string, min: number, max: number, ranges = false): num
   return [...new Set(numbers)].sort((a, b) => a - b);
 }
 
-/** The step of "*" (1) or "*\/N", or null. */
-function stepOf(field: string): number | null {
+/**
+ * The step of "*" (1) or "*\/N" when it divides `cycle`, else null: cron starts a step again at each hour or day, so
+ * any other step is no even rhythm.
+ */
+function stepOf(field: string, cycle: number): number | null {
   if (field === "*") return 1;
   const step = /^\*\/(\d{1,2})$/.exec(field);
-  return step === null || Number(step[1]) === 0 ? null : Number(step[1]);
+  const n = step === null ? 0 : Number(step[1]);
+  return n === 0 || cycle % n !== 0 ? null : n;
 }
 
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
@@ -539,8 +545,8 @@ function cronShape(cron: string, say: ScheduleSay): { words: string; timed: bool
   if (fields.length !== 5) return null;
   const [minute, hour, dom, month, dow] = fields as [string, string, string, string, string];
   if (month !== "*") return null;
-  const minuteStep = stepOf(minute);
-  const hourStep = stepOf(hour);
+  const minuteStep = stepOf(minute, 60);
+  const hourStep = stepOf(hour, 24);
   if (dom === "*" && dow === "*") {
     if (minuteStep !== null && hour === "*") return { words: say("cadence.minutes", { count: minuteStep }), timed: false };
     if (minute === "0" && hourStep !== null && hourStep > 1) return { words: say("cadence.hours", { count: hourStep }), timed: false };
@@ -592,7 +598,6 @@ export function cadenceInWords(row: Pick<ScheduleListRow, "cron" | "timezone" | 
   return shape.timed && zone !== deviceZone ? say("cadence.zoned", { cadence: shape.words, zone }) : shape.words;
 }
 
-const SCHEDULE_AGO = { minutes: "row.minutesAgo", hours: "row.hoursAgo", days: "row.daysAgo" } as const;
 const SCHEDULE_IN = { minutes: "row.inMinutes", hours: "row.inHours", days: "row.inDays" } as const;
 const RESULTS = { report: "result.report", nothing: "result.nothing", running: "result.running", error: "result.error" } as const;
 
@@ -600,16 +605,18 @@ const RESULTS = { report: "result.report", nothing: "result.nothing", running: "
 function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date, say: ScheduleSay): string {
   if (lastRun === null) return say("row.notRun");
   const { unit, count } = spanOf(now.getTime() - Date.parse(lastRun.at));
-  const when = say(SCHEDULE_AGO[unit], { count });
+  const when = say(AGO[unit], { count });
   return lastRun.result === null ? say("row.lastRun", { when }) : say("row.lastRunResult", { when, result: say(RESULTS[lastRun.result]) });
 }
 
-/** A schedule's next run, or paused or finished as Paseo's status says; null when Paseo gives none. */
+/** A schedule's next run, due once its time has come, or paused or finished as Paseo's status says; else null. */
 function nextRunText(row: ScheduleListRow, now: Date, say: ScheduleSay): string | null {
   if (row.status === "paused") return say("row.paused");
   if (row.status === "completed") return say("row.finished");
   if (row.nextRunAt === null) return null;
-  const { unit, count } = spanOf(Date.parse(row.nextRunAt) - now.getTime());
+  const ms = Date.parse(row.nextRunAt) - now.getTime();
+  if (ms <= 0) return say("row.due");
+  const { unit, count } = spanOf(ms);
   return say("row.nextRun", { when: say(SCHEDULE_IN[unit], { count }) });
 }
 
@@ -625,7 +632,7 @@ export function scheduleView(row: ScheduleListRow, now: Date, deviceZone: string
   return { heading, hint: hint.filter((part) => part !== null).join(" · ") };
 }
 
-/** The enabled schedule IDs (`enabled`) that Paseo's list (`listed`) does not show, each once, in order; no blank ones. */
+/** The enabled schedule IDs (`enabled`) that Paseo's list (`listed`) does not show, once each, in order, none blank. */
 export function unlistedIds(enabled: readonly string[], listed: readonly { id: string }[]): string[] {
   const shown = new Set(listed.map((row) => row.id));
   return [...new Set(enabled.filter((id) => id.trim() !== "" && !shown.has(id)))];

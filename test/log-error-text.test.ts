@@ -57,7 +57,6 @@ test("an agent list that does not end: the schedule list's log line gives the er
   assert.match(line, OWN_CODE);
 });
 
-
 const CANARY = "canary-4d1e8b72-from-the-error";
 
 /**

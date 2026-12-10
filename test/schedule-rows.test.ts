@@ -54,6 +54,12 @@ test("every hour at a minute, every N minutes, every N hours, every minute", () 
   assert.equal(cronWords("0 */2 * * *"), "every 2 hours");
   assert.equal(cronWords("* * * * *"), "every minute");
   assert.equal(cronWords("*/1 * * * *"), "every minute");
+  assert.equal(cronWords("0 */6 * * *"), "every 6 hours");
+});
+
+test("a step that does not divide the hour or the day is no even rhythm: cron starts it again each hour or day", () => {
+  assert.equal(cronWords("*/7 * * * *", BERLIN, "UTC"), "cron */7 * * * * (Europe/Berlin)");
+  assert.equal(cronWords("0 */5 * * *", BERLIN, "UTC"), "cron 0 */5 * * * (Europe/Berlin)");
 });
 
 test("an interval cadence in hours or minutes", () => {
@@ -107,6 +113,7 @@ test("a row's next run: in minutes, hours or days; paused or finished as Paseo's
   const next = (over: Partial<ScheduleListRow>) => scheduleView({ ...ROW, ...over }, NOW, BERLIN, say).hint.split(" · ").slice(2).join(" · ");
   assert.equal(next({ nextRunAt: "2026-12-05T13:20:00.000Z" }), "next run in 20 min");
   assert.equal(next({ nextRunAt: "2026-12-06T14:00:00.000Z" }), "next run in 1 day");
+  assert.equal(next({ nextRunAt: "2026-12-05T12:59:00.000Z" }), "next run due");
   assert.equal(next({ status: "paused" }), "paused");
   assert.equal(next({ status: "completed", nextRunAt: null }), "finished");
   assert.equal(next({ nextRunAt: null }), "");

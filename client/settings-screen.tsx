@@ -45,9 +45,9 @@ function Schedules() {
   const schedules = page.values.schedules.filter((s) => s.scheduleId.trim() !== "");
   const read = page.reads.schedules;
   const list = latest(read);
-  const listed = list?.listed === true ? list.schedules : null;
+  const rows = list?.listed === true ? list.schedules : null;
   const listError = read.state === "failed" ? read.error : list?.listed === false ? t("section.unread") : null;
-  const unlisted = unlistedIds(schedules.map((s) => s.scheduleId), listed ?? []);
+  const unlisted = unlistedIds(schedules.map((s) => s.scheduleId), rows ?? []);
   const now = new Date();
   const zone = deviceZone();
 
@@ -81,11 +81,11 @@ function Schedules() {
             <Text style={textStyle}>{t("section.archiveNote")}</Text>
           </SettingsRow>
           {listError ? <SettingsRow label={t("section.title")} error={listError} /> : null}
-          {listed !== null && list?.runsRead === false ? <SettingsRow label={t("section.title")} error={t("section.runsUnread")} /> : null}
-          {listed !== null && listed.length === 0 ? <SettingsRow label={t("section.none")} /> : null}
+          {rows !== null && list?.runsRead === false ? <SettingsRow label={t("section.title")} error={t("section.runsUnread")} /> : null}
+          {rows !== null && rows.length === 0 ? <SettingsRow label={t("section.none")} /> : null}
           <SettingsAction label={t("section.readAgain")} actionLabel={t("section.refresh")} onPress={page.reads.refresh} />
         </SettingsCard>
-        {(listed ?? []).map((row) => {
+        {(rows ?? []).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
           return (
@@ -106,13 +106,13 @@ function Schedules() {
             </SettingsCard>
           );
         })}
-        {unlisted.length > 0 ? (
+        {unlisted.length > 0 && (read.state !== "reading" || list !== null) ? (
           <SettingsCard>
             {unlisted.map((id) => (
               <SettingsAction
                 key={id}
                 label={id}
-                hint={listed === null ? t("section.enabled") : t("section.unlisted")}
+                hint={rows === null ? t("section.enabled") : t("section.unlisted")}
                 actionLabel={t("section.remove")}
                 disabled={page.saving}
                 onPress={() => setEnabled(id, false)}

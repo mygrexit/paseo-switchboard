@@ -6,6 +6,7 @@ import { agentScheduleOf, withoutMark } from "./agent-schedules";
 import type { CliFailure } from "./cli";
 import type { Reads } from "./reads";
 import { RUN_RECORD_KEY, runScheduleOf } from "./run-decision";
+import { working } from "./threads";
 
 /** How far back the newest run of a schedule is looked for. */
 export const RUNS_BACK_MS = 35 * 24 * 60 * 60 * 1000;
@@ -17,7 +18,7 @@ function resultOf(agent: Entry["agent"]): ScheduleRun["result"] {
   const record = agent.metadata?.[RUN_RECORD_KEY] as { outcome?: unknown } | undefined;
   if (record?.outcome === "reported") return "report";
   if (record?.outcome === "archived") return "nothing";
-  if (agent.status === "running" || agent.status === "initializing") return "running";
+  if (working(agent)) return "running";
   if (agent.status === "error") return "error";
   return null;
 }
