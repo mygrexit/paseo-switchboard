@@ -10,6 +10,8 @@ import {
   type PairRule,
   type Settings,
 } from "../shared/settings";
+import type { ThreadRow } from "../shared/rpc";
+import type { Tone } from "./visuals";
 
 /**
  * The typed values of the settings page as one draft. Pure, so it is tested without a UI; the page
@@ -313,4 +315,36 @@ export function pairRuleState(
   if (notes.state === "failed") return { tone: "muted", label: "Unknown", reason: "The rule could not be checked." };
   if (notes.value.length > 0) return notActive(null);
   return { tone: "success", label: "Active", reason: null };
+}
+
+/** The projects of a thread in the overview: by the name Paseo lists, else by ID. */
+export function threadLabel(row: ThreadRow): string {
+  return `${row.fromProject.name ?? row.fromProject.id} → ${row.toProject.name ?? row.toProject.id}`;
+}
+
+const THREAD_PILLS: Record<ThreadRow["state"], { tone: Tone; label: string }> = {
+  working: { tone: "success", label: "Working" },
+  waiting: { tone: "warning", label: "Waiting" },
+  done: { tone: "success", label: "Done" },
+  error: { tone: "danger", label: "Error" },
+  archived: { tone: "muted", label: "Archived" },
+};
+
+/** The pill of a message agent's state in the overview. */
+export const threadPill = (state: ThreadRow["state"]): { tone: Tone; label: string } => THREAD_PILLS[state];
+
+/** How long ago `created` was at `now`, in whole minutes, hours or days. */
+function ago(created: string, now: Date): string {
+  const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(created)) / 60_000));
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 48 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return `${Math.floor(minutes / (24 * 60))} days ago`;
+}
+
+/** A thread's hint: its age, the replies left, done unless the pill says it, and the origin agent unless open. */
+export function threadHint(row: ThreadRow, now: Date): string {
+  const left = row.repliesLeft === 0 ? "no replies left" : `${row.repliesLeft} ${row.repliesLeft === 1 ? "reply" : "replies"} left`;
+  const done = row.done && row.state !== "done" ? ", marked done" : "";
+  const origin = row.origin === "open" ? "" : `, sender ${row.origin}`;
+  return `Started ${ago(row.created, now)}, ${left}${done}${origin}.`;
 }
