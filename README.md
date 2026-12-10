@@ -95,9 +95,9 @@ screen: [docs/stage-2.md](docs/stage-2.md).
 
 ## Schedules set by agents (off by default)
 
-Needs messages between projects, and is switched on per project. Agents are not told about it on their own: when you
-ask one for a schedule, point it to [docs/stage-3.md](docs/stage-3.md), which describes `/schedules`, the cap, the mark
-and the project dialog. Switching a project off does not stop its schedules; delete them in its dialog.
+Needs messages between projects, and is switched on per project. Agents of such a project learn at start how to set up
+a schedule, only when you ask, so ask one in your own words. Switching a project off does not stop its schedules;
+delete them in its dialog. `/schedules`, the cap, the mark and the project dialog: [docs/stage-3.md](docs/stage-3.md).
 
 ## What is stored
 

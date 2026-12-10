@@ -26,8 +26,8 @@ agents, which open a network listener and let agents act across projects.
   with the state of each started agent (Working, Idle, Done, Failed, Archived) and opens it.
 - **Schedules set by agents.** With messages between projects on, an agent can create, list and delete schedules in
   its own project only, within a cap, a minimum interval between runs, a maximum expiry and the providers and
-  modes you approve per project. Each new schedule sends you a push. Their silent runs are archived like those of
-  your own schedules.
+  modes you approve per project. Its agents learn at start how, and set one up only when you ask. Each new schedule
+  sends you a push. Their silent runs are archived like those of your own schedules.
 
 ## Setup
 
