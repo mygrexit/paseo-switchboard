@@ -3,7 +3,7 @@
 // run record, the push, the archive of the run and the archive of its workspace each call it in full,
 // immediately before their Paseo call (`server/writes.ts`).
 import type { PluginHookContext, PluginHookEvents } from "@getpaseo/plugin/server";
-import { enabledSchedule, stage3Rules } from "../shared/settings";
+import { enabledSchedule } from "../shared/settings";
 import { isAgentSchedule } from "./agent-schedules";
 import { isSilent, reportLine } from "./answer";
 import type { FirstTurn, Reads } from "./reads";
@@ -114,14 +114,13 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   const settings = await reads.settings();
   if (settings.state === "unread") return { row: "unread", reason: "settings-unreadable", error: settings.error };
   if (settings.state === "invalid") return nothing("settings-invalid");
-  // A schedule the owner did not list is enabled as an agent schedule of the run's project, only while
-  // stage 3 is on for that project and Paseo's list, read for this case only, shows it with its mark.
+  // A schedule the owner did not list is enabled as an agent schedule of the run's project while Paseo's list, read
+  // for this case only, shows it with its mark, whatever the project allows now: tidying up gives no new rights.
   const projectId = now.project?.id;
   const secret = deps.secret;
   const agentSchedule =
     enabledSchedule(settings.values, scheduleId) === null &&
     projectId !== undefined &&
-    stage3Rules(settings.values, projectId) !== null &&
     secret !== null &&
     (await agentScheduleListed(reads, secret, scheduleId, projectId));
   const schedule = enabledSchedule(settings.values, scheduleId, agentSchedule ? new Set([scheduleId]) : undefined);
