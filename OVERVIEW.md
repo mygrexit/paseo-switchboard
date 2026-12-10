@@ -27,9 +27,10 @@ and let agents act across projects.
 
 ## Setup
 
-Stage 1 needs Paseo 0.18.2 or later and nothing else. In **Settings → Switchboard**, add the IDs of the
-schedules to handle, and turn **Archive on finish** off for those schedules; otherwise Paseo archives each run
-itself. Push is on per schedule and can be switched off there; push texts are in English or German.
+Stage 1 needs Paseo 0.18.2 or later and nothing else. In **Settings → Switchboard**, which lists Paseo's
+schedules by name, project, rhythm, last and next run, switch on the schedules to handle, and turn **Archive on
+finish** off for those schedules; otherwise Paseo archives each run itself. Push is on per schedule and can be
+switched off there; push texts are in English or German.
 
 Stages 2 and 3 are for projects that run apart, in separate containers or as separate users. They need
 [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way
@@ -55,8 +56,8 @@ Switchboard runs inside the Paseo daemon, as the daemon's user.
 
 Through Paseo's plugin interface it:
 
-- reads agents (status, labels, placement; archived ones too for the threads screen), the last turn of a run of
-  an enabled schedule, Paseo's project list and its provider list;
+- reads agents (status, labels, placement; archived ones too for the threads screen and the schedule list's last
+  runs), the last turn of a run of an enabled schedule, Paseo's project list and its provider list;
 - archives silent runs and their workspaces (stage 1), and archives an agent it started for a message that could
   not be delivered (stage 2);
 - writes its own metadata entries on agents: `switchboard/handled` on each run it handled, `switchboard/thread`
@@ -67,7 +68,7 @@ Through Paseo's plugin interface it:
 
 It runs the `paseo` CLI for schedules only, without a shell and without an agent's ID in its environment:
 
-- `paseo schedule ls --json`, to find agent schedules;
+- `paseo schedule ls --json`, to find agent schedules and to list the schedules on the settings page;
 - `paseo schedule create … --json` (stage 3), always in the requesting agent's own project;
 - `paseo schedule delete <id> --json`, for an agent schedule, on request of an agent of its project or by you on
   the settings page. A schedule without Switchboard's signed mark is never deleted.

@@ -299,12 +299,17 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **`ls --json`** prints every schedule that targets a new agent, in one unpaged answer, in creation order (with
   `--all`, also those that target an existing agent; an empty list is `[]`). Each row is
   `{ id, name, cadence, target, status, nextRunAt, lastRunAt }`:
-  - `cadence` is `cron:<expr>` or `cron:<expr> (<tz>)` (`--every` is turned into cron);
+  - `cadence` is `cron:<expr>` or `cron:<expr> (<tz>)` (the CLI's `--every` is turned into cron), or for an
+    interval schedule (made in the app or by Paseo's tools) `every:` with whole hours, minutes and seconds such as
+    `every:1h30m` or `every:45s`;
   - `target` is `new-agent:<provider>[/<model>]`;
-  - `status` is `active`, `paused` or `completed`.
+  - `status` is `active`, `paused` or `completed`;
+  - `nextRunAt` and `lastRunAt` are ISO times or `null`.
 
   A row has no working directory, no expiry and no prompt. Completed schedules stay listed until they are deleted.
-  Source: `CLI/ls.ts:18-35`, `CLI/shared.ts:63-80`, `:476-486`, `S/session/schedule/schedule-session.ts:97-110`,
+  The schedule list (GLOSSARY "Schedule list") takes a schedule's project from its newest run's placement for this
+  reason. Paseo's app calls the switch "Archive on finish" (`packages/app/src/components/schedules/
+  schedule-form-sheet.tsx:801`). Source: `CLI/ls.ts:18-35`, `CLI/shared.ts:63-100`, `:476-486`, `S/session/schedule/schedule-session.ts:97-110`,
   `S/schedule/store.ts:142-171`, `P/schedule/types.ts:4`. VM: checked (#12, list and delete; owner side, the
   133-character name; 2026-12-05, Paseo 0.18.2, a 200-character name, #129). Fake: `ls` (it adds the prompt
   to every row on purpose).

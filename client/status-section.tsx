@@ -1,8 +1,8 @@
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import type { PairNotes } from "../shared/rpc";
 import type { Settings } from "../shared/settings";
-import { LISTENER_UNREAD, STAGE2_OFF, stage3Projects } from "./draft";
-import type { ListenerStatusResult as ListenerStatus, Read, ScheduleNotes } from "./reads";
+import { LISTENER_UNREAD, STAGE2_OFF, stage3Projects, unlistedIds } from "./draft";
+import type { ListenerStatusResult as ListenerStatus, Read, ScheduleList } from "./reads";
 import { SaveCard, usePage } from "./save";
 import { count, StatusPill, type Tone } from "./visuals";
 
@@ -25,18 +25,18 @@ const STATUS_INFO =
   "Whether each stage is on and works, from the saved settings and the plugin's own checks. " +
   "Read when the page opens, when what they check changes and on Refresh.";
 
-/** Stage 1: off without an enabled schedule; a problem when the schedule check notes one or could not run. */
-function stage1(values: Settings, notes: Read<ScheduleNotes>): StageStatus {
-  const enabled = values.schedules.filter((s) => s.scheduleId.trim() !== "").length;
+/** Stage 1: off without an enabled schedule; a problem when Paseo's schedule list lacks one or could not be read. */
+function stage1(values: Settings, list: Read<ScheduleList>): StageStatus {
+  const ids = values.schedules.map((s) => s.scheduleId);
+  const enabled = ids.filter((id) => id.trim() !== "").length;
   if (enabled === 0) return { status: "off", reason: "No schedule is enabled." };
-  if (notes.state === "reading") return CHECKING;
-  if (notes.state === "failed") return { status: "problem", reason: "The schedule check could not be read." };
-  if (!notes.value.listed) {
+  if (list.state === "reading") return CHECKING;
+  if (list.state === "failed") return { status: "problem", reason: "The schedule list could not be read." };
+  if (!list.value.listed) {
     return { status: "problem", reason: "Paseo's schedule list could not be read; see the plugin log." };
   }
-  if (notes.value.unlisted.length > 0) {
-    return { status: "problem", reason: `Paseo does not list ${count(notes.value.unlisted.length, "enabled schedule")}.` };
-  }
+  const unlisted = unlistedIds(ids, list.value.schedules).length;
+  if (unlisted > 0) return { status: "problem", reason: `Paseo does not list ${count(unlisted, "enabled schedule")}.` };
   return { status: "working", reason: `Handles ${count(enabled, "enabled schedule")}.` };
 }
 
@@ -77,7 +77,7 @@ export function StatusSection() {
   const { values, theme, reads } = usePage();
 
   const rows: [string, StageStatus][] = [
-    ["Stage 1: archive silent runs", stage1(values, reads.scheduleNotes)],
+    ["Stage 1: archive silent runs", stage1(values, reads.schedules)],
     ["Stage 2: messages between projects", stage2(values, reads.listener, reads.pairNotes)],
     ["Stage 3: schedules by agents", stage3(values, reads.listener)],
   ];

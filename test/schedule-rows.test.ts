@@ -1,0 +1,123 @@
+// The schedule list's rows on the settings page: GLOSSARY "Schedule list" and "Cadence in words". Per schedule its
+// name and project, its rhythm in words (times in the schedule's time zone, named unless it is the device's), its last
+// run with its result, and its next run or paused or finished; and the enabled IDs Paseo's list does not show. Texts in
+// English through Paseo's plugin translations.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
+import { cadenceInWords, scheduleTexts, scheduleView, unlistedIds, type ScheduleSay } from "../client/draft";
+
+const BERLIN = "Europe/Berlin";
+
+type ScheduleListRow = Parameters<typeof scheduleView>[0];
+
+const ROW: ScheduleListRow = {
+  id: "0a1b2c3d",
+  name: "daily report",
+  agent: false,
+  project: { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" },
+  cron: "0 9,12,17 * * *",
+  timezone: BERLIN,
+  everyMs: null,
+  status: "active",
+  nextRunAt: "2026-12-05T16:00:00.000Z",
+  lastRun: { at: "2026-12-05T11:00:00.000Z", result: "report" },
+};
+const NOW = new Date("2026-12-05T13:00:00.000Z");
+
+const runtime = new PluginTranslationRuntime({ getLocale: () => "en", subscribe: () => () => {} });
+const say: ScheduleSay = (key, ...args) => runtime.t(scheduleTexts, key, ...args);
+
+/** The words for cron `cron` in the schedule's zone `timezone`, on a device in `device`. */
+const cronWords = (cron: string, timezone: string | null = BERLIN, device = BERLIN) =>
+  cadenceInWords({ cron, timezone, everyMs: null }, device, say);
+
+test("fixed minutes and hours: daily, on weekdays, on weekends, on named days", () => {
+  assert.equal(cronWords("0 9,12,17 * * *"), "daily at 9:00, 12:00 and 17:00");
+  assert.equal(cronWords("0 17,9,12 * * *"), "daily at 9:00, 12:00 and 17:00");
+  assert.equal(cronWords("0 8 * * 1-5"), "on weekdays at 8:00");
+  assert.equal(cronWords("30 10 * * 0,6"), "on weekends at 10:30");
+  assert.equal(cronWords("30 10 * * 6,7"), "on weekends at 10:30");
+  assert.equal(cronWords("5 9 * * 1,4"), "on Monday and Thursday at 9:05");
+  assert.equal(cronWords("0 7 * * 0,3,5"), "on Wednesday, Friday and Sunday at 7:00");
+  assert.equal(cronWords("0 9 * * 0-6"), "daily at 9:00");
+});
+
+test("fixed days of the month: monthly on one day, else on the days of each month", () => {
+  assert.equal(cronWords("0 7 1 * *"), "monthly on day 1 at 7:00");
+  assert.equal(cronWords("0 7 15,1 * *"), "on days 1 and 15 of each month at 7:00");
+});
+
+test("every hour at a minute, every N minutes, every N hours, every minute", () => {
+  assert.equal(cronWords("5 * * * *"), "every hour at :05");
+  assert.equal(cronWords("*/15 * * * *"), "every 15 minutes");
+  assert.equal(cronWords("0 */2 * * *"), "every 2 hours");
+  assert.equal(cronWords("* * * * *"), "every minute");
+  assert.equal(cronWords("*/1 * * * *"), "every minute");
+});
+
+test("an interval cadence in hours or minutes", () => {
+  const every = (everyMs: number) => cadenceInWords({ cron: null, timezone: null, everyMs }, BERLIN, say);
+  assert.equal(every(30 * 60_000), "every 30 minutes");
+  assert.equal(every(2 * 60 * 60_000), "every 2 hours");
+  assert.equal(every(60 * 60_000), "every hour");
+  assert.equal(every(90 * 60_000), "every 90 minutes");
+  assert.equal(every(60_000), "every minute");
+});
+
+test("any other cron expression as cron, with its time zone", () => {
+  for (const cron of ["0 9 * 1 *", "0 9 1 * 1", "0,30 9 * * *", "0 9-17 * * *", "*/15 9-17 * * *", "0 9 L * *", "0 0 9 * * *"]) {
+    assert.equal(cronWords(cron, BERLIN, "UTC"), `cron ${cron} (Europe/Berlin)`, cron);
+  }
+});
+
+test("the time zone in brackets unless it is the device's, UTC without one; not for rhythms without a time of day", () => {
+  assert.equal(cronWords("0 8 * * 1-5", BERLIN, "UTC"), "on weekdays at 8:00 (Europe/Berlin)");
+  assert.equal(cronWords("0 8 * * 1-5", null, BERLIN), "on weekdays at 8:00 (UTC)");
+  assert.equal(cronWords("0 8 * * 1-5", null, "UTC"), "on weekdays at 8:00");
+  assert.equal(cronWords("*/15 * * * *", BERLIN, "UTC"), "every 15 minutes");
+  assert.equal(cronWords("5 * * * *", BERLIN, "UTC"), "every hour at :05");
+});
+
+test("a row: the name and the project, the rhythm, the last run with its result and the next run", () => {
+  assert.deepEqual(scheduleView(ROW, NOW, BERLIN, say), {
+    heading: "daily report · Alpha",
+    hint: "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · next run in 3 h",
+  });
+});
+
+test("a row's heading: the ID without a name, the project's ID without its name, no project without one", () => {
+  assert.equal(scheduleView({ ...ROW, name: null }, NOW, BERLIN, say).heading, "0a1b2c3d · Alpha");
+  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "daily report · prj_b");
+  assert.equal(scheduleView({ ...ROW, project: null }, NOW, BERLIN, say).heading, "daily report");
+});
+
+test("a row's last run: each result, none known, not run yet", () => {
+  const last = (lastRun: ScheduleListRow["lastRun"]) => scheduleView({ ...ROW, lastRun }, NOW, BERLIN, say).hint.split(" · ")[1];
+  const at = "2026-12-05T12:55:00.000Z";
+  assert.equal(last({ at, result: "report" }), "last run 5 min ago: report");
+  assert.equal(last({ at, result: "nothing" }), "last run 5 min ago: nothing new");
+  assert.equal(last({ at, result: "running" }), "last run 5 min ago: running");
+  assert.equal(last({ at, result: "error" }), "last run 5 min ago: error");
+  assert.equal(last({ at: "2026-12-03T12:00:00.000Z", result: null }), "last run 2 days ago");
+  assert.equal(last(null), "not run yet");
+});
+
+test("a row's next run: in minutes, hours or days; paused or finished as Paseo's status says; an agent schedule says so", () => {
+  const next = (over: Partial<ScheduleListRow>) => scheduleView({ ...ROW, ...over }, NOW, BERLIN, say).hint.split(" · ").slice(2).join(" · ");
+  assert.equal(next({ nextRunAt: "2026-12-05T13:20:00.000Z" }), "next run in 20 min");
+  assert.equal(next({ nextRunAt: "2026-12-06T14:00:00.000Z" }), "next run in 1 day");
+  assert.equal(next({ status: "paused" }), "paused");
+  assert.equal(next({ status: "completed", nextRunAt: null }), "finished");
+  assert.equal(next({ nextRunAt: null }), "");
+  assert.equal(next({ agent: true }), "next run in 3 h · created by an agent");
+});
+
+test("a row without a rhythm Switchboard can tell leaves it out", () => {
+  const view = scheduleView({ ...ROW, cron: null, everyMs: null }, NOW, BERLIN, say);
+  assert.equal(view.hint, "last run 2 h ago: report · next run in 3 h");
+});
+
+test("the enabled IDs Paseo's list does not show, each once, in the settings' order; blank IDs left out", () => {
+  assert.deepEqual(unlistedIds(["b", "0a1b2c3d", "Daily build check", "b", " "], [ROW]), ["b", "Daily build check"]);
+});

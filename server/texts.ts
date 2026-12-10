@@ -610,6 +610,8 @@ export const rpcText = {
   failed: (name: string, error: unknown) => `${PREFIX} ${name} failed: ${failureOf(error)}`,
   /** A CLI call of an RPC that failed: what failed, never the CLI's message. */
   cliFailed: (name: string, command: "ls" | "delete", why: CliFailure) => `${PREFIX} ${name} failed: ${detailText.cli(command, why)}`,
+  /** The schedule list's runs could not be read: it answers without projects from runs and without results. */
+  runsUnread: (name: string, error: unknown) => `${PREFIX} ${name}: the runs could not be read: ${failureOf(error)}`,
   /** The owner deleted an agent schedule on the settings screen. */
   scheduleDeleted: (scheduleId: string) => `${PREFIX} agent schedule ${scheduleId} deleted from the settings screen`,
 };

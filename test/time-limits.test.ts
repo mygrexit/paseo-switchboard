@@ -212,17 +212,18 @@ for (const call of ["listProjects", "providers"] as const) {
   });
 }
 
-test("the seen-schedules RPC with an agent list that never settles fails within the limit, and the next call answers", async (t) => {
+test("the schedule list with an agent list that never settles answers within the limit without runs, and the next call reads them", async (t) => {
   const host = startLimited(t);
   addRun(host, { scheduleId: "sched-9" });
   host.hang.listAgents = true;
-  const result = await settles(host.rpc("switchboard.seen-schedules", {}), "the seen-schedules RPC");
-  assert.ok("error" in result && result.error instanceof Error && /could not be listed/.test(result.error.message));
+  const result = await settles(host.rpc("switchboard.schedules", {}), "the schedules RPC");
+  assert.ok("value" in result);
+  assert.equal((result.value as { runsRead: boolean }).runsRead, false);
   host.hang.listAgents = false;
-  assert.deepEqual(await host.rpc("switchboard.seen-schedules", {}), { scheduleIds: ["sched-9"] });
+  assert.equal(((await host.rpc("switchboard.schedules", {})) as { runsRead: boolean }).runsRead, true);
 });
 
-test("the seen-schedules RPC over many pages, each just inside the limit for one call, fails within the RPC's one limit", async (t) => {
+test("the schedule list over many pages, each just inside the limit for one call, answers within the RPC's one limit", async (t) => {
   const RPC_MS = 400;
   const host = start(t, undefined, { limits: { paseoCallMs: 150, rpcMs: RPC_MS } });
   // The fake lists two agents per page: ten runs make five pages of 120 ms each, 600 ms in all.
@@ -233,7 +234,8 @@ test("the seen-schedules RPC over many pages, each just inside the limit for one
     return list(options);
   };
   const started = Date.now();
-  await assert.rejects(host.rpc("switchboard.seen-schedules", {}), /could not be listed/);
+  const answer = (await host.rpc("switchboard.schedules", {})) as { runsRead: boolean };
   const took = Date.now() - started;
+  assert.equal(answer.runsRead, false);
   assert.ok(took < RPC_MS + 150, `answered after ${took} ms`);
 });
