@@ -33,9 +33,10 @@ jobs:
       # Staged: the version goes live only once a maintainer approves it on npmjs.com with 2FA.
       - name: Stage the version for approval unless it is already on npm
         run: |
+          npm -v
           spec="$(node -p 'const p=require("./package.json"); p.name + "@" + p.version')"
           if npm view "$spec" version >/dev/null 2>&1; then
             echo "$spec is already published"
           else
-            npm stage publish
+            npm stage publish --loglevel verbose
           fi
