@@ -1,13 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
-/** The schedule IDs on visible (non-archived, non-background) run agents, sorted, each once. */
-export const seenSchedulesRpc = defineRpc({
-  name: "switchboard.seen-schedules",
-  input: z.object({}),
-  output: z.object({ scheduleIds: z.array(z.string()) }),
-});
-
 /** Whether a service token is set, and whether the private folder can hold one. Never the token. */
 export const tokenStatusRpc = defineRpc({
   name: "switchboard.token.status",
@@ -175,13 +168,36 @@ export const deleteAgentScheduleRpc = defineRpc({
   output: z.object({ deleted: z.literal(true) }),
 });
 
+/** A schedule's last run on the schedule list: when Paseo started it, and its result when one is known. */
+const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothing", "running", "error"]).nullable() });
+export type ScheduleRun = z.output<typeof scheduleRun>;
+
 /**
- * Notes on the owner's enabled schedules: whether Paseo's schedule list (`paseo schedule ls`) was
- * read, and the IDs of the owner's `schedules` list it does not contain (none when it was not read).
- * Schedule IDs only: nothing else of Paseo's list, and never a prompt.
+ * The schedule list (GLOSSARY "Schedule list"): every schedule `paseo schedule ls --json` lists, in Paseo's order, with
+ * its name (an agent schedule's without its mark), whether it is an agent schedule, its project, cadence, status, next
+ * run and last run; whether the list was read (no schedules when not) and whether the runs were (no projects from runs
+ * and no results when not). Never a prompt or a run's answer.
  */
-export const scheduleNotesRpc = defineRpc({
-  name: "switchboard.schedule-notes",
+export const schedulesRpc = defineRpc({
+  name: "switchboard.schedules",
   input: z.object({}),
-  output: z.object({ listed: z.boolean(), unlisted: z.array(z.string()) }),
+  output: z.object({
+    listed: z.boolean(),
+    runsRead: z.boolean(),
+    schedules: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string().nullable(),
+        agent: z.boolean(),
+        project: z.object({ id: z.string(), name: z.string().nullable() }).nullable(),
+        cron: z.string().nullable(),
+        timezone: z.string().nullable(),
+        everyMs: z.number().nullable(),
+        status: z.string().nullable(),
+        nextRunAt: z.string().nullable(),
+        lastRun: scheduleRun.nullable(),
+      }),
+    ),
+  }),
 });
+export type ScheduleListRow = z.output<typeof schedulesRpc.output>["schedules"][number];

@@ -12,7 +12,7 @@ import {
   type Settings,
 } from "../shared/settings";
 import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
-import type { ThreadRow } from "../shared/rpc";
+import type { ScheduleListRow, ThreadRow } from "../shared/rpc";
 import type { Tone } from "./visuals";
 
 /**
@@ -25,7 +25,8 @@ import type { Tone } from "./visuals";
  *
  * Also the page's other pure decisions, so they are tested the same way: whether the listener setup is
  * folded, the stage-3 row's state, the README links of the stage rows, and per project its summary, whether
- * it is removed, what Remove leaves and the pair form's targets, and each pair rule's state.
+ * it is removed, what Remove leaves and the pair form's targets, and each pair rule's state. And the texts and
+ * rows of the threads screen and of the schedule list, with a schedule's rhythm in words.
  */
 
 /** One of a project's stage-3 limits. */
@@ -386,12 +387,21 @@ const THREAD_TONES: Record<ThreadRow["state"], Tone> = {
   archived: "muted",
 };
 
-/** How long ago `created` was at `now`, in whole minutes, hours or days. */
+/** A span of `ms` (none when negative) in whole minutes below an hour, whole hours below a day, else whole days. */
+function spanOf(ms: number): { unit: "minutes" | "hours" | "days"; count: number } {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return { unit: "minutes", count: minutes };
+  if (minutes < 24 * 60) return { unit: "hours", count: Math.floor(minutes / 60) };
+  return { unit: "days", count: Math.floor(minutes / (24 * 60)) };
+}
+
+/** The keys of a span ago, alike in the threads screen's texts and the schedule list's. */
+const AGO = { minutes: "row.minutesAgo", hours: "row.hoursAgo", days: "row.daysAgo" } as const;
+
+/** How long ago `created` was at `now`. */
 function ago(created: string, now: Date, say: ThreadSay): string {
-  const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(created)) / 60_000));
-  if (minutes < 60) return say("row.minutesAgo", { count: minutes });
-  if (minutes < 24 * 60) return say("row.hoursAgo", { count: Math.floor(minutes / 60) });
-  return say("row.daysAgo", { count: Math.floor(minutes / (24 * 60)) });
+  const { unit, count } = spanOf(now.getTime() - Date.parse(created));
+  return say(AGO[unit], { count });
 }
 
 const SENDER = { archived: "row.senderArchived", gone: "row.senderGone", unknown: "row.senderUnknown" } as const;
@@ -410,4 +420,220 @@ export function threadView(row: ThreadRow, now: Date, say: ThreadSay): { heading
     hint: hint.join(" · "),
     pill: { tone: THREAD_TONES[row.state], label: say(`state.${row.state}`) },
   };
+}
+
+/** The schedule list's texts (GLOSSARY "Schedule list"), resolved in the Paseo app's language; English only. */
+export const scheduleTexts = defineTranslations({
+  resources: {
+    en: {
+      section: {
+        title: "Schedules",
+        info:
+          "Every schedule in Paseo. For each one you switch on here, Switchboard reads its runs' first answers: a run " +
+          "with nothing new is archived, with its workspace when no other agent works there; a run with a report stays " +
+          "open and, with push on, sends you a push. Schedules created by agents follow their project's rules.",
+        archiveLabel: "Archive on finish",
+        archiveNote:
+          'In Paseo, turn "Archive on finish" off for each schedule Switchboard tidies up. Otherwise Paseo archives ' +
+          "every run itself, also those with a report, and Switchboard leaves them alone.",
+        none: "Paseo lists no schedules.",
+        unread: "Paseo's schedule list could not be read; see the plugin log.",
+        runsUnread: "The runs could not be read, so projects and results are missing; see the plugin log.",
+        enabled: "Switched on here",
+        unlisted: "Switched on here, but Paseo does not list it.",
+        remove: "Remove",
+        readAgain: "Read the schedules again",
+        refresh: "Refresh",
+      },
+      row: {
+        tidy: "Switchboard tidies up",
+        tidyHint: "Archives runs with nothing new.",
+        push: "Push for reports",
+        byAgent: "created by an agent",
+        notRun: "not run yet",
+        lastRun: "last run {{when}}",
+        lastRunResult: "last run {{when}}: {{result}}",
+        nextRun: "next run {{when}}",
+        due: "next run due",
+        paused: "paused",
+        finished: "finished",
+        minutesAgo: "{{count}} min ago",
+        hoursAgo: "{{count}} h ago",
+        daysAgo_one: "{{count}} day ago",
+        daysAgo_other: "{{count}} days ago",
+        inMinutes: "in {{count}} min",
+        inHours: "in {{count}} h",
+        inDays_one: "in {{count}} day",
+        inDays_other: "in {{count}} days",
+      },
+      result: { report: "report", nothing: "nothing new", running: "running", error: "error" },
+      cadence: {
+        daily: "daily at {{times}}",
+        weekdays: "on weekdays at {{times}}",
+        weekends: "on weekends at {{times}}",
+        days: "on {{days}} at {{times}}",
+        monthly: "monthly on day {{day}} at {{times}}",
+        monthDays: "on days {{days}} of each month at {{times}}",
+        hourAt: "every hour at :{{minute}}",
+        minutes_one: "every minute",
+        minutes_other: "every {{count}} minutes",
+        hours_one: "every hour",
+        hours_other: "every {{count}} hours",
+        seconds_one: "every second",
+        seconds_other: "every {{count}} seconds",
+        cron: "cron {{expression}}",
+        zoned: "{{cadence}} ({{zone}})",
+        list: "{{rest}} and {{last}}",
+      },
+      day: {
+        sunday: "Sunday",
+        monday: "Monday",
+        tuesday: "Tuesday",
+        wednesday: "Wednesday",
+        thursday: "Thursday",
+        friday: "Friday",
+        saturday: "Saturday",
+      },
+    },
+  },
+});
+
+/** The schedule list's texts resolved in the app's language: the `t` of `useTranslation(scheduleTexts)`. */
+export type ScheduleSay = ReturnType<typeof useTranslation<(typeof scheduleTexts.resources)["en"]>>["t"];
+
+/** `items` as one list: "a", "a and b", "a, b and c". */
+function listOf(items: readonly string[], say: ScheduleSay): string {
+  if (items.length < 2) return items.join("");
+  return say("cadence.list", { rest: items.slice(0, -1).join(", "), last: items.at(-1)! });
+}
+
+/** The whole numbers `field` lists within `min` to `max`, ranges "a-b" only with `ranges`; null for anything else. */
+function numbersOf(field: string, min: number, max: number, ranges = false): number[] | null {
+  const numbers: number[] = [];
+  for (const part of field.split(",")) {
+    const range = /^(\d{1,2})(?:-(\d{1,2}))?$/.exec(part);
+    if (range === null || (range[2] !== undefined && !ranges)) return null;
+    const from = Number(range[1]);
+    const to = range[2] === undefined ? from : Number(range[2]);
+    if (from < min || to > max || from > to) return null;
+    for (let n = from; n <= to; n++) numbers.push(n);
+  }
+  return [...new Set(numbers)].sort((a, b) => a - b);
+}
+
+/**
+ * The step of "*" (1) or "*\/N" when it divides `cycle`, else null: cron starts a step again at each hour or day, so
+ * any other step is no even rhythm.
+ */
+function stepOf(field: string, cycle: number): number | null {
+  if (field === "*") return 1;
+  const step = /^\*\/(\d{1,2})$/.exec(field);
+  const n = step === null ? 0 : Number(step[1]);
+  return n === 0 || cycle % n !== 0 ? null : n;
+}
+
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+/** The day names by cron's day number, Sunday 0. */
+const DAY_KEYS = ["day.sunday", "day.monday", "day.tuesday", "day.wednesday", "day.thursday", "day.friday", "day.saturday"] as const;
+
+/**
+ * The words for one of the common cron shapes (GLOSSARY "Cadence in words"), and whether they name a time of day;
+ * null for any other expression.
+ */
+function cronShape(cron: string, say: ScheduleSay): { words: string; timed: boolean } | null {
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5) return null;
+  const [minute, hour, dom, month, dow] = fields as [string, string, string, string, string];
+  if (month !== "*") return null;
+  const minuteStep = stepOf(minute, 60);
+  const hourStep = stepOf(hour, 24);
+  if (dom === "*" && dow === "*") {
+    if (minuteStep !== null && hour === "*") return { words: say("cadence.minutes", { count: minuteStep }), timed: false };
+    if (minute === "0" && hourStep !== null && hourStep > 1) return { words: say("cadence.hours", { count: hourStep }), timed: false };
+  }
+  const minutes = numbersOf(minute, 0, 59);
+  if (minutes === null || minutes.length !== 1) return null;
+  const mm = String(minutes[0]).padStart(2, "0");
+  if (hour === "*" && dom === "*" && dow === "*") return { words: say("cadence.hourAt", { minute: mm }), timed: false };
+  const hours = numbersOf(hour, 0, 23);
+  if (hours === null) return null;
+  const times = listOf(hours.map((h) => `${h}:${mm}`), say);
+  if (dom === "*") {
+    if (dow === "*") return { words: say("cadence.daily", { times }), timed: true };
+    // 7 is Sunday as well as 0.
+    const days = numbersOf(dow, 0, 7, true)?.map((d) => d % 7);
+    if (days === undefined) return null;
+    const set = new Set(days);
+    const is = (...want: number[]) => set.size === want.length && want.every((d) => set.has(d));
+    if (set.size === 7) return { words: say("cadence.daily", { times }), timed: true };
+    if (is(1, 2, 3, 4, 5)) return { words: say("cadence.weekdays", { times }), timed: true };
+    if (is(0, 6)) return { words: say("cadence.weekends", { times }), timed: true };
+    const named = WEEK_ORDER.filter((d) => set.has(d)).map((d) => say(DAY_KEYS[d]!));
+    return { words: say("cadence.days", { days: listOf(named, say), times }), timed: true };
+  }
+  if (dow !== "*") return null;
+  const days = numbersOf(dom, 1, 31);
+  if (days === null) return null;
+  if (days.length === 1) return { words: say("cadence.monthly", { day: days[0]!, times }), timed: true };
+  return { words: say("cadence.monthDays", { days: listOf(days.map(String), say), times }), timed: true };
+}
+
+/** An interval in whole hours, else whole minutes, else seconds. */
+function everyInWords(everyMs: number, say: ScheduleSay): string {
+  if (everyMs % 3_600_000 === 0) return say("cadence.hours", { count: everyMs / 3_600_000 });
+  if (everyMs % 60_000 === 0) return say("cadence.minutes", { count: everyMs / 60_000 });
+  return say("cadence.seconds", { count: Math.round(everyMs / 1000) });
+}
+
+/**
+ * A schedule's rhythm in words (GLOSSARY "Cadence in words"), or null when Paseo's list gives none Switchboard can
+ * tell. A rhythm at a time of day, and any other cron expression, names the schedule's time zone (UTC without one)
+ * unless it is `deviceZone`.
+ */
+export function cadenceInWords(row: Pick<ScheduleListRow, "cron" | "timezone" | "everyMs">, deviceZone: string, say: ScheduleSay): string | null {
+  if (row.everyMs !== null) return everyInWords(row.everyMs, say);
+  if (row.cron === null) return null;
+  const shape = cronShape(row.cron, say) ?? { words: say("cadence.cron", { expression: row.cron }), timed: true };
+  const zone = row.timezone ?? "UTC";
+  return shape.timed && zone !== deviceZone ? say("cadence.zoned", { cadence: shape.words, zone }) : shape.words;
+}
+
+const SCHEDULE_IN = { minutes: "row.inMinutes", hours: "row.inHours", days: "row.inDays" } as const;
+const RESULTS = { report: "result.report", nothing: "result.nothing", running: "result.running", error: "result.error" } as const;
+
+/** A schedule's last run: how long ago and its result, or not run yet. */
+function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date, say: ScheduleSay): string {
+  if (lastRun === null) return say("row.notRun");
+  const { unit, count } = spanOf(now.getTime() - Date.parse(lastRun.at));
+  const when = say(AGO[unit], { count });
+  return lastRun.result === null ? say("row.lastRun", { when }) : say("row.lastRunResult", { when, result: say(RESULTS[lastRun.result]) });
+}
+
+/** A schedule's next run, due once its time has come, or paused or finished as Paseo's status says; else null. */
+function nextRunText(row: ScheduleListRow, now: Date, say: ScheduleSay): string | null {
+  if (row.status === "paused") return say("row.paused");
+  if (row.status === "completed") return say("row.finished");
+  if (row.nextRunAt === null) return null;
+  const ms = Date.parse(row.nextRunAt) - now.getTime();
+  if (ms <= 0) return say("row.due");
+  const { unit, count } = spanOf(ms);
+  return say("row.nextRun", { when: say(SCHEDULE_IN[unit], { count }) });
+}
+
+/**
+ * One schedule on the schedule list: its name (else its ID) and its project (by name, else by ID), and a hint with its
+ * rhythm, its last run, its next run, and whether an agent created it.
+ */
+export function scheduleView(row: ScheduleListRow, now: Date, deviceZone: string, say: ScheduleSay): { heading: string; hint: string } {
+  const name = row.name ?? row.id;
+  const heading = row.project === null ? name : `${name} · ${row.project.name ?? row.project.id}`;
+  const hint = [cadenceInWords(row, deviceZone, say), lastRunText(row.lastRun, now, say), nextRunText(row, now, say)];
+  if (row.agent) hint.push(say("row.byAgent"));
+  return { heading, hint: hint.filter((part) => part !== null).join(" · ") };
+}
+
+/** The enabled schedule IDs (`enabled`) that Paseo's list (`listed`) does not show, once each, in order, none blank. */
+export function unlistedIds(enabled: readonly string[], listed: readonly { id: string }[]): string[] {
+  const shown = new Set(listed.map((row) => row.id));
+  return [...new Set(enabled.filter((id) => id.trim() !== "" && !shown.has(id)))];
 }

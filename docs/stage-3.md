@@ -46,8 +46,8 @@ Paseo carries out more than 60 seconds after it failed, and one under way while 
 ## In the project dialog
 
 Each project's dialog lists its agent schedules (name, cron, next run, expiry), switches push off per schedule
-and deletes one with **Delete**. Switching push off puts the schedule into your **Enabled schedules** with push
-off: from then on, until you remove it there, its silent runs are tidied up also while stage 3 is off for its
+and deletes one with **Delete**. Switching push off switches the schedule on under **Schedules** with push off:
+from then on, until you switch it off there, its silent runs are tidied up also while stage 3 is off for its
 project. Agent schedules of projects Paseo no longer lists appear under **Agent schedules of removed projects**. A
 project whose stage 3 is off still shows its agent schedules, marked "stage 3 off": their runs are left alone,
 except those of one whose push you switched off, and they can be deleted. Listing and **Delete** each end within

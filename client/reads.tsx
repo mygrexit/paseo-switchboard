@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { z } from "zod";
 import { useRpc } from "@getpaseo/plugin/client";
-import { listenerStatusRpc, listsRpc, pairNotesRpc, scheduleNotesRpc, type Lists, type PairNotes } from "../shared/rpc";
+import { listenerStatusRpc, listsRpc, pairNotesRpc, schedulesRpc, type Lists, type PairNotes } from "../shared/rpc";
 import type { Settings } from "../shared/settings";
 import { LISTENER_UNREAD } from "./draft";
 
 export type ListenerStatusResult = z.output<typeof listenerStatusRpc.output>;
-export type ScheduleNotes = z.output<typeof scheduleNotesRpc.output>;
+export type ScheduleList = z.output<typeof schedulesRpc.output>;
 
 /**
  * One status read: under way (with the value read before, for sections that should not jump), failed
@@ -27,8 +27,8 @@ export interface Reads {
   listener: Read<ListenerStatusResult>;
   /** The notes on the pair rules; read again when the pairs change. */
   pairNotes: Read<PairNotes>;
-  /** The enabled schedules Paseo does not list; read again when the enabled schedule IDs change, never while none is. */
-  scheduleNotes: Read<ScheduleNotes>;
+  /** Paseo's schedule list (GLOSSARY "Schedule list"); read again when the enabled schedule IDs change. */
+  schedules: Read<ScheduleList>;
   /** Paseo's projects and providers; read again on refresh only. */
   lists: Read<Lists>;
   refresh(): void;
@@ -36,7 +36,7 @@ export interface Reads {
 
 const LISTS_UNREAD = "Paseo's projects and providers could not be read";
 const PAIRS_UNCHECKED = "The pair rules could not be checked";
-export const SCHEDULE_LIST_UNREAD = "Paseo's schedule list could not be read; see the plugin log";
+const SCHEDULES_UNREAD = "The schedules could not be read";
 
 /** The text of a failed read: the server's fixed error text, or `fallback`. */
 const errorText = (fallback: string) => (e: unknown) => (e instanceof Error ? e.message : fallback);
@@ -69,7 +69,7 @@ function useRead<T>(read: () => Promise<T>, key: string, active: boolean, unread
   }, [result, key]);
 }
 
-/** The enabled schedule IDs the schedule check looks at: those that are not blank. */
+/** The enabled schedule IDs that are not blank; the schedule list is read again when they change. */
 const enabledIds = (values: Settings) => values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
 
 /** The page's status reads for the saved `values` at `revision`; used once, by the page. */
@@ -77,18 +77,18 @@ export function useReads(values: Settings, revision: string): Reads {
   const [round, setRound] = useState(0);
   const fetchListener = useRpc(listenerStatusRpc);
   const fetchPairNotes = useRpc(pairNotesRpc);
-  const fetchScheduleNotes = useRpc(scheduleNotesRpc);
+  const fetchSchedules = useRpc(schedulesRpc);
   const fetchLists = useRpc(listsRpc);
   const readListener = useCallback(() => fetchListener({}), [fetchListener]);
   const readPairNotes = useCallback(() => fetchPairNotes({}).then((r) => r.rules), [fetchPairNotes]);
-  const readScheduleNotes = useCallback(() => fetchScheduleNotes({}), [fetchScheduleNotes]);
+  const readSchedules = useCallback(() => fetchSchedules({}), [fetchSchedules]);
   const readLists = useCallback(() => fetchLists({}), [fetchLists]);
 
   const ids = enabledIds(values);
   const listener = useRead(readListener, `${revision}:${round}`, true, () => LISTENER_UNREAD);
   const pairNotes = useRead(readPairNotes, `${JSON.stringify(values.pairs)}:${round}`, true, errorText(PAIRS_UNCHECKED));
-  const scheduleNotes = useRead(readScheduleNotes, `${ids.join("\n")}:${round}`, ids.length > 0, errorText(SCHEDULE_LIST_UNREAD));
+  const schedules = useRead(readSchedules, `${ids.join("\n")}:${round}`, true, errorText(SCHEDULES_UNREAD));
   const lists = useRead(readLists, `${round}`, true, errorText(LISTS_UNREAD));
   const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return useMemo(() => ({ listener, pairNotes, scheduleNotes, lists, refresh }), [listener, pairNotes, scheduleNotes, lists, refresh]);
+  return useMemo(() => ({ listener, pairNotes, schedules, lists, refresh }), [listener, pairNotes, schedules, lists, refresh]);
 }

@@ -136,8 +136,8 @@ problem the plugin solves, who it is for and what it does, in words a reader new
 These need no reviewer; `scripts/check-rules.mjs` enforces them in CI:
 
 - Tests reach the plugin through `server/plugin` only. The one exception is the client's pure module (the settings
-  page's draft, the threads screen's rows and texts) `client/draft`, which tests may import too; any other client module
-  stays out of reach.
+  page's draft, the rows and texts of the threads screen and the schedule list) `client/draft`, which tests may
+  import too; any other client module stays out of reach.
 - Log lines and errors are built in `server/texts.ts`. Elsewhere in `server/` and `shared/`, no call of `log()`
   starts with a string or template literal; no error is built or defined, whatever its argument: no `new` of a
   name ending in `Error` or `Refused`, no call of such a name, no `extends` of such a name, no `super(`; and no
