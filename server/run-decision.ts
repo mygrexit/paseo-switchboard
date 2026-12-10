@@ -16,6 +16,21 @@ export const RUN_RECORD_KEY = "switchboard/handled";
 export const SCHEDULE_LABEL = "paseo.schedule-id";
 const PARENT_LABEL = "paseo.parent-agent-id";
 
+type Snapshot = { background?: boolean; labels: Readonly<Record<string, string>> };
+
+/** Whether Paseo's snapshot shows a background agent or a subagent: neither is a run (GLOSSARY "Run"). */
+const backgroundOrSubagent = (snapshot: Snapshot) => snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined;
+
+/**
+ * The schedule ID of a run as Paseo's snapshot shows the agent (GLOSSARY "Run"): its `paseo.schedule-id`, unless it is
+ * a background agent or a subagent or the label is blank; else null.
+ */
+export function runScheduleOf(snapshot: Snapshot): string | null {
+  if (backgroundOrSubagent(snapshot)) return null;
+  const id = snapshot.labels[SCHEDULE_LABEL];
+  return id === undefined || id.trim() === "" ? null : id;
+}
+
 /** Why row 4 applies; fixed words for the log. */
 export type SkipReason =
   | "outcome-failed"
@@ -91,7 +106,7 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   if (now.state === "unread") return { row: "unread", reason: "agent-unreadable", error: now.error };
   if (now.state === "unknown") return nothing("agent-gone");
   const snapshot = now.agent;
-  if (snapshot.background === true || snapshot.labels[PARENT_LABEL] !== undefined) return nothing("background-or-subagent");
+  if (backgroundOrSubagent(snapshot)) return nothing("background-or-subagent");
 
   // Row 2: only runs of enabled schedules.
   const scheduleId = snapshot.labels[SCHEDULE_LABEL];

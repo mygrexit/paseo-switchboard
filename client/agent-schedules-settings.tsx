@@ -20,7 +20,7 @@ const STAGE3_INFO =
 const LIST_INFO =
   "Schedules agents created through Switchboard, as Paseo's schedule list shows them now: each carries a mark " +
   "only Switchboard can make for its project. While stage 3 is on for their project, their runs are tidied up like " +
-  'the schedules you enabled, with push on; switching push off here lists the schedule under "Enabled schedules" with ' +
+  'the schedules you enabled, with push on; switching push off here switches the schedule on under "Schedules" with ' +
   "push off. Those of a project whose stage 3 is off, or whose rules were removed, are listed as off. Delete removes " +
   "the schedule from Paseo, also for those; completed ones are not listed.";
 

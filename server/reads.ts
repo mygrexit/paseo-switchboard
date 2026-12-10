@@ -268,19 +268,32 @@ export function createReads(deps: ReadsDeps): ReadsModule {
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 const CRON_CADENCE = /^cron:(.+?)(?: \(([^()]+)\))?$/;
+/** An interval cadence as Paseo's CLI prints it (`formatDurationMs`): hours, minutes and seconds, at least one. */
+const EVERY_CADENCE = /^every:(?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/;
+
+/** The interval of `cadence` in milliseconds, or null when it is no interval cadence. */
+function everyMsOf(cadence: string): number | null {
+  const every = EVERY_CADENCE.exec(cadence);
+  if (every === null) return null;
+  const [hours, minutes, seconds] = [every[1], every[2], every[3]].map((n) => Number(n ?? 0)) as [number, number, number];
+  return ((hours * 60 + minutes) * 60 + seconds) * 1000;
+}
 
 function listedRow(value: unknown): ListedSchedule | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
   if (typeof row.id !== "string" || !SCHEDULE_ID.test(row.id)) return null;
-  const cron = CRON_CADENCE.exec(text(row.cadence) ?? "");
+  const cadence = text(row.cadence) ?? "";
+  const cron = CRON_CADENCE.exec(cadence);
   return {
     id: row.id,
     name: text(row.name),
     cron: cron?.[1] ?? null,
     timezone: cron?.[2] ?? null,
+    everyMs: everyMsOf(cadence),
     status: text(row.status),
     nextRunAt: text(row.nextRunAt),
+    lastRunAt: text(row.lastRunAt),
   };
 }
 

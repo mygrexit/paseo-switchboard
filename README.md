@@ -50,13 +50,14 @@ stages 2 and 3 do; stage 1 is useful either way. Plugin id `switchboard`, npm pa
 ## Set up
 
 1. Install the plugin in Paseo.
-2. Open **Settings → Switchboard** and add the IDs of the schedules to handle. The page offers the schedule IDs
-   it sees on open run agents, or take them from `paseo schedule ls`. An added ID that Paseo does not list is
-   marked "Paseo does not list this schedule".
-3. Turn **Archive on finish** off for those schedules. Otherwise Paseo archives each run itself and Switchboard
-   leaves it alone.
-4. Push is on for each added schedule; switch it off per schedule on the same page. The language of push texts
-   (English or German) is set there too.
+2. Open **Settings → Switchboard**. Under **Schedules** it lists every schedule Paseo has, by name and project,
+   with its rhythm in words, its last run and what came of it (report, nothing new, running, error), and its next
+   run. Switch on **Switchboard tidies up** for the schedules to handle. An enabled schedule that Paseo no longer
+   lists appears below the list with **Remove**.
+3. Turn **Archive on finish** off for those schedules in Paseo. Otherwise Paseo archives each run itself and
+   Switchboard leaves it alone.
+4. Push is on for each enabled schedule; switch it off per schedule on the same page. The language of push texts
+   (English or German) is set there too. The page's own texts follow the Paseo app's language (English for now).
 
 ![Settings page: status of each stage, enabled schedules](assets/screenshot-settings.png)
 ![Settings page: stages 2 and 3, one row per project](assets/screenshot-projects.png)

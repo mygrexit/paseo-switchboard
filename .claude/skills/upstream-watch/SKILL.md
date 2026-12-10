@@ -42,7 +42,8 @@ to `hits.txt`; its `surface` pattern follows this list.
   `shared/`, `index.*`.
 - **Schedule CLI** (`server/writes.ts`, `server/reads.ts`): `paseo schedule create` with `--cwd --cron
   --timezone --provider --mode --expires-in --no-archive-on-finish --name --json`, `schedule ls --json`,
-  `schedule delete <id> --json`, and the JSON fields read from their output.
+  `schedule delete <id> --json`, and the JSON fields read from their output (of `ls`: `cadence` as `cron:` or
+  `every:`, `status`, `nextRunAt`, `lastRunAt`); the app's label "Archive on finish", which the settings page names.
 - **Facts**: every fact in `docs/agents/paseo-facts.md`.
 - **Security premises** (README, `docs/stage-*.md`): Paseo's agent tools closed for isolated projects
   (`paseoTools` policy, MCP injection, the default of `daemon.tools.enabled`), no "always allow" for permissions,

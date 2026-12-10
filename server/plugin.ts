@@ -7,8 +7,7 @@ import {
   listenerStatusRpc,
   listsRpc,
   pairNotesRpc,
-  scheduleNotesRpc,
-  seenSchedulesRpc,
+  schedulesRpc,
   setTokenRpc,
   threadsRpc,
   tokenStatusRpc,
@@ -21,10 +20,10 @@ import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules
 import { sha256 } from "./badge";
 import { DEFAULT_LIMITS, type Limits } from "./limits";
 import { createReads, type Reads, type ReadTime } from "./reads";
-import { SCHEDULE_LABEL } from "./run-decision";
 import { createStage1 } from "./stage1";
 import { createStage2 } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
+import { readScheduleList } from "./schedule-list";
 import { readThreads } from "./threads";
 import { carriesScreenText, listenerStatusText, log, pairNoteText, rpcError, rpcText, stage2Text, type ScreenText } from "./texts";
 import { deleteOwnerSchedule } from "./writes";
@@ -132,18 +131,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     });
   }
 
-  rpc(seenSchedulesRpc, "agentsUnlisted", async (_input, { reads }) => {
-    // One call per page, each with what is left of the RPC's limit, so it holds for all pages together.
-    const agents = await reads.openAgents(false);
-    if (!agents.ok) throw agents.error;
-    const ids = new Set<string>();
-    for (const { agent } of agents.value) {
-      const id = agent.labels[SCHEDULE_LABEL];
-      if (id !== undefined && id.trim() !== "" && agent.background !== true) ids.add(id);
-    }
-    return { scheduleIds: [...ids].sort() };
-  });
-
   rpc(listsRpc, "listsUnread", async (_input, { reads }) => {
     const lists = await reads.lists();
     if (!lists.ok) throw lists.error;
@@ -201,19 +188,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { deleted: true as const };
   });
 
-  rpc(scheduleNotesRpc, "settingsUnread", async (_input, { reads }) => {
-    const settings = await reads.settings();
-    if (settings.state === "unread") throw settings.error;
-    if (settings.state === "invalid") throw rpcError.settingsUnread();
-    const ids = settings.values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
-    if (ids.length === 0) return { listed: true, unlisted: [] };
-    // One `ls`, which needs no private folder.
-    const read = await reads.scheduleList();
-    if (!read.ok) {
-      log(rpcText.cliFailed(scheduleNotesRpc.name, "ls", read.why));
-      return { listed: false, unlisted: [] };
-    }
-    return { listed: true, unlisted: [...new Set(ids.filter((id) => !read.rows.has(id)))] };
+  rpc(schedulesRpc, "notAnswered", async (_input, { reads }) => {
+    const { lsFailed, runsError, ...answer } = await readScheduleList(reads, store?.secret ?? null, now());
+    if (lsFailed !== null) log(rpcText.cliFailed(schedulesRpc.name, "ls", lsFailed));
+    if (!answer.runsRead) log(rpcText.runsUnread(schedulesRpc.name, runsError));
+    return answer;
   });
 
   rpc(tokenStatusRpc, "notAnswered", () => ({ set: store?.tokenHash() != null, usable: store !== null }));
