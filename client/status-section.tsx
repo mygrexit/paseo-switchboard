@@ -1,7 +1,7 @@
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import type { PairNotes } from "../shared/rpc";
 import type { Settings } from "../shared/settings";
-import { stage3Projects } from "./draft";
+import { LISTENER_UNREAD, STAGE2_OFF, stage3Projects } from "./draft";
 import type { ListenerStatusResult as ListenerStatus, Read, ScheduleNotes } from "./reads";
 import { SaveCard, usePage } from "./save";
 import { count, StatusPill, type Tone } from "./visuals";
@@ -20,7 +20,6 @@ const PILLS: Record<StageStatus["status"], { tone: Tone; label: string }> = {
 };
 
 const CHECKING: StageStatus = { status: "checking", reason: "…" };
-const LISTENER_UNREAD = "The listener status could not be read.";
 
 const STATUS_INFO =
   "Whether each stage is on and works, from the saved settings and the plugin's own checks. " +
@@ -43,7 +42,7 @@ function stage1(values: Settings, notes: Read<ScheduleNotes>): StageStatus {
 
 /** Stage 2: off while switched off; working only while the listener listens and every pair rule checked clean. */
 function stage2(values: Settings, listener: Read<ListenerStatus>, pairs: Read<PairNotes>): StageStatus {
-  if (!values.stage2Enabled) return { status: "off", reason: "Stage 2 is off." };
+  if (!values.stage2Enabled) return { status: "off", reason: STAGE2_OFF };
   if (listener.state === "reading" || pairs.state === "reading") return CHECKING;
   if (listener.state === "failed") return { status: "problem", reason: LISTENER_UNREAD };
   if (listener.value.state === "not-listening") return { status: "problem", reason: `${listener.value.text}.` };
@@ -58,7 +57,7 @@ function stage2(values: Settings, listener: Read<ListenerStatus>, pairs: Read<Pa
 
 /** Stage 3: off unless stage 2 is on and a project has it on; then it works only while the listener listens. */
 function stage3(values: Settings, listener: Read<ListenerStatus>): StageStatus {
-  if (!values.stage2Enabled) return { status: "off", reason: "Stage 2 is off." };
+  if (!values.stage2Enabled) return { status: "off", reason: STAGE2_OFF };
   // The same count as the stage-3 row (`stage3State`), so the two cannot disagree.
   const projects = stage3Projects(values).length;
   if (projects === 0) return { status: "off", reason: "No project has stage 3 on." };

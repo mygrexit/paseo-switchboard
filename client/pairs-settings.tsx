@@ -2,9 +2,10 @@ import { Fragment, useCallback, useMemo, useState } from "react";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import type { Lists, PairNotes } from "../shared/rpc";
 import { sameProjectAllowed, type PairRule } from "../shared/settings";
-import { pairTargets } from "./draft";
-import { latest } from "./reads";
+import { pairRuleState, pairTargets, type Known } from "./draft";
+import { latest, type ListenerStatusResult, type Read } from "./reads";
 import { usePage } from "./save";
+import { StatusPill } from "./visuals";
 
 const PAIRS_INFO =
   "An agent in this project may send a message to a project it has a pair rule for. Switchboard then starts a new " +
@@ -36,6 +37,25 @@ const agentOf = (rule: PairRule) =>
 const DONE_HINT =
   "Off by default. While on, a chat this rule starts is archived once a turn of it completes, with or without a " +
   "reply; a failed or canceled turn leaves it open.";
+
+/** The notes on `rule` as the rule's state needs them: none known until the check was read. */
+function checkedNotes(pairNotes: Read<PairNotes>, rule: PairRule): Known<string[]> {
+  if (pairNotes.state !== "read") return { state: pairNotes.state };
+  const checked = pairNotes.value.find(
+    ({ rule: r }) =>
+      r.fromProject === rule.fromProject &&
+      r.toProject === rule.toProject &&
+      r.provider === rule.provider &&
+      r.model === rule.model &&
+      r.mode === rule.mode,
+  );
+  return { state: "read", value: checked?.notes.map((n) => n.text) ?? [] };
+}
+
+/** The listener as the rule's state needs it. */
+function listening(listener: Read<ListenerStatusResult>): Known<"listening" | "not-listening" | "off"> {
+  return listener.state === "read" ? { state: "read", value: listener.value.state } : { state: listener.state };
+}
 
 /**
  * A project's stage-2 settings in its dialog: its own-project switch, the pair rules from it (with their notes,
@@ -125,7 +145,17 @@ export function ProjectPairs({
   const ruleHint = (rule: PairRule) =>
     rule.toProject !== projectId
       ? agentOf(rule)
-      : `${agentOf(rule)}; within the project, ${sameProject ? "switched on" : "switched off above"}`;
+      : `${agentOf(rule)}; within the project${sameProject ? ", switched on" : ""}`;
+  const stateOf = (rule: PairRule) => pairRuleState(values, rule, listening(page.reads.listener), checkedNotes(pairNotes, rule));
+  /** A rule's hint with the reason it is not active, when the row does not show it otherwise. */
+  const withReason = (hint: string, rule: PairRule) => {
+    const { reason } = stateOf(rule);
+    return reason === null ? hint : `${hint}. ${reason}`;
+  };
+  const pill = (rule: PairRule) => {
+    const { tone, label } = stateOf(rule);
+    return <StatusPill tone={tone} label={label} theme={page.theme} />;
+  };
 
   return (
     <SettingsSection title="Messages" info={PAIRS_INFO}>
@@ -145,14 +175,14 @@ export function ProjectPairs({
         ) : null}
         {outgoing.map((rule) => (
           <Fragment key={ruleKey(rule)}>
-            <SettingsAction
+            <SettingsRow
               label={`May message ${projectName(rule.toProject)}`}
-              hint={ruleHint(rule)}
+              hint={withReason(ruleHint(rule), rule)}
               error={notesOn(notes, rule)}
-              actionLabel="Remove"
-              disabled={page.saving}
-              onPress={() => remove(rule)}
-            />
+            >
+              {pill(rule)}
+            </SettingsRow>
+            <SettingsAction label={`Rule to ${projectName(rule.toProject)}`} actionLabel="Remove" disabled={page.saving} onPress={() => remove(rule)} />
             <SettingsSwitch
               label="Archive the started chat when done"
               hint={DONE_HINT}
@@ -194,9 +224,17 @@ export function ProjectPairs({
           <SettingsRow
             key={ruleKey(rule)}
             label={`Receives from ${projectName(rule.fromProject)}`}
-            hint={`${agentOf(rule)}. ${listed(rule.fromProject) ? `Edited in ${projectName(rule.fromProject)}.` : "Removed with that project under Removed projects."}`}
+            hint={[
+              `${agentOf(rule)}.`,
+              stateOf(rule).reason,
+              listed(rule.fromProject) ? `Edited in ${projectName(rule.fromProject)}.` : "Removed with that project under Removed projects.",
+            ]
+              .filter((part) => part !== null)
+              .join(" ")}
             error={notesOn(notes, rule)}
-          />
+          >
+            {pill(rule)}
+          </SettingsRow>
         ))}
       </SettingsCard>
     </SettingsSection>
