@@ -16,7 +16,8 @@ const ROW_PADDING = 16;
 const NOTICE_PADDING = 12;
 const SMALL = 12;
 const BASE = 14;
-const LINE = { [SMALL]: 18, [BASE]: 20 };
+const SMALL_LINE = 18;
+const BASE_LINE = 20;
 
 /**
  * A short state word with an icon on a pill, coloured as Paseo's status badges (`pillColors`, GLOSSARY "Status pill").
@@ -50,14 +51,14 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
  * A line inside a card that asks or warns, with an icon before it, in the warning colour: softer than a row's error,
  * which Paseo draws in the danger colour.
  */
-export function Notice({ text, theme, icon = "CircleAlert" }: { text: string; theme: PluginTheme; icon?: string }) {
-  const color = theme.colors.statusWarning;
+export function Notice({ text, theme }: { text: string; theme: PluginTheme }) {
+  const { text: color, icon } = pillColors("warning", theme.colors);
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: ROW_PADDING, paddingVertical: NOTICE_PADDING }}>
       <View style={{ paddingTop: 2 }}>
         <Icon name={icon} size={BASE} color={color} />
       </View>
-      <Text style={{ flex: 1, color, fontSize: SMALL, lineHeight: LINE[SMALL] }}>{text}</Text>
+      <Text style={{ flex: 1, color, fontSize: SMALL, lineHeight: SMALL_LINE }}>{text}</Text>
     </View>
   );
 }
@@ -68,7 +69,7 @@ export function Notice({ text, theme, icon = "CircleAlert" }: { text: string; th
  * under it. `children` follow the sentences.
  */
 export function Prose({ title, lines, theme, children }: { title?: string; lines: readonly string[]; theme: PluginTheme; children?: ReactNode }) {
-  const body = { color: title === undefined ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: BASE, lineHeight: LINE[BASE] };
+  const body = { color: title === undefined ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: BASE, lineHeight: BASE_LINE };
   return (
     <View style={{ padding: ROW_PADDING, gap: 8 }}>
       {title === undefined ? null : <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{title}</Text>}

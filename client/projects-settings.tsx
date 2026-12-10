@@ -87,7 +87,7 @@ export function ProjectsSettings() {
                     setOpen(true);
                   }}
                 />
-                {broken.has(p.projectId) ? <Notice text={say("projects.ruleBroken")} theme={page.theme} icon="CircleAlert" /> : null}
+                {broken.has(p.projectId) ? <Notice text={say("projects.ruleBroken")} theme={page.theme} /> : null}
               </Fragment>
             ))
           )}

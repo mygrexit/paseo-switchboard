@@ -26,7 +26,8 @@ in the text colour with an activity line, and Off, Checking, Unknown and Archive
 circle, both on the raised surface with a border (Paseo's accent is too dark for text in its dark theme). A colour the
 theme does not give as a six-digit hex colour gets the raised surface instead of a tint. The word and the icon carry the
 state, so colour is never the only signal. A doubt about a schedule (see Schedule list) is a line in the warning colour
-with an exclamation mark, not an error, and the overview's row for tidying up then shows Needs a look; a project a pair
+with an exclamation mark, not an error, and the overview's row for tidying up then shows Needs a look
+unless a problem shows there first; a project a pair
 rule with a note starts in has such a line under its row in the project list.
 
 **Agent**:
