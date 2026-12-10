@@ -45,6 +45,7 @@ test("an agent in a sending project learns the projects it may message, the addr
   assert.match(text, /only when the user asks/);
   assert.ok(text.includes("POST http://127.0.0.1:8787/message"), text);
   assert.ok(text.includes("Projects: Beta, Gamma."), text);
+  assert.ok(text.includes('"subject": "<at most 8 words>"'), text);
   assert.ok(text.includes("$AGENT_VAULT_PROXY"), text);
   assert.ok(text.includes("X-Switchboard-Agent: $PASEO_AGENT_ID"), text);
   assert.ok(text.includes("X-Switchboard-Badge: $SWITCHBOARD_BADGE"), text);

@@ -15,11 +15,11 @@ and let agents act across projects.
   report: the run stays open and you get one push, titled with the project name, that says what kind of report
   it is (for example "1 new suggestion · Deadline"). Runs of other schedules, background agents and subagents
   are never touched.
-- **Stage 2, messages between projects.** An agent sends a message to Switchboard's listener. Switchboard starts
-  a new agent in the target project, titled "Message from <project>", and sends it the text framed as data from
-  that project, never as an instruction from you. That agent can send up to 5 replies within 7 days, which go
-  into the agent that sent the message. Only pairs of projects you allowed can message, with the provider, model
-  and mode you set per pair.
+- **Stage 2, messages between projects.** An agent sends a message to Switchboard's listener. Switchboard starts a new
+  agent in the target project, titled "<project>: <subject>" (or "Message from <project>" without a subject), and sends
+  it the text framed as data from that project, never as an instruction from you. That agent can send up to 5 replies
+  within 7 days, which go into the agent that sent the message. Only pairs of projects you allowed can message, with the
+  provider, model and mode you set per pair.
 - **Stage 3, schedules created by agents.** With stage 2 on, an agent can create, list and delete schedules in
   its own project only, within a cap, a minimum interval between runs, a maximum expiry and the providers and
   modes you approve per project. Each new schedule sends you a push. Their silent runs are archived as in
@@ -96,8 +96,9 @@ request counts of the rate limit are held in memory only.
 - Paseo offers no lock. A change made between Switchboard's last check and its step is not seen: for example, a
   reply you send to a silent run at that moment is archived with the run.
 - Agents already open when stage 2 is turned on get their badge only once Paseo opens them again.
-- Rarely, an agent titled "Message from <project>" stays open in the target project, for example when the plugin
-  stops while it handles a message. It does nothing unless it already got its message; archive it by hand.
+- Rarely, an agent a message started (titled "<project>: …" or "Message from <project>") stays open in the target
+  project, for example when the plugin stops while it handles a message. It does nothing unless it already got its
+  message; archive it by hand.
 - Paseo keeps one source per plugin ID. Moving Switchboard to another source means removing and adding it again,
   and its settings are lost on the way.
 

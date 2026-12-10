@@ -56,7 +56,7 @@ test("with A → B allowed, exactly one agent is created in B's project root and
   assert.equal(options.cwd, BETA.rootPath);
   assert.equal(options.title, "Message from Alpha");
   assert.deepEqual(options.config, { provider: "claude/opus", modeId: "plan" });
-  assert.deepEqual(options.labels, { "switchboard.from-project": ALPHA.projectId });
+  assert.deepEqual(options.labels, { "switchboard.from-project": ALPHA.projectId, switchboard: "message" });
   const ids = [...host.agents.keys()].filter((id) => id !== "agent-1" && id !== "agent-2");
   assert.equal(ids.length, 1);
   assert.deepEqual(JSON.parse(reply.body), { thread: ids[0] });
@@ -136,7 +136,7 @@ test("the sender is the agent whose ID and badge passed: `from` fields in the bo
   const record = host.agents.get(JSON.parse(allowed.body).thread)!.metadata["switchboard/thread"] as Record<string, unknown>;
   assert.equal(record.fromAgent, "agent-2");
   assert.equal(record.fromProject, BETA.projectId);
-  assert.deepEqual(options.labels, { "switchboard.from-project": BETA.projectId });
+  assert.deepEqual(options.labels, { "switchboard.from-project": BETA.projectId, switchboard: "message" });
   assert.equal(options.title, "Message from Beta");
 });
 

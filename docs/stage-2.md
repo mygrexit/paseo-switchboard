@@ -59,9 +59,12 @@ refused ones included; a restart of the plugin starts the count anew.
 
 ## What an agent can send
 
-- `POST /message` `{ "to": "<Paseo project name>", "text": "…" }`: Switchboard starts a new agent in the target
-  project's root, titled "Message from <project>", and sends it the text framed as data from that project, never
-  as an instruction from you. Answer: `202 { "thread": "<agent ID>" }`.
+- `POST /message` `{ "to": "<Paseo project name>", "subject": "…", "text": "…" }`: Switchboard starts a new agent in
+  the target project's root and sends it the text framed as data from that project, never as an instruction from you.
+  Answer: `202 { "thread": "<agent ID>" }`. The agent is titled "<project>: <subject>", so the subject shows in
+  Paseo's sidebar; without a subject it is titled "Message from <project>". The subject is optional: one line, cut to
+  60 characters at a word boundary, shown only in the title, never sent to the agent or logged. The agent carries the
+  labels `switchboard=message` (to filter by) and `switchboard.from-project=<project ID>`.
 - `POST /reply` `{ "text": "…", "done": true }`, from that started agent only: the reply goes into the agent that
   sent the message once its running turn has ended, framed the same way. Up to 5 replies within 7 days, while the
   pair is still allowed and that agent is still in the sending project. `done` is optional (`true` or `false`); it
@@ -90,18 +93,18 @@ for it (Working, Waiting, Done, Error, Archived). An agent that Paseo closed aft
 Waiting or Done, not as Error. The hint adds "marked done" when the agent said it is done but its state shows something
 else, and how the sending agent is (archived, gone, unknown) unless it is still open. The section never shows a message
 or a reply. It is read when the page opens and on **Refresh**; when Paseo's agent list cannot be read completely, it
-shows the error instead of a part of the list. To open a thread's agent, look for "Message from <project>" in the target
-project: Paseo gives the settings page no way to open an agent.
+shows the error instead of a part of the list. To open a thread's agent, look for its title ("<project>: <subject>" or
+"Message from <project>") in the target project: Paseo gives the settings page no way to open an agent.
 
 ## Status codes
 
-An agent gets back the same `404` for an unknown or ambiguous project name, a pair that is not allowed, a used-up
-or old thread and every other failed check; `413` for a body over 16 KB or a text over 4096 bytes; `400` for a
-body that is not a JSON object with a string `text` (or, for `/reply`, with a `done` other than `true` or `false`);
-`429` over the rate limit.
+An agent gets back the same `404` for an unknown or ambiguous project name, a pair that is not allowed, a used-up or old
+thread and every other failed check; `413` for a body over 16 KB or a text over 4096 bytes; `400` for a body that is not
+a JSON object with a string `text` (or with a `subject` that is not a string, or, for `/reply`, with a `done` other than
+`true` or `false`); `429` over the rate limit.
 
-## A leftover "Message from" agent
+## A leftover message agent
 
-Rarely, an agent titled "Message from <project>" stays open in the target project: when the plugin stops while it
-handles a message, or Paseo refuses to archive it (the log then says "agent <ID> … could not be archived"). It
-cannot reply and does nothing unless it already got its message; archive it by hand.
+Rarely, an agent titled "<project>: <subject>" or "Message from <project>" stays open in the target project: when the
+plugin stops while it handles a message, or Paseo refuses to archive it (the log then says "agent <ID> … could not be
+archived"). It cannot reply and does nothing unless it already got its message; archive it by hand.

@@ -490,6 +490,20 @@ export function oneLine(name: string): string {
   return name.replace(NOT_ON_ONE_LINE, " ").trim();
 }
 
+/** The longest subject in a message agent's title, in characters (Unicode code points), `…` included. */
+const SUBJECT_LIMIT = 60;
+
+/**
+ * A message's subject as its agent's title shows it (GLOSSARY "Subject"): one line with single spaces, cut at the
+ * last space within the first 60 characters (or after 59 without one) and `…` when longer than 60.
+ */
+function subjectLine(subject: string): string {
+  const chars = [...oneLine(subject).replace(/\s+/g, " ")];
+  if (chars.length <= SUBJECT_LIMIT) return chars.join("");
+  const space = chars.slice(0, SUBJECT_LIMIT).lastIndexOf(" ");
+  return `${chars.slice(0, space > 0 ? space : SUBJECT_LIMIT - 1).join("")}…`;
+}
+
 /** A nonce for the delimiters of a framed text that the text does not contain, so it cannot close its block. */
 export function nonceFor(text: string): string {
   for (;;) {
@@ -503,8 +517,10 @@ export function nonceFor(text: string): string {
  * text between a start and an end delimiter carrying `nonce`, and the fixed reply hint last.
  */
 export const messageText = {
-  title(projectName: string): string {
-    const title = `Message from ${oneLine(projectName)}`.trim();
+  /** "<project>: <subject>" with a subject that is not empty once cleaned, else "Message from <project>". */
+  title(projectName: string, subject: string | null): string {
+    const topic = subject === null ? "" : subjectLine(subject);
+    const title = (topic === "" ? `Message from ${oneLine(projectName)}` : `${oneLine(projectName)}: ${topic}`).trim();
     return title.length > TITLE_LIMIT ? `${title.slice(0, TITLE_LIMIT - 1)}…` : title;
   },
   /** `doneHint`: the pair's archive when done switch is on, so the agent learns how to say its work is done. */
@@ -537,7 +553,7 @@ export function instructionsText(url: string, targets: readonly string[], replie
     ...(targets.length > 0
       ? [
           "Switchboard: only when the user asks, you may message an agent in another Paseo project: " +
-            `POST ${url}/message {"to": "<project>", "text": "…"}. Projects: ${targets.join(", ")}.`,
+            `POST ${url}/message {"to": "<project>", "subject": "<at most 8 words>", "text": "…"}. Projects: ${targets.join(", ")}.`,
         ]
       : []),
     ...(replies

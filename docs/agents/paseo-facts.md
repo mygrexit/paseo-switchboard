@@ -194,6 +194,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   - Without a workspace ID, the agent gets a new workspace in the oldest active project whose root path is
     equivalent to `cwd` (compared after normalising), or else in a new project at `cwd`.
   - The create opens the session, which runs `agent.open.before` while the create still waits.
+  - A title given at the create stays: Paseo derives a title from the first message only for an agent without one.
+    Source: `S/session.ts:9497-9509` (`prepareAgentMessage`), `S/agent/agent-manager.ts:5285-5293`.
 
   Source: `NM/client/dist/index.js:606-610`, `P/messages.ts:583`,
   `S/session/workspace-provisioning/workspace-provisioning-service.ts:211-227`, `S/workspace-registry.ts:443-494`,
