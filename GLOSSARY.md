@@ -247,6 +247,17 @@ turn that starts the next one between that read and the archive is ended by the 
 Also accepted: a thread out of replies or past its 7 days can no longer be marked done, so its agent stays open until
 the owner archives it.
 
+**Thread overview**:
+A section of the settings page, shown while stage 2 is on, that lists the threads of the last 7 days, newest first, read
+when the page opens and on Refresh: every agent Paseo lists, archived ones included and background ones not, created
+within the last 7 days and one hour, whose thread record verifies for it and is less than 7 days old. Per thread: the
+two projects (by the name Paseo lists, else the ID), the age, the replies left, whether it is done, the state of the
+message agent (archived; working while running or starting; error while its status is error; done when idle or closed
+and its record is done; else waiting) and of the origin agent (open, archived, gone when Paseo no longer knows it,
+unknown when it could not be read). It never shows a message or reply text. A list that cannot be read completely fails
+the section; it writes nothing. Also accepted: Paseo does not list an archived agent whose provider is no longer
+available, so its thread is missing.
+
 ### Stage 3: agent schedules
 
 **Stage-3 rules**:

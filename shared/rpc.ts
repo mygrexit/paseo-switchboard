@@ -102,6 +102,38 @@ export const pairNotesRpc = defineRpc({
 });
 export type PairNotes = z.output<typeof pairNotesRpc.output>["rules"];
 
+/** A message agent's state in the thread overview (GLOSSARY "Thread overview"). */
+export const THREAD_STATES = ["working", "waiting", "done", "error", "archived"] as const;
+/** An origin agent's state in the thread overview. */
+export const ORIGIN_STATES = ["open", "archived", "gone", "unknown"] as const;
+
+/**
+ * The thread overview (GLOSSARY "Thread overview"): the threads of the last 7 days, newest first, each with
+ * its message agent, projects (a name only while Paseo lists the project), origin agent, the record's
+ * creation time, the replies left, whether it is done, and both agents' states. Never a message or reply
+ * text. Fails when Paseo's agent list cannot be read completely or the private folder cannot be used.
+ */
+export const threadsRpc = defineRpc({
+  name: "switchboard.threads",
+  input: z.object({}),
+  output: z.object({
+    threads: z.array(
+      z.object({
+        agentId: z.string(),
+        fromProject: z.object({ id: z.string(), name: z.string().nullable() }),
+        toProject: z.object({ id: z.string(), name: z.string().nullable() }),
+        fromAgent: z.string(),
+        created: z.string(),
+        repliesLeft: z.number(),
+        done: z.boolean(),
+        state: z.enum(THREAD_STATES),
+        origin: z.enum(ORIGIN_STATES),
+      }),
+    ),
+  }),
+});
+export type ThreadRow = z.output<typeof threadsRpc.output>["threads"][number];
+
 /**
  * The agent schedules (stage 3) as one `paseo schedule ls --json` shows them: every schedule whose mark
  * verifies, with the project its mark names (whether or not Paseo lists that project, the settings

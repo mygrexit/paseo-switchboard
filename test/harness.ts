@@ -39,6 +39,10 @@ export interface FakeAgent {
   pendingPermissions: unknown[];
   /** A turn is in flight (Paseo's status `running`); a permission request also keeps the turn in flight. */
   running?: boolean;
+  /** A status other than `running` or `idle` (Paseo's lifecycle), over `running`. */
+  lifecycle?: "initializing" | "error" | "closed";
+  /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
+  createdAt?: string;
   /** Messages Paseo queued behind the running turn or an open permission, not yet delivered. */
   queued?: string[];
   background: boolean;
@@ -213,10 +217,10 @@ export function createHost() {
       cwd: a.cwd,
       ...(a.workspaceId ? { workspaceId: a.workspaceId } : {}),
       model: null,
-      createdAt: "2026-12-04T08:00:00.000Z",
+      createdAt: a.createdAt ?? "2026-12-04T08:00:00.000Z",
       updatedAt: "2026-12-04T08:00:00.000Z",
       lastUserMessageAt: null,
-      status: a.running ? "running" : "idle",
+      status: a.lifecycle ?? (a.running ? "running" : "idle"),
       capabilities: {},
       currentModeId: null,
       availableModes: [],
@@ -469,6 +473,13 @@ export function createHost() {
           for (const [k, v] of Object.entries((filter.labels ?? {}) as Record<string, string>)) if (a.labels[k] !== v) return false;
           return true;
         });
+        // As Paseo 0.18.2's sorted agent list (session.ts:6365-6395): `created_at` descending orders by
+        // `createdAt`, newest first, ties by ID; without a sort, insertion order stands in for `updated_at`.
+        const sort = options.sort?.[0];
+        if (sort?.key === "created_at") {
+          const at = (a: FakeAgent) => Date.parse(snapshot(a).createdAt);
+          matching.sort((x, y) => (sort.direction === "asc" ? at(x) - at(y) : at(y) - at(x)) || x.id.localeCompare(y.id));
+        }
         // Small pages, so that a plugin reading only the first page misses agents.
         const limit = Math.min(options.page?.limit ?? 200, 2);
         const offset = options.page?.cursor ? Number(options.page.cursor) : 0;

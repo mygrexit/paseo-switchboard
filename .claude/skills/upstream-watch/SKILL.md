@@ -33,10 +33,11 @@ to `hits.txt`; its `surface` pattern follows this list.
 - **Plugin API** (`@getpaseo/plugin`, `/server`, `/client`, `/client/ui`): hooks `agent.turn.after` and
   `agent.open.before` (the env and `appendSystemPrompt` it may add, and how providers apply the latter);
   `paseo.agents.ref(…)` with `.refresh` (its `status` read after `agent.turn.after`), `.timeline.refetch`,
-  `.setMetadata`, `.archive`, `.send`; `paseo.agents.list`, `paseo.agents.create`, `paseo.projects.list`,
-  `paseo.workspaces.ref(…).refresh` (its `projectId`), `paseo.providers.snapshot`, notifications, settings
-  (`defineSettings`, `registerSettings`, the `Settings*` components), RPCs (`defineRpc`, `useRpc`); plugin start and
-  stop. Files: `server/`, `client/`, `shared/`, `index.*`.
+  `.setMetadata`, `.archive`, `.send`; `paseo.agents.list` (with `includeArchived`, the `created_at` sort,
+  `createdAt` and `status`), `paseo.agents.create`, `paseo.projects.list`, `paseo.workspaces.ref(…).refresh` (its
+  `projectId`), `paseo.providers.snapshot`, notifications, settings (`defineSettings`, `registerSettings`, the
+  `Settings*` components, the props of the settings screen), RPCs (`defineRpc`, `useRpc`); plugin start and stop.
+  Files: `server/`, `client/`, `shared/`, `index.*`.
 - **Schedule CLI** (`server/writes.ts`, `server/reads.ts`): `paseo schedule create` with `--cwd --cron
   --timezone --provider --mode --expires-in --no-archive-on-finish --name --json`, `schedule ls --json`,
   `schedule delete <id> --json`, and the JSON fields read from their output.

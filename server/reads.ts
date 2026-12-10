@@ -75,6 +75,12 @@ export interface Reads {
    * (docs/agents/paseo-facts.md). Not read when the list cannot be read completely.
    */
   openAgents(includeBackground: boolean): Promise<Read<AgentEntry[]>>;
+  /**
+   * Every agent Paseo lists, archived ones included and background ones not, created at or after `since`,
+   * newest first: the list sorted by creation time, read page by page until a page reaches back before
+   * `since` (docs/agents/paseo-facts.md). Not read when the list cannot be read that far.
+   */
+  recentAgents(since: Date): Promise<Read<AgentEntry[]>>;
   /** Paseo's project list as it answers. */
   projects(): Promise<Read<PaseoProject[]>>;
   /**
@@ -172,6 +178,27 @@ export function createReads(deps: ReadsDeps): ReadsModule {
           );
           entries.push(...result.entries.filter((e) => !e.agent.archivedAt));
           if (!result.pageInfo.hasMore) return entries;
+          if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
+          cursor = result.pageInfo.nextCursor;
+        }
+        throw agentListError.incomplete();
+      }),
+
+      recentAgents: (since) => read(async () => {
+        const entries: AgentEntry[] = [];
+        const after = (e: AgentEntry) => Date.parse(e.agent.createdAt) >= since.getTime();
+        let cursor: string | undefined;
+        for (let page = 0; page < MAX_PAGES; page++) {
+          const result = await within(
+            paseo.agents.list({
+              filter: { includeArchived: true },
+              sort: [{ key: "created_at", direction: "desc" }],
+              page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
+            }),
+            time.paseoMs(),
+          );
+          entries.push(...result.entries.filter(after));
+          if (!result.pageInfo.hasMore || result.entries.some((e) => !after(e))) return entries;
           if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
           cursor = result.pageInfo.nextCursor;
         }

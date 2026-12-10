@@ -17,6 +17,7 @@ import { latest, SCHEDULE_LIST_UNREAD } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
 import { Stage2Settings } from "./stage2-settings";
+import { ThreadsSection } from "./threads-section";
 
 const ARCHIVE_NOTE =
   'Turn "Archive on finish" off for every schedule enabled here. Otherwise Paseo archives each run itself ' +
@@ -218,6 +219,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       <StatusSection />
       <Schedules />
       <Stage2Settings />
+      <ThreadsSection />
     </SettingsPage>
   );
 }

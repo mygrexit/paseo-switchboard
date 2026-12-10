@@ -73,7 +73,7 @@ tags. The strict reading, the push texts and what is never touched: [docs/stage-
 
 ## Stage 2: messages between projects (off by default)
 
-Listener, badge, headers, pairs, `/message` and `/reply`: [docs/stage-2.md](docs/stage-2.md).
+Listener, badge, headers, pairs, `/message` and `/reply`, the thread overview: [docs/stage-2.md](docs/stage-2.md).
 
 ## Stage 3: schedules created by agents (off by default)
 
