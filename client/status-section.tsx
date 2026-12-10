@@ -9,11 +9,11 @@ import { Prose, StatusPill, type Tone } from "./visuals";
 
 /** A task's row: off, working, needing attention, or checking while a read it needs is under way. */
 interface TaskStatus {
-  status: "off" | "working" | "problem" | "checking";
+  status: "off" | "working" | "doubt" | "problem" | "checking";
   reason: string;
 }
 
-const TONES: Record<TaskStatus["status"], Tone> = { off: "muted", working: "success", problem: "danger", checking: "muted" };
+const TONES: Record<TaskStatus["status"], Tone> = { off: "muted", working: "success", doubt: "warning", problem: "danger", checking: "muted" };
 
 const CHECKING: TaskStatus = { status: "checking", reason: "…" };
 
@@ -27,7 +27,7 @@ function runs(values: Settings, list: Read<ScheduleList>, say: PageSay): TaskSta
   const unlisted = unlistedIds(ids, list.value.schedules).length;
   if (unlisted > 0) return { status: "problem", reason: say("status.unlisted", { count: unlisted }) };
   const doubted = doubtedSchedules(values, list.value.schedules);
-  if (doubted > 0) return { status: "problem", reason: say("status.doubted", { count: doubted }) };
+  if (doubted > 0) return { status: "doubt", reason: say("status.doubted", { count: doubted }) };
   return { status: "working", reason: say("status.tidies", { count: enabled }) };
 }
 

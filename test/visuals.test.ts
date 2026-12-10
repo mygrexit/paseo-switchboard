@@ -1,7 +1,4 @@
-// The page's pills and notices (GLOSSARY "Status pill"): a state word with an icon, coloured from the theme only, as
-// Paseo's own status badges are: a success, warning or danger pill in its status colour on a tint of it (alpha 1f in a
-// light theme, 29 in a dark one, told by the theme's base surface), a muted one in the muted text colour on the raised
-// surface with a border.
+// The page's pills: GLOSSARY "Status pill".
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pillColors } from "../client/draft";
@@ -57,6 +54,45 @@ test("a status colour that is no six-digit hex colour gets no tint: the raised s
   });
 });
 
-test("an active pill, for an agent at work: the accent colour on a tint of it, with its own icon, unlike done", () => {
-  assert.deepEqual(pillColors("active", LIGHT), { text: "#2f6feb", fill: "#2f6feb1f", border: "transparent", icon: "Activity" });
+test("an active pill, for an agent at work: the text colour on the raised surface with a border, with its own icon", () => {
+  assert.deepEqual(pillColors("active", LIGHT), { text: "#111111", fill: "#eeeeee", border: "#dddddd", icon: "Activity" });
+});
+
+// Paseo's default dark theme (0.18.2 and 0.20.3, `styles/theme.ts`): every pill's word stays as readable as Paseo's own
+// weakest badge, its text against its fill painted over the card.
+const PASEO_DARK: Colors = {
+  surface0: "#181B1A",
+  surface1: "#1E2120",
+  surface2: "#272A29",
+  border: "#252B2A",
+  foreground: "#FAFAFA",
+  foregroundMuted: "#A1A5A4",
+  accent: "#20744A",
+  accentForeground: "#ffffff",
+  statusSuccess: "#6cb17b",
+  statusWarning: "#c09664",
+  statusDanger: "#d8847b",
+};
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const over = (fill: string, base: string) => {
+  const alpha = fill.length === 9 ? parseInt(fill.slice(7), 16) / 255 : 1;
+  const [f, b] = [rgb(fill), rgb(base)];
+  return f.map((c, i) => alpha * c + (1 - alpha) * b[i]!);
+};
+const luminance = (c: number[]) => {
+  const [r, g, b] = c.map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+const contrast = (tone: Parameters<typeof pillColors>[0]) => {
+  const pill = pillColors(tone, PASEO_DARK);
+  const [text, fill] = [luminance(rgb(pill.text)), luminance(over(pill.fill, PASEO_DARK.surface1))];
+  return (Math.max(text, fill) + 0.05) / (Math.min(text, fill) + 0.05);
+};
+
+test("in Paseo's dark theme every pill is at least as readable as Paseo's own weakest status badge", () => {
+  const floor = Math.min(contrast("success"), contrast("warning"), contrast("danger"));
+  for (const tone of ["active", "muted"] as const) assert.ok(contrast(tone) >= floor, `${tone} ${contrast(tone).toFixed(2)}:1, floor ${floor.toFixed(2)}:1`);
 });

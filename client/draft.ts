@@ -741,15 +741,15 @@ export const pageTexts = defineTranslations({
         readAgain: "Read every status again",
         refresh: "Refresh",
       },
-      pill: { off: "Off", working: "On", problem: "Needs attention", checking: "Checking" },
+      pill: { off: "Off", working: "On", doubt: "Needs a look", problem: "Needs attention", checking: "Checking" },
       status: {
         off: "Switched off.",
         noSchedule: "No schedule is switched on yet.",
         listUnread: "Paseo's schedule list could not be read; see the plugin log.",
         unlisted_one: "Paseo does not list {{count}} switched-on schedule.",
         unlisted_other: "Paseo does not list {{count}} switched-on schedules.",
-        doubted_one: "{{count}} schedule has a question below.",
-        doubted_other: "{{count}} schedules have a question below.",
+        doubted_one: "{{count}} schedule needs a look below.",
+        doubted_other: "{{count}} schedules need a look below.",
         tidies_one: "Tidies up {{count}} schedule.",
         tidies_other: "Tidies up {{count}} schedules.",
         notApplied: "Not listening yet: the saved settings are not applied. Press Refresh in a moment; if it stays, see the plugin log.",
@@ -1034,15 +1034,15 @@ function darkTheme(colors: PluginTheme["colors"]): boolean {
 }
 
 /**
- * The colours and icon of a pill of `tone` (GLOSSARY "Status pill"), from the theme only, as Paseo's status badges
- * draw them: a status colour (the accent for active) on a tint of it (alpha 1f light, 29 dark) without a visible border; muted text on the
- * raised surface with a border for muted, and for a status colour that is no six-digit hex colour.
+ * The colours and icon of a pill of `tone`, from the theme only, as GLOSSARY "Status pill" says.
  */
 export function pillColors(tone: Tone, colors: PluginTheme["colors"]): { text: string; fill: string; border: string; icon: string } {
   const icon = TONE_ICONS[tone];
   const shell = { fill: colors.surface2, border: colors.border, icon };
   if (tone === "muted") return { text: colors.foregroundMuted, ...shell };
-  const text = { active: colors.accent, success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
+  // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one: the text colour instead.
+  if (tone === "active") return { text: colors.foreground, ...shell };
+  const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
   if (!HEX.test(text)) return { text, ...shell };
   return { text, fill: `${text}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };
 }

@@ -184,7 +184,18 @@ test("a doubt when the last run of an enabled schedule failed", () => {
 
 test("the overview counts the enabled schedules the page has a question about", () => {
   type Settings = Parameters<typeof doubtedSchedules>[0];
-  const values = { schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }], agentSchedules: {}, stage2Enabled: false } as unknown as Settings;
+  const values: Settings = {
+    schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }],
+    pushLanguage: "en",
+    stage2Enabled: false,
+    listenAddress: null,
+    listenPort: null,
+    agentAddress: null,
+    allowSameProject: {},
+    pairs: [],
+    rateLimitPerHour: 6,
+    agentSchedules: {},
+  };
   const rows: ScheduleListRow[] = [
     { ...ROW, id: "a", recent: ["unchecked"] },
     { ...ROW, id: "b", recent: ["nothing", "report"] },

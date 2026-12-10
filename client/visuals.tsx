@@ -11,10 +11,12 @@ export function count(n: number, one: string, many = `${one}s`): string {
 
 export type Tone = "active" | "success" | "warning" | "danger" | "muted";
 
-/** Paseo's spacing and type scale (not part of `PluginTheme`): a settings row's padding, the hint's size. */
+/** Paseo's spacing and type scale (not part of `PluginTheme`): a settings row's padding, a hint's and a title's size. */
 const ROW_PADDING = 16;
+const NOTICE_PADDING = 12;
 const SMALL = 12;
 const BASE = 14;
+const LINE = { [SMALL]: 18, [BASE]: 20 };
 
 /**
  * A short state word with an icon on a pill, coloured as Paseo's status badges (`pillColors`, GLOSSARY "Status pill").
@@ -48,14 +50,14 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
  * A line inside a card that asks or warns, with an icon before it, in the warning colour: softer than a row's error,
  * which Paseo draws in the danger colour.
  */
-export function Notice({ text, theme, icon = "CircleHelp" }: { text: string; theme: PluginTheme; icon?: string }) {
+export function Notice({ text, theme, icon = "CircleAlert" }: { text: string; theme: PluginTheme; icon?: string }) {
   const color = theme.colors.statusWarning;
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: ROW_PADDING, paddingVertical: 12 }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: ROW_PADDING, paddingVertical: NOTICE_PADDING }}>
       <View style={{ paddingTop: 2 }}>
         <Icon name={icon} size={BASE} color={color} />
       </View>
-      <Text style={{ flex: 1, color, fontSize: SMALL, lineHeight: 18 }}>{text}</Text>
+      <Text style={{ flex: 1, color, fontSize: SMALL, lineHeight: LINE[SMALL] }}>{text}</Text>
     </View>
   );
 }
@@ -66,7 +68,7 @@ export function Notice({ text, theme, icon = "CircleHelp" }: { text: string; the
  * under it. `children` follow the sentences.
  */
 export function Prose({ title, lines, theme, children }: { title?: string; lines: readonly string[]; theme: PluginTheme; children?: ReactNode }) {
-  const body = title === undefined ? { color: theme.colors.foreground, fontSize: BASE, lineHeight: 20 } : { color: theme.colors.foregroundMuted, fontSize: SMALL + 1, lineHeight: 19 };
+  const body = { color: title === undefined ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: BASE, lineHeight: LINE[BASE] };
   return (
     <View style={{ padding: ROW_PADDING, gap: 8 }}>
       {title === undefined ? null : <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{title}</Text>}
@@ -93,7 +95,7 @@ export function Example({ text, theme }: { text: string; theme: PluginTheme }) {
         borderRadius: 6,
         padding: 8,
         fontFamily: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" }),
-        fontSize: SMALL + 1,
+        fontSize: SMALL,
       }}
     >
       {text}
@@ -103,7 +105,7 @@ export function Example({ text, theme }: { text: string; theme: PluginTheme }) {
 
 /**
  * A settings card outlined in the danger color, for state that is wrong unless the owner acts, or in the warning
- * color, for changes not saved yet. Copied from the Agent Vault plugin; not part of `@getpaseo/plugin`. "neutral"
+ * color, for changes not saved yet. After the Agent Vault plugin's; not part of `@getpaseo/plugin`. "neutral"
  * draws it like a settings card, so a card that switches tone keeps its size.
  */
 export function AttentionCard({
