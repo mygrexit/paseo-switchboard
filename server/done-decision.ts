@@ -69,7 +69,8 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   if (now.state === "unknown") return keep("agent-gone");
   if (now.state === "archived") return keep("archived");
   // Paseo sets an agent idle before it reports the turn's end; anything else means a next turn (a message
-  // queued behind this one) or an error, and archiving would end it.
+  // queued behind this one) or an error, and archiving would end it. Premise of archiving after this read: no
+  // next turn starts before the archive, one Paseo call later; accepted (GLOSSARY "Archive when done").
   if (now.agent.status !== "idle") return keep("busy");
   const record = verifyThread(secret, agentId, now.metadata[THREAD_KEY]);
   if (record === null) return keep("no-thread");

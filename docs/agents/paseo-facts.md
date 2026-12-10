@@ -31,7 +31,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **An agent is idle when its turn's end is reported.** Paseo sets the agent's lifecycle (the snapshot's `status`)
   to `idle` before it sends `agent.turn.after`; it stays `running` only while a replacement is pending and is
   `error` after a terminal error. An agent read again after the hook that is `running` has begun a next turn.
-  Source: `S/agent/agent-manager.ts:5623-5648` with `finalizeForegroundTurn` (`:3815-3832`); 0.20.3
+  Source: `S/agent/agent-manager.ts:5623-5648` with `finalizeForegroundTurn` (`:3815-3832`), for a turn the agent
+  starts on its own `onStreamTurnCompleted` (`:5949-5957`); 0.20.3
   `S/agent/agent-manager.ts:7210-7243` (`finalizeStreamTurn` before `dispatchStream`). VM: open. Fake: `refresh`
   reports `running` only while a test sets it.
 - **One Paseo API object per plugin process.** It is created with `createPaseoApi(daemonClient)` before

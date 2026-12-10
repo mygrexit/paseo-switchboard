@@ -56,13 +56,13 @@ meanwhile.
 
 ## Archive when done
 
-Each pair rule has a switch in the sending project's dialog to archive the agent it starts when done, off by
-default. While on, an agent a message of that pair started is archived as soon as a turn of it completes, after
-its reply or without one, so its process ends and it no longer keeps the target project's container busy. A
-failed or canceled turn leaves it open for you to look at. Switchboard decides this when the turn ends, on the
-agent and the settings as they are then: the agent at rest (a turn already running again keeps it open), stage 2
-on, the pair still allowed, the switch still on, and the agent still in the target project. An archived agent stays readable; if you open it again, it may still reply within
-the thread's limits, and its next completed turn archives it again.
+Each pair rule has a switch in the sending project's dialog to archive the agent it starts when done, off by default.
+While on, an agent a message of that pair started is archived as soon as a turn of it completes, after its reply or
+without one, so its process ends and it no longer keeps the target project's container busy. A failed or canceled turn
+leaves it open for you to look at. Switchboard decides this when the turn ends, on the agent and the settings as they
+are then: the agent at rest (a turn already running again keeps it open), stage 2 on, the pair still allowed, the switch
+still on, and the agent still in the target project. An archived agent stays readable; if you open it again, it may
+still reply within the thread's limits, and its next completed turn archives it again.
 
 ## Status codes
 
