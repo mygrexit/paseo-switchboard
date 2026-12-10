@@ -23,6 +23,11 @@ export interface Limits {
   cliMaxBufferBytes: number;
   /** Time limit for one RPC, all its calls together; below Paseo's 30 s limit for a plugin request. */
   rpcMs: number;
+  /**
+   * Time limit for the reads of the agent instructions, all together, in `agent.open.before`: an agent's
+   * start waits at most this long for them, and gets no text when they take longer.
+   */
+  instructionsMs: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
@@ -35,4 +40,5 @@ export const DEFAULT_LIMITS: Limits = {
   cliMs: 30_000,
   cliMaxBufferBytes: 1024 * 1024,
   rpcMs: 20_000,
+  instructionsMs: 2_000,
 };

@@ -1,6 +1,7 @@
 import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
+  agentOrigin,
   agentScheduleRules,
   pairRule,
   projectsWithSettings,
@@ -28,10 +29,10 @@ import {
 export type Limit = "cap" | "minIntervalMinutes" | "maxExpiryDays";
 
 /** A typed field: a listener setting, or a project's stage-3 limit as `limit@projectId`. */
-export type Field = "listenAddress" | "listenPort" | "rateLimitPerHour" | `${Limit}@${string}`;
+export type Field = "listenAddress" | "listenPort" | "agentAddress" | "rateLimitPerHour" | `${Limit}@${string}`;
 
 /** The listener's typed fields, in page order. */
-export const LISTENER_FIELDS: readonly Field[] = ["listenAddress", "listenPort", "rateLimitPerHour"];
+export const LISTENER_FIELDS: readonly Field[] = ["listenAddress", "listenPort", "agentAddress", "rateLimitPerHour"];
 
 const LIMITS: readonly Limit[] = ["cap", "minIntervalMinutes", "maxExpiryDays"];
 
@@ -62,6 +63,7 @@ export function savedText(values: Settings, field: Field): string {
   if (limit) return String(rulesOf(values, limit.projectId)[limit.limit]);
   if (field === "listenAddress") return values.listenAddress ?? "";
   if (field === "listenPort") return values.listenPort === null ? "" : String(values.listenPort);
+  if (field === "agentAddress") return values.agentAddress ?? "";
   return String(values.rateLimitPerHour);
 }
 
@@ -79,6 +81,7 @@ export function withEdit(draft: Draft, values: Settings, field: Field, text: str
 const LISTENER_LABELS: Record<string, string> = {
   listenAddress: "Listen address",
   listenPort: "Listen port",
+  agentAddress: "Address for agents",
   rateLimitPerHour: "Requests per hour",
 };
 const LIMIT_LABELS: Record<Limit, string> = { cap: "Cap", minIntervalMinutes: "Minimum interval", maxExpiryDays: "Maximum expiry" };
@@ -113,6 +116,9 @@ export function problemOf(field: Field, text: string): string | null {
     return text.trim() === "" || wholeWithin(text, PORT) ? null : `A whole number from ${PORT.min} to ${PORT.max}, or empty.`;
   }
   if (field === "rateLimitPerHour") return wholeWithin(text, RATE) ? null : `A whole number from ${RATE.min} to ${RATE.max}.`;
+  if (field === "agentAddress") {
+    return text.trim() === "" || agentOrigin(text) !== null ? null : "An http or https address with a host and at most a port, or empty.";
+  }
   return null;
 }
 
@@ -126,6 +132,7 @@ function written(values: Settings, field: Field, text: string): Settings {
   const trimmed = text.trim();
   if (field === "listenAddress") return { ...values, listenAddress: trimmed === "" ? null : trimmed };
   if (field === "listenPort") return { ...values, listenPort: trimmed === "" ? null : Number(trimmed) };
+  if (field === "agentAddress") return { ...values, agentAddress: trimmed === "" ? null : trimmed };
   return { ...values, rateLimitPerHour: Number(trimmed) };
 }
 

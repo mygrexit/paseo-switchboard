@@ -34,6 +34,7 @@ const SAVED: Settings = {
   stage2Enabled: true,
   listenAddress: "100.64.0.1",
   listenPort: 8787,
+  agentAddress: null,
   allowSameProject: { [ALPHA]: true, [GONE]: true },
   pairs: [pair(ALPHA, BETA), pair(GONE, ALPHA), pair(BETA, GONE), pair(ALPHA, GAMMA), pair(ALPHA, ALPHA), pair(GAMMA, ALPHA)],
   rateLimitPerHour: 12,

@@ -8,6 +8,19 @@ Turned on under **Settings → Switchboard → Messages between projects**, stag
 its own badge in `SWITCHBOARD_BADGE` (agents already open get it only once Paseo opens them again) and listens on
 the address (the IP address of one interface) and port set there; if it cannot, the **Listener** line says why.
 
+## What agents are told
+
+While stage 2 is on, an agent in a project that an allowed pair rule starts or ends in gets a short text at the end of
+its system prompt when Paseo opens it: which projects it may message (only when you ask), that a message may start it
+and how it replies with `"done": true`, the address, the headers by their variable names (never the badge or a token)
+and what the answers mean. The address is **Address for agents** on the stage-2 page, or the listen address and port
+while that is empty. The text is read when Paseo opens the agent, so an agent already open sees a changed pair rule only
+once Paseo opens it again; every request is checked on its own either way. Reading it may make an agent's start wait up
+to 2 seconds; if the reads fail, the agent starts without it.
+
+Codex agents need Codex 0.121.0 or later: with an older Codex, Paseo refuses to start a new Codex agent that gets such a
+text.
+
 ## The path to the listener
 
 The listener speaks plain HTTP and has no TLS of its own. Every request carries the service token and the agent's
