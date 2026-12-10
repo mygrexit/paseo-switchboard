@@ -184,3 +184,22 @@ test("a target whose name is not on one line or over 100 characters is left out,
 });
 
 export type { Host };
+
+// The settings page shows a project's text (GLOSSARY "Agent instructions"): the RPC `switchboard.instructions` answers
+// the text an agent opened in that project would get now, or null; it reads the settings and Paseo's projects only.
+test("the settings page gets a project's text as an agent there would get it, null without one; it only reads", async (t) => {
+  const { host, open } = await ready(t);
+  const opened = textOf(await open("agent-1", ALPHA));
+  const before = host.calls.length;
+  assert.deepEqual(await host.rpc("switchboard.instructions", { projectId: ALPHA.projectId }), { text: opened });
+  assert.deepEqual(await host.rpc("switchboard.instructions", { projectId: DELTA.projectId }), { text: null });
+  assert.deepEqual([...new Set(host.calls.slice(before).map((c) => c.op))], ["projects.list"]);
+  const shown = JSON.stringify(await host.rpc("switchboard.instructions", { projectId: BETA.projectId }));
+  assert.ok(!shown.includes(badgeOf(host, "agent-1")), "no badge value");
+});
+
+test("the settings page's text is null while stage 2 is off", async (t) => {
+  const { host } = await ready(t);
+  await host.setSettings({ ...BASE, stage2Enabled: false });
+  assert.deepEqual(await host.rpc("switchboard.instructions", { projectId: ALPHA.projectId }), { text: null });
+});
