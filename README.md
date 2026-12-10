@@ -16,7 +16,9 @@ install. Stage 1 (scheduled runs) is on by default; stages 2 and 3 stay off unti
 **Separate projects close the agents' tool channel.** If each project runs in its own container (for example
 rootless Podman) or as its own user, so that one project's agent cannot reach another's files and credentials,
 you will want Paseo's tool channel for agents closed: it uses one token for all agents and knows no project
-boundaries. Then an agent can neither message another project nor schedule a check for itself (watch a deadline,
+boundaries. From Paseo 0.19 on, the channel is open by default: close it with `"daemon": { "tools": { "enabled":
+false } }` in Paseo's `config.json` before you update Paseo, also when an older setup left it closed by leaving
+the setting out. Then an agent can neither message another project nor schedule a check for itself (watch a deadline,
 poll a mailbox), and you become the relay. Stages 2 and 3 give exactly those two things back, only between
 projects you allowed and within limits you set, without reopening the channel.
 

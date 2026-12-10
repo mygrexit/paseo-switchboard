@@ -41,8 +41,9 @@ to `hits.txt`; its `surface` pattern follows this list.
   `schedule delete <id> --json`, and the JSON fields read from their output.
 - **Facts**: every fact in `docs/agents/paseo-facts.md`.
 - **Security premises** (README, `docs/stage-*.md`): Paseo's agent tools closed for isolated projects
-  (`paseoTools` policy, MCP injection), no "always allow" for permissions, archive on finish, the three-minute
-  rule for notifications, plugins installed with `--omit=dev --ignore-scripts`, the plugin process's environment.
+  (`paseoTools` policy, MCP injection, the default of `daemon.tools.enabled`), no "always allow" for permissions,
+  archive on finish, the three-minute rule for notifications, plugins installed with `--omit=dev --ignore-scripts`,
+  the plugin process's environment.
 
 ## Steps
 
