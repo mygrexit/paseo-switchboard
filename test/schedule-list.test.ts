@@ -13,6 +13,7 @@ import { createHost, type FakeAgent } from "./harness";
 import { installFakePaseo } from "./fake-paseo";
 import { addAgent, dataDir, start } from "./stage2";
 import { ALPHA, BETA, DAY, PROMPT, callsOf, ready } from "./stage3";
+import { addRun, runRecord, turnAfter } from "./runs";
 
 const RPC = "switchboard.schedules";
 const A = "0a1b2c3d";
@@ -77,9 +78,11 @@ test("a run's result: report, nothing new, running while running or starting, er
     [null, { running: true }, "running"],
     [null, { lifecycle: "initializing" }, "running"],
     [null, { lifecycle: "error" }, "error"],
-    [{ outcome: "skipped", at: "x" }, {}, null],
-    // Skipped and archived: archived before Switchboard read it, as Paseo does with "Archive on finish" on.
-    [{ outcome: "skipped", at: "x" }, { archivedAt: "2026-12-05T08:10:00.000Z" }, "unchecked"],
+    [{ outcome: "skipped", at: "2026-12-05T08:10:00.000Z" }, {}, null],
+    // Skipped because it was already archived when Switchboard read it, as Paseo does with "Archive on finish" on.
+    [{ outcome: "skipped", at: "2026-12-05T08:10:01.000Z" }, { archivedAt: "2026-12-05T08:10:00.000Z" }, "unchecked"],
+    // Skipped for another reason and archived later, by hand: not archived before Switchboard read it.
+    [{ outcome: "skipped", at: "2026-12-05T08:10:00.000Z" }, { archivedAt: "2026-12-05T09:00:00.000Z", lifecycle: "error" }, "error"],
     [null, {}, null],
   ];
   cases.forEach(([record, over], i) => {
@@ -227,3 +230,21 @@ test("the results of a schedule's last five runs, newest first, for the hint abo
   cli.add({ id: B });
   assert.deepEqual((await read()).schedules[1]!.recent, []);
 });
+
+for (const [what, outcome] of [
+  ["failed", { kind: "failed", error: { message: "provider error" } }],
+  ["canceled", { kind: "canceled", reason: "interrupted" }],
+] as const) {
+  test(`a ${what} run Switchboard read and skipped, archived by hand afterwards, was not archived before it read it`, async (t) => {
+    const { host, cli } = await ready(t, { schedules: [{ scheduleId: A, push: true }] });
+    cli.add({ id: A });
+    const run = addRun(host, { scheduleId: A, createdAt: new Date().toISOString() } as never);
+    await host.fire("agent.turn.after", turnAfter(run, { outcome }));
+    assert.equal((runRecord(host) as { outcome: string }).outcome, "skipped");
+    host.agents.get("run-1")!.archivedAt = new Date(Date.now() + 3600_000).toISOString();
+    const answer = (await host.rpc(RPC, {})) as Answer;
+    const row = answer.schedules.find((r) => r.id === A)!;
+    assert.notEqual(row.lastRun?.result, "unchecked");
+    assert.ok(!row.recent.includes("unchecked"));
+  });
+}

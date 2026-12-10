@@ -16,13 +16,23 @@ export const RUNS_BACK_MS = 35 * 24 * 60 * 60 * 1000;
 
 type Entry = Extract<Awaited<ReturnType<Reads["recentAgents"]>>, { ok: true }>["value"][number];
 
+/**
+ * Whether a run Switchboard skipped was archived when it wrote the record at `at`: archived before it read the run, as
+ * Paseo does with "Archive on finish" on. A run skipped for another reason and archived later is not.
+ */
+function archivedBefore(archivedAt: string | null | undefined, at: unknown): boolean {
+  if (archivedAt == null || typeof at !== "string") return false;
+  const archived = Date.parse(archivedAt);
+  const recorded = Date.parse(at);
+  return Number.isFinite(archived) && Number.isFinite(recorded) && archived <= recorded;
+}
+
 /** A run's result: its run record's outcome (with whether it is archived), else what its agent does now; else null. */
 function resultOf(agent: Entry["agent"]): ScheduleRun["result"] {
-  const record = agent.metadata?.[RUN_RECORD_KEY] as { outcome?: unknown } | undefined;
+  const record = agent.metadata?.[RUN_RECORD_KEY] as { outcome?: unknown; at?: unknown } | undefined;
   if (record?.outcome === "reported") return "report";
   if (record?.outcome === "archived") return "nothing";
-  // Archived, though Switchboard skipped it: archived before it read the run, as Paseo does with archive on finish.
-  if (record?.outcome === "skipped" && agent.archivedAt != null) return "unchecked";
+  if (record?.outcome === "skipped" && archivedBefore(agent.archivedAt, record.at)) return "unchecked";
   if (working(agent)) return "running";
   if (agent.status === "error") return "error";
   return null;
