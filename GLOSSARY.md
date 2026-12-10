@@ -13,20 +13,21 @@ API fields and where code lives belong in `docs/agents/paseo-facts.md` and the c
 The three stages by the names the owner sees on the settings page, in the README, OVERVIEW and `docs/`: stage 1 is
 **Tidy up scheduled runs**, stage 2 **Messages between projects**, stage 3 **Schedules set by agents**. The page has one
 part per task, each starting with what it does, what the owner notices and what to set, and an overview with one row per
-task: a pill (Off, On, Needs attention, Checking) and a reason. Code, tests, settings keys (`stage2Enabled`) and
-log lines keep the stage numbers. The page's texts are in the Paseo app's language through Paseo's plugin
-translations, English only for now.
+task: a pill (Off, On, Needs a look, Needs attention, Checking) and a reason. Code, tests, settings keys
+(`stage2Enabled`) and log lines keep the stage numbers. The page's texts are in the Paseo app's language through Paseo's
+plugin translations, English only for now.
 
 **Status pill**:
 A state word on the page and the threads screen with an icon before it, coloured from Paseo's theme only, as Paseo's
-own status badges are: a thread's Working in the accent colour with an activity line; Done, On and
-Active in the success colour with a check; To do, Not active and Idle in the warning colour with an exclamation mark;
-Needs attention and Failed in the danger colour with a cross, each on a tint of its colour (alpha 1f in a light theme,
-29 in a dark one, told by the theme's base surface); Off, Checking, Unknown and Archived in the muted text colour on
-the raised surface with a border and a dashed circle. A colour the theme does not give as a six-digit hex colour gets
-the raised surface instead of a tint. The word and the icon carry the state, so colour is never the only signal. A
-question about a schedule (see Schedule list) is a line in the warning colour with a question mark, not an error; a
-project a pair rule with a note starts in has a line in the warning colour under its row in the project list.
+own status badges are: Done, On and Active in the success colour with a check; To do, Not active, Idle and Needs a look
+in the warning colour with an exclamation mark; Needs attention and Failed in the danger colour with a cross, each on a
+tint of its colour (alpha 1f in a light theme, 29 in a dark one, told by the theme's base surface); a thread's Working
+in the text colour with an activity line, and Off, Checking, Unknown and Archived in the muted text colour with a dashed
+circle, both on the raised surface with a border (Paseo's accent is too dark for text in its dark theme). A colour the
+theme does not give as a six-digit hex colour gets the raised surface instead of a tint. The word and the icon carry the
+state, so colour is never the only signal. A doubt about a schedule (see Schedule list) is a line in the warning colour
+with an exclamation mark, not an error, and the overview's row for tidying up then shows Needs a look; a project a pair
+rule with a note starts in has such a line under its row in the project list.
 
 **Agent**:
 An agent in Paseo, of any kind. The owner sees it as a chat; "chat" is used only in texts the owner or an agent
@@ -160,7 +161,7 @@ writes nothing. Runs are those of **Run**. The RPC also gives the results of eac
 35 days, newest first. For an enabled schedule the page asks, below its hint, when its newest run was archived before
 Switchboard read it, whether "Archive on finish" is still on for it in Paseo (Paseo shows that setting only with the
 prompt, so it is never read), when its newest run failed says so, and otherwise asks about silent (see Silent). The
-overview's row for tidying up names how many enabled schedules have such a question and then shows Needs attention.
+overview's row for tidying up names how many enabled schedules have such a doubt (see Status pill).
 
 **Cadence in words**:
 A schedule's rhythm as the schedule list says it, for the common cron shapes of fixed minutes and hours: "daily at 9:00,
