@@ -13,8 +13,9 @@ import {
   type PairRule,
   type Settings,
 } from "../shared/settings";
+import type { PluginTheme } from "@getpaseo/plugin";
 import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
-import { REPLY_LIMIT, THREAD_DAYS, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
+import { REPLY_LIMIT, THREAD_DAYS, type PairNotes, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
 import type { Tone } from "./visuals";
 
 /**
@@ -220,6 +221,10 @@ function namesOf(ids: readonly string[], self: string, name: (projectId: string)
   return names.length === 0 ? "no project" : names.join(", ");
 }
 
+/** The projects a pair rule with a note starts in: rules are edited in the sending project, so these are marked. */
+export const brokenRuleProjects = (notes: PairNotes): Set<string> =>
+  new Set(notes.filter((entry) => entry.notes.length > 0).map((entry) => entry.rule.fromProject));
+
 /**
  * One line about a project's stages 2 and 3: the projects it may message and receives from (by pair rule, itself
  * left out), its own-project switch, and stage 3 with the number of its agent schedules in Paseo's list (`recorded`,
@@ -418,7 +423,7 @@ export function threadGroups(rows: readonly ThreadRow[]): { open: ThreadRow[]; f
 }
 
 const THREAD_TONES: Record<ThreadRow["state"], Tone> = {
-  working: "success",
+  working: "active",
   waiting: "warning",
   done: "success",
   error: "danger",
@@ -479,6 +484,10 @@ export const scheduleTexts = defineTranslations({
           "else is a report. Paseo does not ask for this on its own: add a sentence like this to the prompt of each " +
           "schedule you switch on.",
         silentExample: "If there is nothing new since the last run, reply with only the word silent.",
+        copyLabel: "Copy the sentence",
+        copy: "Copy",
+        copied: "Copied",
+        notCopied: "Could not copy; select the sentence instead.",
         archiveLabel: "Archive on finish",
         archiveNote:
           'In Paseo, turn "Archive on finish" off for each schedule you switch on here. If it is on, Paseo archives every ' +
@@ -502,10 +511,12 @@ export const scheduleTexts = defineTranslations({
       },
       row: {
         tidy: "Switchboard tidies up",
-        tidyHint: "Archives this schedule's runs with nothing new.",
+        tidyHint:
+          "Archives this schedule's runs with nothing new. Needs the silent sentence in its prompt and Archive on finish " +
+          "off in Paseo, both above.",
         push: "Push for reports",
         pushHint: "On by default.",
-        byAgent: "set up by an agent",
+        byAgent: "set up by an agent, tidied up while its project allows it",
         notRun: "not run yet",
         lastRun: "last run {{when}}",
         lastRunResult: "last run {{when}}: {{result}}",
@@ -531,6 +542,7 @@ export const scheduleTexts = defineTranslations({
         unchecked: "archived before Switchboard read it",
       },
       doubt: {
+        error: "The last run failed. Open it in Paseo to see why.",
         silent: "The last {{count}} runs all reported. Does the prompt ask for silent when there is nothing new?",
         archive:
           'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule ' +
@@ -724,18 +736,20 @@ export const pageTexts = defineTranslations({
       overview: {
         title: "Switchboard",
         intro:
-          "Switchboard does three jobs for your Paseo agents; each has its part below. Tidying up runs acts only on the " +
-          "schedules you switch on for it; the other two jobs are off until you turn them on.",
+          "Switchboard does three jobs for your Paseo agents; each has its part below. The first, tidying up scheduled " +
+          "runs, handles only the schedules you switch on for it; the other two jobs are off until you turn them on.",
         readAgain: "Read every status again",
         refresh: "Refresh",
       },
-      pill: { off: "Off", working: "Working", problem: "Needs attention", checking: "Checking" },
+      pill: { off: "Off", working: "On", doubt: "Needs a look", problem: "Needs attention", checking: "Checking" },
       status: {
         off: "Switched off.",
         noSchedule: "No schedule is switched on yet.",
         listUnread: "Paseo's schedule list could not be read; see the plugin log.",
         unlisted_one: "Paseo does not list {{count}} switched-on schedule.",
         unlisted_other: "Paseo does not list {{count}} switched-on schedules.",
+        doubted_one: "{{count}} schedule needs a look below.",
+        doubted_other: "{{count}} schedules need a look below.",
         tidies_one: "Tidies up {{count}} schedule.",
         tidies_other: "Tidies up {{count}} schedules.",
         notApplied: "Not listening yet: the saved settings are not applied. Press Refresh in a moment; if it stays, see the plugin log.",
@@ -816,6 +830,7 @@ export const pageTexts = defineTranslations({
       projects: {
         title: "Projects",
         what: "Per project: which projects its agents may message, and whether they may set up schedules. Open a project with Edit.",
+        ruleBroken: "A rule of this project cannot work; open it with Edit to see why.",
         info:
           "Rules are stored by project ID: a project removed from Paseo and added again needs its rules again. Rules for " +
           "messages are edited in the sending project.",
@@ -861,7 +876,9 @@ export const pageTexts = defineTranslations({
           "for it through Switchboard: in the project's root, at most the cap at a time, no two runs closer than the " +
           "minimum interval, always ending within the maximum expiry, and only with a provider, model and mode approved " +
           "here. Each new schedule sends you a push.",
-        switchHint: "Off by default. Needs Messages between projects on.",
+        switchHint:
+          "Off by default. Needs Messages between projects on. Off stops new schedules here, not those already set up; " +
+          "delete those below.",
         cap: "Schedules at a time",
         capHint: "How many schedules agents may have here at once; {{value}} by default.",
         interval: "Minimum interval in minutes",
@@ -877,8 +894,8 @@ export const pageTexts = defineTranslations({
           "removes a schedule from Paseo; switching the project off does not stop its schedules.",
         offHere: "keeps running, not tidied up: this project does not allow schedules set by agents",
         pushHint:
-          "Off: no push, and its runs stay tidied up even when this project no longer allows schedules set by agents " +
-          "(it then shows as switched on under Tidy up scheduled runs).",
+          "Off: no push for its reports. Its runs then stay tidied up even if this project later stops allowing " +
+          "schedules set by agents, and it shows as switched on under Tidy up scheduled runs.",
         expires: "ends {{date}}",
       },
       checklist: {
@@ -924,14 +941,27 @@ export function scheduleEnabled(values: Settings, row: ScheduleListRow): boolean
 
 /**
  * A doubt about an enabled schedule from the results of its newest runs (`recent`, newest first), or null: archived
- * before Switchboard read it asks whether "Archive on finish" is still on (GLOSSARY "Schedule list"); three or more
- * reports in a row ask whether its prompt tells the agent to answer silent (GLOSSARY "Silent").
+ * before Switchboard read it asks whether "Archive on finish" is still on (GLOSSARY "Schedule list"); a failed last run
+ * says so; three or more reports in a row ask whether its prompt tells the agent to answer silent (GLOSSARY "Silent").
  */
 export function scheduleDoubt(recent: readonly ScheduleListRow["recent"][number][], enabled: boolean, say: ScheduleSay): string | null {
   if (!enabled) return null;
-  if (recent[0] === "unchecked") return say("doubt.archive");
+  const kind = doubtOf(recent);
+  if (kind === null) return null;
+  return kind === "silent" ? say("doubt.silent", { count: recent.length }) : say(`doubt.${kind}`);
+}
+
+/** What the page asks about a schedule from the results of its newest runs, newest first, or null. */
+function doubtOf(recent: readonly ScheduleListRow["recent"][number][]): "archive" | "error" | "silent" | null {
+  if (recent[0] === "unchecked") return "archive";
+  if (recent[0] === "error") return "error";
   if (recent.length < DOUBT_AFTER || recent.some((result) => result !== "report")) return null;
-  return say("doubt.silent", { count: recent.length });
+  return "silent";
+}
+
+/** How many of Paseo's schedules (`rows`) are enabled under `values` and have a doubt: the overview names them. */
+export function doubtedSchedules(values: Settings, rows: readonly ScheduleListRow[]): number {
+  return rows.filter((row) => scheduleEnabled(values, row) && doubtOf(row.recent) !== null).length;
 }
 
 /** One item of the messages checklist: done, to do, still being read, or not readable; and one sentence. */
@@ -989,4 +1019,30 @@ export function messagesChecklist(
     known(reads.token, say("checklist.token"), (set) => set, say("checklist.tokenTodo"), say("checklist.tokenUnread")),
     pair,
   ];
+}
+
+/** The icon of each pill tone, a Lucide name Paseo 0.18.2 and 0.20.3 both draw, so a state never rests on colour alone. */
+const TONE_ICONS: Record<Tone, string> = { active: "Activity", success: "CircleCheck", warning: "CircleAlert", danger: "CircleX", muted: "CircleDashed" };
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** Whether the theme is dark: its base surface is a hex colour darker than mid grey (relative luminance below 0.5). */
+function darkTheme(colors: PluginTheme["colors"]): boolean {
+  if (!HEX.test(colors.surface0)) return false;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(colors.surface0.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! < 0.5;
+}
+
+/**
+ * The colours and icon of a pill of `tone`, from the theme only, as GLOSSARY "Status pill" says.
+ */
+export function pillColors(tone: Tone, colors: PluginTheme["colors"]): { text: string; fill: string; border: string; icon: string } {
+  const icon = TONE_ICONS[tone];
+  const shell = { fill: colors.surface2, border: colors.border, icon };
+  if (tone === "muted") return { text: colors.foregroundMuted, ...shell };
+  // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one: the text colour instead.
+  if (tone === "active") return { text: colors.foreground, ...shell };
+  const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
+  if (!HEX.test(text)) return { text, ...shell };
+  return { text, fill: `${text}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };
 }

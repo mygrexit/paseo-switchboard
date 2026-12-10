@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { Text } from "react-native";
 import { useSettings, useTranslation, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
+  copyText,
   Loading,
   SettingsAction,
   SettingsCard,
@@ -9,6 +10,7 @@ import {
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
+  useToast,
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
 import { THREAD_FACTS, pageTexts, scheduleDoubt, scheduleEnabled, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
@@ -16,6 +18,7 @@ import { latest } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
 import { Stage2Settings } from "./stage2-settings";
+import { Example, Notice, Prose } from "./visuals";
 
 const LANGUAGES: readonly { label: string; value: PushLanguage }[] = [
   { label: "English", value: "en" },
@@ -34,11 +37,15 @@ function Schedules() {
   const page = usePage();
   const { t } = useTranslation(scheduleTexts);
   const { t: say } = useTranslation(pageTexts);
-  const textStyle = useMemo(() => ({ color: page.theme.colors.foreground }), [page.theme]);
-  const exampleStyle = useMemo(
-    () => ({ color: page.theme.colors.foreground, backgroundColor: page.theme.colors.surface2, padding: 8, marginTop: 8, borderRadius: 6 }),
-    [page.theme],
-  );
+  const toast = useToast();
+  const example = t("section.silentExample");
+  const copied = t("section.copied");
+  const copyExample = useCallback(() => {
+    copyText(example).then(
+      () => toast.show(copied),
+      () => toast.error(t("section.notCopied")),
+    );
+  }, [example, copied, toast, t]);
   const schedules = page.values.schedules.filter((s) => s.scheduleId.trim() !== "");
   const read = page.reads.schedules;
   const list = latest(read);
@@ -74,16 +81,12 @@ function Schedules() {
     <>
       <SettingsSection title={say("task.runs")} info={t("section.info")}>
         <SettingsCard>
-          <SettingsRow label={t("section.what")} />
-          <SettingsRow label={t("section.silentLabel")}>
-            <Text style={textStyle}>{t("section.silentNote")}</Text>
-            <Text selectable style={exampleStyle}>
-              {t("section.silentExample")}
-            </Text>
-          </SettingsRow>
-          <SettingsRow label={t("section.archiveLabel")}>
-            <Text style={textStyle}>{t("section.archiveNote")}</Text>
-          </SettingsRow>
+          <Prose lines={[t("section.what")]} theme={page.theme} />
+          <Prose title={t("section.silentLabel")} lines={[t("section.silentNote")]} theme={page.theme}>
+            <Example text={example} theme={page.theme} />
+          </Prose>
+          <SettingsAction label={t("section.copyLabel")} actionLabel={t("section.copy")} onPress={copyExample} />
+          <Prose title={t("section.archiveLabel")} lines={[t("section.archiveNote")]} theme={page.theme} />
         </SettingsCard>
         <SettingsCard>
           <SettingsRow label={t("section.listTitle")} />
@@ -98,7 +101,8 @@ function Schedules() {
           const doubt = scheduleDoubt(row.recent, scheduleEnabled(page.values, row), t);
           return (
             <SettingsCard key={row.id}>
-              <SettingsRow label={view.heading} hint={doubt === null ? view.hint : `${view.hint}\n${doubt}`} />
+              <SettingsRow label={view.heading} hint={view.hint} />
+              {doubt === null ? null : <Notice text={doubt} theme={page.theme} />}
               {row.agent && entry === undefined ? null : (
                 <SettingsSwitch
                   label={t("row.tidy")}
@@ -137,7 +141,7 @@ function Schedules() {
       </SettingsSection>
       <SettingsSection title={t("section.pushTitle")}>
         <SettingsCard>
-          <SettingsRow label={t("section.pushNote")} />
+          <Prose lines={[t("section.pushNote")]} theme={page.theme} />
           <SettingsSelect
             label={t("section.pushLanguage")}
             value={page.values.pushLanguage}

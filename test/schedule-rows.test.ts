@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
-import { cadenceInWords, scheduleDoubt, scheduleTexts, scheduleView, scheduleEnabled, unlistedIds, type ScheduleSay } from "../client/draft";
+import { cadenceInWords, doubtedSchedules, scheduleDoubt, scheduleTexts, scheduleView, scheduleEnabled, unlistedIds, type ScheduleSay } from "../client/draft";
 
 const BERLIN = "Europe/Berlin";
 
@@ -118,7 +118,7 @@ test("a row's next run: in minutes, hours or days; paused or finished as Paseo's
   assert.equal(next({ status: "paused" }), "schedule paused");
   assert.equal(next({ status: "completed", nextRunAt: null }), "schedule finished");
   assert.equal(next({ nextRunAt: null }), "");
-  assert.equal(next({ agent: true }), "next run in 3 h · set up by an agent");
+  assert.equal(next({ agent: true }), "next run in 3 h · set up by an agent, tidied up while its project allows it");
 });
 
 test("a row without a rhythm Switchboard can tell leaves it out", () => {
@@ -174,4 +174,34 @@ test("a schedule is enabled when the owner switched it on, or when it is an agen
   assert.equal(scheduleEnabled(values, { ...agent, project: { id: "prj_b", name: "B" } }), false);
   assert.equal(scheduleEnabled({ ...values, stage2Enabled: false }, agent), false);
   assert.equal(scheduleEnabled(values, { ...agent, project: null }), false);
+});
+
+test("a doubt when the last run of an enabled schedule failed", () => {
+  assert.equal(scheduleDoubt(["error", "report"], true, say), "The last run failed. Open it in Paseo to see why.");
+  assert.equal(scheduleDoubt(["report", "error"], true, say), null);
+  assert.equal(scheduleDoubt(["error"], false, say), null);
+});
+
+test("the overview counts the enabled schedules the page has a doubt about", () => {
+  type Settings = Parameters<typeof doubtedSchedules>[0];
+  const values: Settings = {
+    schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }],
+    pushLanguage: "en",
+    stage2Enabled: false,
+    listenAddress: null,
+    listenPort: null,
+    agentAddress: null,
+    allowSameProject: {},
+    pairs: [],
+    rateLimitPerHour: 6,
+    agentSchedules: {},
+  };
+  const rows: ScheduleListRow[] = [
+    { ...ROW, id: "a", recent: ["unchecked"] },
+    { ...ROW, id: "b", recent: ["nothing", "report"] },
+    { ...ROW, id: "c", recent: ["error"] },
+  ];
+  assert.equal(doubtedSchedules(values, rows), 1);
+  assert.equal(doubtedSchedules(values, [{ ...ROW, id: "b", recent: ["error"] }]), 1);
+  assert.equal(doubtedSchedules(values, []), 0);
 });

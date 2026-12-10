@@ -37,9 +37,9 @@ to `hits.txt`; its `surface` pattern follows this list.
   and `status`), `paseo.agents.create` (its title stays), `paseo.projects.list`, `paseo.workspaces.ref(…).refresh`
   (its `projectId`), `paseo.providers.snapshot`, notifications, settings (`defineSettings`, `registerSettings`, the
   `Settings*` components, the props of the settings screen, `addScreen` with `navigation`, `addSidebarFooterItem` and
-  `SidebarRow`, `Loading`, `ScrollView` and `Icon`, `addCommandCenterItem`, `defineTranslations` and `useTranslation`
-  with the app languages), RPCs (`defineRpc`, `useRpc`); plugin start and stop. Files: `server/`, `client/`,
-  `shared/`, `index.*`.
+  `SidebarRow`, `Loading`, `ScrollView`, `Icon`, `ExternalLink`, `copyText` and `useToast`, `addCommandCenterItem`,
+  `defineTranslations` and `useTranslation` with the app languages), RPCs (`defineRpc`, `useRpc`); plugin start and
+  stop. Files: `server/`, `client/`, `shared/`, `index.*`.
 - **Schedule CLI** (`server/writes.ts`, `server/reads.ts`): `paseo schedule create` with `--cwd --cron
   --timezone --provider --mode --expires-in --no-archive-on-finish --name --json`, `schedule ls --json`,
   `schedule delete <id> --json`, and the JSON fields read from their output (of `ls`: `cadence` as `cron:` or

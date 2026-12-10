@@ -51,7 +51,7 @@ test("a row: the title, both projects by name or ID, and the pill per state", ()
   assert.equal(threadView({ ...ROW, title: null }, NOW, say).heading, "(no title)");
   assert.equal(threadView({ ...ROW, toProject: { id: "prj_bbbbbbbbbbbbbbbb", name: null } }, NOW, say).route, "Alpha → prj_bbbbbbbbbbbbbbbb");
   const pills = {
-    working: { tone: "success", label: "Working" },
+    working: { tone: "active", label: "Working" },
     waiting: { tone: "warning", label: "Idle" },
     done: { tone: "success", label: "Done" },
     error: { tone: "danger", label: "Failed" },
@@ -79,7 +79,7 @@ test("in an app language Switchboard has no texts for, the screen speaks English
 
 test("the legend: each state's word and what it means, in the order of a thread's life", () => {
   assert.deepEqual(threadLegend(say), [
-    { tone: "success", label: "Working", meaning: "The agent is working on the message or a reply." },
+    { tone: "active", label: "Working", meaning: "The agent is working on the message or a reply." },
     { tone: "warning", label: "Idle", meaning: "The agent stopped and has not marked the thread done. Open it to see where it stands." },
     { tone: "success", label: "Done", meaning: "The agent marked its last reply as done." },
     { tone: "danger", label: "Failed", meaning: "The agent's last turn failed. Open it to see why." },

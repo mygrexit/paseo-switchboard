@@ -4,7 +4,7 @@ import { useRpc, useTranslation, type PluginScreenProps } from "@getpaseo/plugin
 import { Icon, Loading, ScrollView, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { threadsRpc, type ThreadRow } from "../shared/rpc";
 import { THREAD_FACTS, threadGroups, threadLegend, threadTexts, threadView, type ThreadSay } from "./draft";
-import { StatusPill } from "./visuals";
+import { Prose, StatusPill } from "./visuals";
 
 /** The screen's ID: the sidebar row and the command center entry open it. */
 export const THREADS_SCREEN = "threads";
@@ -74,8 +74,7 @@ export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
     <ScrollView contentContainerStyle={{ padding: 16 }}>
       <SettingsSection title={say("about.title")}>
         <SettingsCard>
-          <SettingsRow label={say("about.what", THREAD_FACTS)} />
-          <SettingsRow label={say("about.when", THREAD_FACTS)} />
+          <Prose lines={[say("about.what", THREAD_FACTS), say("about.when", THREAD_FACTS)]} theme={theme} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title={say("screen.open")}>
@@ -106,7 +105,7 @@ export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
               <StatusPill tone={entry.tone} label={entry.label} theme={theme} />
             </SettingsRow>
           ))}
-          <SettingsRow label={say("about.senders")} />
+          <Prose lines={[say("about.senders")]} theme={theme} />
         </SettingsCard>
       </SettingsSection>
     </ScrollView>
