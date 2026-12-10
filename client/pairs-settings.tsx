@@ -145,7 +145,7 @@ export function ProjectPairs({
   const ruleHint = (rule: PairRule) =>
     rule.toProject !== projectId
       ? agentOf(rule)
-      : `${agentOf(rule)}; within the project, ${sameProject ? "switched on" : "switched off above"}`;
+      : `${agentOf(rule)}; within the project${sameProject ? ", switched on" : ""}`;
   const stateOf = (rule: PairRule) => pairRuleState(values, rule, listening(page.reads.listener), checkedNotes(pairNotes, rule));
   /** A rule's hint with the reason it is not active, when the row does not show it otherwise. */
   const withReason = (hint: string, rule: PairRule) => {
@@ -182,7 +182,7 @@ export function ProjectPairs({
             >
               {pill(rule)}
             </SettingsRow>
-            <SettingsAction label="This rule" actionLabel="Remove" disabled={page.saving} onPress={() => remove(rule)} />
+            <SettingsAction label={`Rule to ${projectName(rule.toProject)}`} actionLabel="Remove" disabled={page.saving} onPress={() => remove(rule)} />
             <SettingsSwitch
               label="Archive the started chat when done"
               hint={DONE_HINT}

@@ -287,6 +287,10 @@ export interface RuleState {
  * switch included), the listener listening and no note on the rule. A note is shown as the row's error, so it
  * needs no reason here.
  */
+/** The status texts the status section and the pair rules share. */
+export const STAGE2_OFF = "Stage 2 is off.";
+export const LISTENER_UNREAD = "The listener status could not be read.";
+
 export function pairRuleState(
   values: Settings,
   rule: PairRule,
@@ -294,17 +298,17 @@ export function pairRuleState(
   notes: Known<readonly string[]>,
 ): RuleState {
   const notActive = (reason: string | null): RuleState => ({ tone: "warning", label: "Not active", reason });
-  if (!values.stage2Enabled) return { tone: "muted", label: "Off", reason: "Stage 2 is off." };
+  if (!values.stage2Enabled) return { tone: "muted", label: "Off", reason: STAGE2_OFF };
   const { fromProject, toProject } = rule;
   if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) {
     return notActive("Messages within the project are switched off.");
   }
   if (pairRule(values, fromProject, toProject) === null) {
     const forPair = values.pairs.filter((r) => r.fromProject === fromProject && r.toProject === toProject).length;
-    return notActive(forPair > 1 ? "Two rules for this pair allow nothing." : "The rule is incomplete.");
+    return notActive(forPair > 1 ? "Several rules for this pair allow nothing." : "The rule is incomplete.");
   }
   if (listener.state === "reading" || notes.state === "reading") return { tone: "muted", label: "Checking", reason: null };
-  if (listener.state === "failed") return { tone: "muted", label: "Unknown", reason: "The listener status could not be read." };
+  if (listener.state === "failed") return { tone: "muted", label: "Unknown", reason: LISTENER_UNREAD };
   if (listener.value !== "listening") return notActive("The listener is not listening.");
   if (notes.state === "failed") return { tone: "muted", label: "Unknown", reason: "The rule could not be checked." };
   if (notes.value.length > 0) return notActive(null);

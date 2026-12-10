@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { useRpc } from "@getpaseo/plugin/client";
 import { listenerStatusRpc, listsRpc, pairNotesRpc, scheduleNotesRpc, type Lists, type PairNotes } from "../shared/rpc";
 import type { Settings } from "../shared/settings";
+import { LISTENER_UNREAD } from "./draft";
 
 export type ListenerStatusResult = z.output<typeof listenerStatusRpc.output>;
 export type ScheduleNotes = z.output<typeof scheduleNotesRpc.output>;
@@ -33,7 +34,6 @@ export interface Reads {
   refresh(): void;
 }
 
-export const LISTENER_UNREAD = "The listener status could not be read";
 const LISTS_UNREAD = "Paseo's projects and providers could not be read";
 const PAIRS_UNCHECKED = "The pair rules could not be checked";
 export const SCHEDULE_LIST_UNREAD = "Paseo's schedule list could not be read; see the plugin log";

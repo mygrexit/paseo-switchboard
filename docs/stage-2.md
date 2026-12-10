@@ -36,7 +36,7 @@ cannot work (a project Paseo no longer lists, a target without a root path, a pr
 offer); the rule stays as it is. Each rule, in the sending and in the target project's dialog, is marked
 **Active** in green while it takes effect, or **Not active** in yellow with the reason (the rule incomplete or
 doubled, the own-project switch off, the listener not listening, a note on the rule); while stage 2 is off, every
-rule shows **Off**. An agent may wake another agent in its own project only under a pair from that
+rule shows **Off**, and **Checking** or **Unknown** while its status is read or could not be read. An agent may wake another agent in its own project only under a pair from that
 project to itself and with the project's switch for messages within it on (off by default).
 
 **Requests per hour** (6 by default) limits each project's agents, counting every request of stages 2 and 3,

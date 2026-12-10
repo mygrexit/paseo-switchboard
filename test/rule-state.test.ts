@@ -43,7 +43,7 @@ test("a rule that allows nothing is not active, in the warning tone, with the re
   const self = { ...A_TO_B, toProject: ALPHA };
   const cases: Array<[string, Settings, typeof A_TO_B, string]> = [
     ["own-project switch off", { ...SAVED, pairs: [self] }, self, "Messages within the project are switched off."],
-    ["two rules for one pair", { ...SAVED, pairs: [A_TO_B, { ...A_TO_B, model: "sonnet" }] }, A_TO_B, "Two rules for this pair allow nothing."],
+    ["two rules for one pair", { ...SAVED, pairs: [A_TO_B, { ...A_TO_B, model: "sonnet" }] }, A_TO_B, "Several rules for this pair allow nothing."],
     ["an empty model", { ...SAVED, pairs: [{ ...A_TO_B, model: "" }] }, { ...A_TO_B, model: "" }, "The rule is incomplete."],
   ];
   for (const [what, values, rule, reason] of cases) {
