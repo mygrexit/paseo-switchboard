@@ -61,16 +61,20 @@ test("a subject that is not a string, null included, is a bad body and starts no
 });
 
 test("whitespace, line breaks, control and bidi characters become one space; an empty subject counts as absent", async (t) => {
-  assert.equal(await titleFor(t, "  Rechnung\n\r prüfen\t\u0007 ‮bitte  "), "Alpha: Rechnung prüfen bitte");
-  assert.equal(await titleFor(t, " \n\t  "), "Message from Alpha");
+  const [lineSep, paraSep, bell, rlo] = [0x2028, 0x2029, 0x07, 0x202e].map((c) => String.fromCodePoint(c));
+  assert.equal(await titleFor(t, `  Rechnung\n\r${lineSep}prüfen\t${bell} ${rlo}bitte  `), "Alpha: Rechnung prüfen bitte");
+  assert.equal(await titleFor(t, ` \n\t${paraSep} `), "Message from Alpha");
 });
 
-test("over 60 characters, a subject is cut at the last space within the first 59 and gets …", async (t) => {
+test("over 60 characters, a subject is cut at the last space within the first 60 and gets …", async (t) => {
   // 60 characters: kept whole.
   const sixty = "abcdefghij ".repeat(5) + "abcde";
   assert.equal(sixty.length, 60);
   assert.equal(await titleFor(t, sixty), `Alpha: ${sixty}`);
-  // 65 characters: the last space within the first 59 is after the fifth word.
+  // A space as the 60th character: the word before it is kept whole.
+  const edge = `abc ${"d".repeat(55)} ef`;
+  assert.equal(await titleFor(t, edge), `Alpha: abc ${"d".repeat(55)}…`);
+  // 65 characters: the last space within the first 60 is after the fifth word.
   const long = "abcdefghij ".repeat(5) + "abcdefghij";
   assert.equal(await titleFor(t, long), `Alpha: ${"abcdefghij ".repeat(4)}abcdefghij…`);
   // One word without a space: cut after 59 characters, counted in code points.

@@ -495,14 +495,13 @@ const SUBJECT_LIMIT = 60;
 
 /**
  * A message's subject as its agent's title shows it (GLOSSARY "Subject"): one line with single spaces, cut at the
- * last space within the first 59 characters (or after 59 without one) and `…` when longer than 60.
+ * last space within the first 60 characters (or after 59 without one) and `…` when longer than 60.
  */
 function subjectLine(subject: string): string {
-  const chars = [...subject.replace(/[\s\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]+/gu, " ").trim()];
+  const chars = [...oneLine(subject).replace(/\s+/g, " ")];
   if (chars.length <= SUBJECT_LIMIT) return chars.join("");
-  const head = chars.slice(0, SUBJECT_LIMIT - 1);
-  const space = head.lastIndexOf(" ");
-  return `${(space > 0 ? head.slice(0, space) : head).join("").trimEnd()}…`;
+  const space = chars.slice(0, SUBJECT_LIMIT).lastIndexOf(" ");
+  return `${chars.slice(0, space > 0 ? space : SUBJECT_LIMIT - 1).join("")}…`;
 }
 
 /** A nonce for the delimiters of a framed text that the text does not contain, so it cannot close its block. */

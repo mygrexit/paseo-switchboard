@@ -218,8 +218,9 @@ async function decideRoute(ctx: RequestContext, subject: RequestSubject, bytes: 
   const fields = parseObject(bytes);
   if (fields === null || typeof fields.text !== "string") return refuse("bad-body", RESPONSES.badRequest);
   if (subject.route === "reply" && fields.done !== undefined && typeof fields.done !== "boolean") return refuse("bad-body", RESPONSES.badRequest);
-  // The message's subject (GLOSSARY "Subject"): optional, a string when present.
-  if (subject.route === "message" && fields.subject !== undefined && typeof fields.subject !== "string") return refuse("bad-body", RESPONSES.badRequest);
+  // The message's subject (GLOSSARY "Subject"; `subject` here is the request's log subject): optional, a string.
+  const badSubject = fields.subject !== undefined && typeof fields.subject !== "string";
+  if (subject.route === "message" && badSubject) return refuse("bad-body", RESPONSES.badRequest);
   const text = fields.text;
   subject.textBytes = Buffer.byteLength(text, "utf8");
   if (subject.textBytes > TEXT_CAP) return refuse("text-too-large", RESPONSES.tooLarge);
@@ -255,8 +256,14 @@ async function decideStage3(ctx: RequestContext, subject: RequestSubject, bytes:
  * request created and must not keep is archived. Nothing in the request affects the agent's
  * configuration.
  */
-async function message(ctx: RequestContext, subject: RequestSubject, to: unknown, text: string, topic: string | null): Promise<Answered> {
-  const created = await createMessageAgent(ctx, to, topic);
+async function message(
+  ctx: RequestContext,
+  subject: RequestSubject,
+  to: unknown,
+  text: string,
+  messageSubject: string | null,
+): Promise<Answered> {
+  const created = await createMessageAgent(ctx, to, messageSubject);
   subject.targetProject = created.targetProject;
   if (!created.ok) return created;
   const { made } = created;

@@ -253,7 +253,7 @@ function idOf(created: unknown): string {
 export async function createMessageAgent(
   ctx: RequestContext,
   to: unknown,
-  subject: string | null,
+  messageSubject: string | null,
 ): Promise<({ ok: true; made: MadeAgent } | Refusal) & { targetProject: string | null }> {
   const decided = await decideMessage(ctx, to, { write: "create-agent" });
   if (!decided.ok) return decided;
@@ -261,7 +261,7 @@ export async function createMessageAgent(
   const creating = ctx.paseo.agents.create({
     cwd: decided.root,
     config: { provider: `${rule.provider}/${rule.model}`, modeId: rule.mode },
-    title: messageText.title(ctx.sender.projectName, subject),
+    title: messageText.title(ctx.sender.projectName, messageSubject),
     labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId, ...MESSAGE_LABEL },
   });
   try {

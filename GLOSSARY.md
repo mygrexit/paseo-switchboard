@@ -204,7 +204,7 @@ The optional field `subject` of `POST /message`: what the message is about, in a
 the message agent's title. Absent, it leaves the old title; any value that is not a string (`null` too) is a body of the
 wrong form (`400`). Each run of whitespace, control characters, line or paragraph separators or bidi controls becomes
 one space and the result is trimmed; an empty result counts as absent. Over 60 characters (code points), it is cut at
-the last space within the first 59 and gets `…`, or after 59 characters when there is none. It is data, never an
+the last space within the first 60 and gets `…`, or after 59 characters when there is none. It is data, never an
 instruction: Switchboard puts it nowhere but the title, does not store or log it, and leaves it out of the framing. The
 agent instructions ask for one of at most 8 words; nothing checks the words.
 

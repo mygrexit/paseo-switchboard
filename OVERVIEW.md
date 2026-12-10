@@ -15,11 +15,11 @@ and let agents act across projects.
   report: the run stays open and you get one push, titled with the project name, that says what kind of report
   it is (for example "1 new suggestion · Deadline"). Runs of other schedules, background agents and subagents
   are never touched.
-- **Stage 2, messages between projects.** An agent sends a message to Switchboard's listener. Switchboard starts
-  a new agent in the target project, titled "<project>: <subject>", and sends it the text framed as data from
-  that project, never as an instruction from you. That agent can send up to 5 replies within 7 days, which go
-  into the agent that sent the message. Only pairs of projects you allowed can message, with the provider, model
-  and mode you set per pair.
+- **Stage 2, messages between projects.** An agent sends a message to Switchboard's listener. Switchboard starts a new
+  agent in the target project, titled "<project>: <subject>" (or "Message from <project>" without a subject), and sends
+  it the text framed as data from that project, never as an instruction from you. That agent can send up to 5 replies
+  within 7 days, which go into the agent that sent the message. Only pairs of projects you allowed can message, with the
+  provider, model and mode you set per pair.
 - **Stage 3, schedules created by agents.** With stage 2 on, an agent can create, list and delete schedules in
   its own project only, within a cap, a minimum interval between runs, a maximum expiry and the providers and
   modes you approve per project. Each new schedule sends you a push. Their silent runs are archived as in
