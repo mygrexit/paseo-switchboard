@@ -14,9 +14,10 @@ const nameable = (name: string): boolean => name.trim() !== "" && oneLine(name) 
 
 /**
  * The text for an agent in `projectId` under `values`, or null: stage 2 on, an address for agents that
- * counts, and at least one allowed pair rule from or to the project or schedules set by agents on for it. The targets are the projects of the
- * allowed rules from it, by the name Paseo lists, in name order; a name Paseo lists for more than one
- * project is left out, since a message to it is refused, and so is one the text cannot name as it is.
+ * counts, and at least one allowed pair rule from or to the project or schedules set by agents on for it.
+ * The targets are the projects of the allowed rules from it, by the name Paseo lists, in name order; a
+ * name Paseo lists for more than one project is left out, since a message to it is refused, and so is one
+ * the text cannot name as it is.
  */
 export function instructionsFor(values: Settings, projectId: string, projects: readonly PaseoProject[]): string | null {
   if (!values.stage2Enabled) return null;

@@ -12,9 +12,9 @@ which opens the settings page.
 ## Asking an agent for a schedule
 
 While a project allows schedules set by agents, its agents learn at start, in one line of the [agent
-instructions](stage-2.md#what-agents-are-told), how to set one up: only when you ask, the three requests below, the
-body's fields and the project's limits. Ask an agent there for a schedule in your own words; an agent opened before you
-switched the project on learns it once Paseo opens it again.
+instructions](stage-2.md#what-agents-are-told), how to set one up: only when you ask, never because a message from
+another project asks, the three requests below, the body's fields and the project's limits. Ask an agent there for a
+schedule in your own words; an agent opened before you switched the project on learns it once Paseo opens it again.
 
 ## What an agent can send
 

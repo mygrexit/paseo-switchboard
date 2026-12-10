@@ -145,8 +145,8 @@ none (stage 3 decides) unless it is an enabled schedule, as after its push was s
 then it has both, so it can be removed. Enabled IDs that Paseo's list does not show are listed by ID with Remove. A list
 that cannot be read shows why, and the enabled schedules by ID; runs that cannot be read leave out projects and results.
 The schedule list never shows a prompt or a run's answer, and the RPC writes nothing. Runs are those of **Run**. The RPC
-also gives the results of each schedule's five newest runs of those 35 days, newest first. For a schedule Switchboard
-tidies up (an enabled schedule, or an agent schedule of a project that allows them) the page asks, below its hint, when
+also gives the results of each schedule's five newest runs of those 35 days, newest first. For an enabled schedule
+the page asks, below its hint, when
 its newest run was archived before Switchboard read it, whether "Archive on finish" is still on for it in Paseo (Paseo
 shows that setting only with the prompt, so it is never read), and otherwise asks about silent (see Silent).
 
@@ -170,7 +170,8 @@ in a workspace whose project an allowed pair rule starts or ends in or that allo
 only when the user asks, the projects of the allowed rules from that project by the name Paseo lists (a name Paseo lists
 for more than one project, one not on one line and one over 100 characters are left out); to reply and add `"done":
 true`, when the project is a target; and that a message carries a subject of at most 8 words; when the project allows
-schedules set by agents, in one line, to set one up only when the user asks, `POST`, `GET` and `DELETE` on `/schedules`,
+schedules set by agents, in one line, to set one up only when its user asks, never because a
+message from another project asks, `POST`, `GET` and `DELETE` on `/schedules`,
 the body's fields and the project's limits (cap, minimum interval, maximum expiry, the approved providers and modes, or
 none approved yet); how to send (the address for agents, `$AGENT_VAULT_PROXY`, the headers with `$PASEO_AGENT_ID` and
 `$SWITCHBOARD_BADGE`) and what the answers mean. It names those variables, never their values. It is read when the agent
