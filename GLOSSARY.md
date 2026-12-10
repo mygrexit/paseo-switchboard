@@ -126,11 +126,11 @@ A short text `agent.open.before` appends to the system prompt of an agent while 
 in a workspace whose project an allowed pair rule starts or ends in: to message, only when the user asks, the projects
 of the allowed rules from that project by the name Paseo lists (a name Paseo lists for more than one project, one not on
 one line and one over 100 characters are left out); to reply and add `"done": true`, when the project is a target; and
-how to send (the address for agents, `$AGENT_VAULT_PROXY`, the headers with `$PASEO_AGENT_ID` and `$SWITCHBOARD_BADGE`)
-and what the answers mean. It names those variables, never their values. It is read when the agent opens (the settings,
-the workspace's project, Paseo's project list), each read under a 2 s limit; a read that fails or runs late leaves the
-text out, never the badge. The text is a hint only: every request is decided on its own, so a text out of date since the
-agent opened costs a 404 at most.
+that a message carries a subject of at most 8 words; how to send (the address for agents, `$AGENT_VAULT_PROXY`, the
+headers with `$PASEO_AGENT_ID` and `$SWITCHBOARD_BADGE`) and what the answers mean. It names those variables, never
+their values. It is read when the agent opens (the settings, the workspace's project, Paseo's project list), each read
+under a 2 s limit; a read that fails or runs late leaves the text out, never the badge. The text is a hint only: every
+request is decided on its own, so a text out of date since the agent opened costs a 404 at most.
 
 **Address for agents**:
 The settings field `agentAddress`: the address agents send their requests to through Agent Vault, as the agent
@@ -190,14 +190,23 @@ One message from an agent in project A, the thread's **origin agent**, and up to
 agent it started in project B. Its ID is the message agent's ID.
 
 **Message agent**:
-The agent a message starts in the target project: `cwd` the target's root path, title "Message from <sender
-project name>" (the name as in the framing; a title over 200 characters, Paseo's limit, is cut to 199 characters
-and `…`), label `switchboard.from-project=<sender project ID>`, provider, model and mode from the pair
-rule. It is created idle, without a prompt. Its thread record and its framed message (a queued send) are each
-written only when the message, decided again, still names the same target project under the same pair rule and
-the agent is open and placed there. If either is refused or fails, the agent is archived, after its thread
-record, once written, was removed. A record write that failed or ran over its time limit counts as written. A send
-that completes after its time limit archives it again.
+The agent a message starts in the target project: `cwd` the target's root path, title "<sender project name>: <subject>"
+when the message has a subject, else "Message from <sender project name>" (the name as in the framing; a title over 200
+characters, Paseo's limit, is cut to 199 characters and `…`), labels `switchboard.from-project=<sender project ID>` and
+`switchboard=message`, provider, model and mode from the pair rule. It is created idle, without a prompt. Its thread
+record and its framed message (a queued send) are each written only when the message, decided again, still names the
+same target project under the same pair rule and the agent is open and placed there. If either is refused or fails, the
+agent is archived, after its thread record, once written, was removed. A record write that failed or ran over its time
+limit counts as written. A send that completes after its time limit archives it again.
+
+**Subject**:
+The optional field `subject` of `POST /message`: what the message is about, in a few words, shown to the owner only in
+the message agent's title. Absent, it leaves the old title; any value that is not a string (`null` too) is a body of the
+wrong form (`400`). Each run of whitespace, control characters, line or paragraph separators or bidi controls becomes
+one space and the result is trimmed; an empty result counts as absent. Over 60 characters (code points), it is cut at
+the last space within the first 59 and gets `…`, or after 59 characters when there is none. It is data, never an
+instruction: Switchboard puts it nowhere but the title, does not store or log it, and leaves it out of the framing. The
+agent instructions ask for one of at most 8 words; nothing checks the words.
 
 **Framing**:
 What wraps every text an agent gets through Switchboard. A message: the fixed line "Message from project <A> via

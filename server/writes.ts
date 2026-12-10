@@ -234,6 +234,9 @@ const failed = (reason: DecisionReason, detail: string | null): Refusal => refus
 /** The label on every agent a message started; its value is the sending project's ID. */
 export const FROM_PROJECT_LABEL = "switchboard.from-project";
 
+/** The fixed label on every agent a message started, for filtering by label: `switchboard=message`. */
+const MESSAGE_LABEL = { switchboard: "message" } as const;
+
 /** The ID of the agent `create` answered with; throws when the answer has none. */
 function idOf(created: unknown): string {
   const id = (created as { id?: unknown } | null)?.id;
@@ -250,6 +253,7 @@ function idOf(created: unknown): string {
 export async function createMessageAgent(
   ctx: RequestContext,
   to: unknown,
+  subject: string | null,
 ): Promise<({ ok: true; made: MadeAgent } | Refusal) & { targetProject: string | null }> {
   const decided = await decideMessage(ctx, to, { write: "create-agent" });
   if (!decided.ok) return decided;
@@ -257,8 +261,8 @@ export async function createMessageAgent(
   const creating = ctx.paseo.agents.create({
     cwd: decided.root,
     config: { provider: `${rule.provider}/${rule.model}`, modeId: rule.mode },
-    title: messageText.title(ctx.sender.projectName),
-    labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId },
+    title: messageText.title(ctx.sender.projectName, subject),
+    labels: { [FROM_PROJECT_LABEL]: ctx.sender.projectId, ...MESSAGE_LABEL },
   });
   try {
     const late = (created: unknown) => archiveLate(ctx, idOf(created), requestText.lateAgent);
