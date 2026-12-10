@@ -17,7 +17,6 @@ import { latest, SCHEDULE_LIST_UNREAD } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
 import { Stage2Settings } from "./stage2-settings";
-import { ThreadsSection } from "./threads-section";
 
 const ARCHIVE_NOTE =
   'Turn "Archive on finish" off for every schedule enabled here. Otherwise Paseo archives each run itself ' +
@@ -61,6 +60,10 @@ function useSeenSchedules(): { ids: string[]; error: string | null; refresh(): v
   const refresh = useCallback(() => setRound((r) => r + 1), []);
   return { ids, error, refresh };
 }
+
+const THREADS_NOTE =
+  'The threads of the last 7 days, with a way to open each chat: open "Switchboard threads" at the foot of the ' +
+  "sidebar or from the command center.";
 
 const UNLISTED_NOTE = "Paseo does not list this schedule";
 
@@ -199,6 +202,19 @@ function Schedules() {
   );
 }
 
+/** Where the threads are, while stage 2 is on; the settings page cannot open their screen (GLOSSARY "Threads screen"). */
+function ThreadsNote() {
+  const page = usePage();
+  if (!page.values.stage2Enabled) return null;
+  return (
+    <SettingsSection title="Threads">
+      <SettingsCard>
+        <SettingsRow label="Switchboard threads" hint={THREADS_NOTE} />
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(settingsDefinition);
   const textStyle = useMemo(() => ({ color: theme.colors.foreground }), [theme]);
@@ -219,7 +235,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       <StatusSection />
       <Schedules />
       <Stage2Settings />
-      <ThreadsSection />
+      <ThreadsNote />
     </SettingsPage>
   );
 }

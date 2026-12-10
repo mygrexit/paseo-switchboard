@@ -170,20 +170,32 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   agent in a run's workspace). Fake: `agents.list` (pages of at most 2, so that a reader of one page fails).
 - **The agent list sorted by creation.** `agents.list` with `sort: [{ key: "created_at", direction: "desc" }]`
   returns the newest agents first (the default sort is `updated_at`), and each entry's `agent.createdAt` is an ISO
-  time; `filter.includeArchived` adds archived agents. The thread overview reads pages only until one holds an agent
+  time; `filter.includeArchived` adds archived agents. The threads screen reads pages only until one holds an agent
   older than it needs. Source: 0.18.2 `S/session.ts:388`, `:6369-6395`; 0.20.3 `S/agent/directory.ts:40-74`,
   `S/session.ts:6545`, `:6732-6803`. VM: open. Fake: `agents.list` sorts by `createdAt` when asked.
 - **An idle agent is closed after an hour.** By default (`agents.idleRuntimeCleanup`, on unless set false) Paseo
   closes the runtime of an agent idle for 60 minutes, and of every agent when the daemon stops. The agent is not
   archived; it is listed with status `closed`. Paseo itself counts
-  `closed` like `idle` (`unreadAttentionReason`), and so does the thread overview. Source: 0.18.2
+  `closed` like `idle` (`unreadAttentionReason`), and so does the threads screen. Source: 0.18.2
   `S/agent/idle-runtime-cleanup/index.ts:33`, `S/config.ts:688`, `S/agent/agent-manager.ts:514-515`, `:2400`,
   `S/agent/agent-projections.ts:99`, `:317`, `S/bootstrap.ts:2066`; 0.20.3 `S/config.ts:714`. VM: open. Fake: an
   agent's `lifecycle`.
-- **The settings page gets no navigation.** Paseo renders a plugin's settings screen with `theme`, `layout` and
-  `host` only; `navigation` (`openAgent`) reaches full screens, not the settings page. So the thread overview has no
-  button that opens an agent. Source: 0.20.3 `packages/app/src/plugins/settings/index.tsx:137`,
-  `packages/app/src/plugins/surface-screen.tsx:131-140`. VM: not needed.
+- **The settings page gets no navigation; a screen does.** Paseo renders a plugin's settings screen with `theme`,
+  `layout` and `host` only. A screen registered with `addScreen` also gets `navigation` (`openAgent`), so the threads
+  are on a screen of their own. Source: 0.20.3 `packages/app/src/plugins/settings/index.tsx:137`,
+  `packages/app/src/plugins/surface-screen.tsx:131-140`; 0.18.2 `packages/app/src/plugins/surface-screen.tsx:101-104`.
+  VM: open (the screen and its rows open a chat).
+- **Sidebar rows stay next to a sidebar view.** A sidebar view (such as the Lucid sidebar) replaces only the part
+  between the sidebar's header and footer: header rows (`addSidebarHeaderItem`) and footer rows
+  (`addSidebarFooterItem`) still show. A row gets `openScreen`, and so does a global command center entry
+  (`addCommandCenterItem`). Source: 0.18.2 `packages/app/src/components/left-sidebar.tsx:653-686`, `:549-561`,
+  `public-docs/plugins/sidebar-views.md`, `NM/plugin/dist/client/contracts.d.ts` (`PluginSidebarItemProps`,
+  `PluginCommandCapabilities`). VM: open.
+- **A plugin's language is the app's, and the app has no German.** Paseo resolves a plugin's translations
+  (`defineTranslations`, `useTranslation`) in the app's resolved language, one of ar, en, es, fr, ja, ko, pt-BR, ru and
+  zh-CN; a device set to German gets English. A key missing in that language falls back to English. Source: 0.18.2
+  `packages/app/src/plugins/registry.ts:249-258`, `packages/app/src/i18n/locales.ts:24-35`, `:190-206`; 0.20.3
+  `packages/app/src/i18n/resources/`. VM: not needed.
 - **Internal helper agents have no workspace.** Paseo creates them with `workspaceId: undefined` and does not
   store them, so none can be in a run's workspace (also in 0.19.1). Source: `S/agent/agent-response-loop.ts:385-388`,
   `S/agent/agent-manager.ts:2520-2540`. VM: not needed.
