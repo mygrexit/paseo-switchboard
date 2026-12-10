@@ -314,6 +314,19 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **"Archive on finish"** is the app's label for a schedule's switch to archive each run when it ends; the
   settings page names it. Source: `packages/app/src/components/schedules/schedule-form-sheet.tsx:801` (0.20.3:
   `:811`). VM: open.
+- **"Archive on finish" cannot be read without the prompt.** It is `target.config.archiveOnFinish` of the stored
+  schedule, `true` when absent (`P/schedule/types.ts:33`, `S/schedule/service.ts:157-162`). No `ls` row carries it;
+  only `inspect` and `update` print it, together with the prompt (`CLI/schema.ts:71-87`), and the plugin API has no
+  schedules part (`NM/client/dist/index.d.ts:541-551`). The run agent carries no trace of it. When it is on, Paseo
+  archives the run's whole workspace once the turn ends (`S/schedule/service.ts:1095-1135`,
+  `S/workspace-archive-service.ts:743-785`); `agent.turn.after` is sent before and not awaited
+  (`S/plugins/runtime.ts:823-845`), so stage 1 may find the run already archived and skip it (run record `skipped`).
+  The schedule list shows such a run as archived before Switchboard read it. 0.20.3: the same, `service.ts:1096-1136`.
+  VM: open.
+- **Run agents carry the labels `paseo.schedule-id` and `paseo.schedule-run`** and no others
+  (`S/schedule/service.ts:1067-1083`). A plugin can set labels only on agents it creates (`PaseoAgentCreateOptions
+  .labels`); the agent handle has no label method (`NM/client/dist/index.d.ts:370-438`), so runs get no Switchboard
+  label. Paseo's app filters the sidebar by workspace labels only; 0.20.3 adds `paseo agent ls --label`. VM: not needed.
 - **`create --json`** prints one such row. Source: `CLI/create.ts`, `CLI/shared.ts:476-486`. VM: checked (#12).
 - **`delete <id> --json`** prints `{ id, status: "deleted" }`, for an unknown ID too (the file is removed with
   `force`). Source: `CLI/delete.ts:30-41`, `S/session/schedule/schedule-session.ts:187-203`,
