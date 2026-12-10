@@ -58,7 +58,8 @@ to `hits.txt`; its `surface` pattern follows this list.
    prints `GREEN` or `RED` for install, typecheck, check:rules, test, build:check and audit, and keeps a log in
    `tmp/upstream-watch/build/<version>.log`. For a `RED`, read only that step's section of the log and from it
    only the first errors (failing test names and assertions, `error TS` lines). An `ERROR` line: "Check not
-   possible" for the build, with the error.
+   possible" for the build, with the error. A `pinned peers raised` line is no finding: it names the exact
+   versions (such as `zod`) that `package.json` takes over when the owner raises Paseo.
 3. **Judge four questions**, in this order. Read `hits.txt` and `notes.txt`; open a diff only around a hit
    (`git -C tmp/upstream-watch/paseo.git diff <from> <to> -- <file>`), never a whole diff file.
    1. **Breaks:** a `RED` install, typecheck, check:rules, test or build:check. Always a finding, `deadline`.
