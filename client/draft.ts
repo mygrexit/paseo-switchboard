@@ -2,10 +2,12 @@ import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
   agentScheduleRules,
+  pairRule,
   projectsWithSettings,
   RATE_LIMIT_MAX,
   sameProjectAllowed,
   type AgentScheduleRules,
+  type PairRule,
   type Settings,
 } from "../shared/settings";
 
@@ -19,7 +21,7 @@ import {
  *
  * Also the page's other pure decisions, so they are tested the same way: whether the listener setup is
  * folded, the stage-3 row's state, the README links of the stage rows, and per project its summary, whether
- * it is removed, what Remove leaves and the pair form's targets.
+ * it is removed, what Remove leaves and the pair form's targets, and each pair rule's state.
  */
 
 /** One of a project's stage-3 limits. */
@@ -268,4 +270,43 @@ export function stage3State(values: Settings): string {
   if (!values.stage2Enabled) return "off, stage 2 is off";
   const n = stage3Projects(values).length;
   return n === 0 ? "off, no project has it on" : `on in ${n} project${n === 1 ? "" : "s"}`;
+}
+
+/** A status the page reads, as a pair rule's state needs it; the page's `Read` fits it. */
+export type Known<T> = { state: "reading" } | { state: "failed" } | { state: "read"; value: T };
+
+/** A pair rule's state in a project's dialog: its pill's tone and word, and why when that is not on the row. */
+export interface RuleState {
+  tone: "success" | "warning" | "muted";
+  label: "Active" | "Not active" | "Off" | "Checking" | "Unknown";
+  reason: string | null;
+}
+
+/**
+ * Whether `rule` takes effect now (#2): stage 2 on, the rule the one that allows its pair (`pairRule`, own-project
+ * switch included), the listener listening and no note on the rule. A note is shown as the row's error, so it
+ * needs no reason here.
+ */
+export function pairRuleState(
+  values: Settings,
+  rule: PairRule,
+  listener: Known<"listening" | "not-listening" | "off">,
+  notes: Known<readonly string[]>,
+): RuleState {
+  const notActive = (reason: string | null): RuleState => ({ tone: "warning", label: "Not active", reason });
+  if (!values.stage2Enabled) return { tone: "muted", label: "Off", reason: "Stage 2 is off." };
+  const { fromProject, toProject } = rule;
+  if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) {
+    return notActive("Messages within the project are switched off.");
+  }
+  if (pairRule(values, fromProject, toProject) === null) {
+    const forPair = values.pairs.filter((r) => r.fromProject === fromProject && r.toProject === toProject).length;
+    return notActive(forPair > 1 ? "Two rules for this pair allow nothing." : "The rule is incomplete.");
+  }
+  if (listener.state === "reading" || notes.state === "reading") return { tone: "muted", label: "Checking", reason: null };
+  if (listener.state === "failed") return { tone: "muted", label: "Unknown", reason: "The listener status could not be read." };
+  if (listener.value !== "listening") return notActive("The listener is not listening.");
+  if (notes.state === "failed") return { tone: "muted", label: "Unknown", reason: "The rule could not be checked." };
+  if (notes.value.length > 0) return notActive(null);
+  return { tone: "success", label: "Active", reason: null };
 }
