@@ -134,12 +134,12 @@ const NO_PROJECT_TITLE = "Scheduled run";
 
 const PUSH_WORDS: Record<PushLanguage, { generic: string; count(n: number): string; tags: Record<ReportTag, string> }> = {
   en: {
-    generic: "New report",
+    generic: "New report from a scheduled run",
     count: (n) => (n === 1 ? "1 new suggestion" : `${n} new suggestions`),
     tags: { deadline: "Deadline", reply: "Reply possible", info: "FYI" },
   },
   de: {
-    generic: "Neuer Bericht",
+    generic: "Neuer Bericht eines geplanten Laufs",
     count: (n) => (n === 1 ? "1 neuer Vorschlag" : `${n} neue Vorschläge`),
     tags: { deadline: "Frist", reply: "Antwort möglich", info: "zur Info" },
   },
@@ -251,7 +251,7 @@ const NOT_LISTENING: Record<NotListeningReason, string> = {
 export function listenerStatusText(status: ListenerStatus): string {
   switch (status.state) {
     case "off":
-      return "Off: stage 2 is off";
+      return "Off: messages between projects are off";
     case "listening":
       return `Listening on ${where(status)}`;
     case "not-listening":
