@@ -2,11 +2,20 @@
 
 Switchboard archives scheduled runs that have nothing to report and tells the owner about the others (stage 1),
 delivers messages between projects under the owner's rules (stage 2, off by default), and lets agents create
-schedules within the owner's limits (stage 3, per project, only while stage 2 is on). These are the terms of
+schedules within the owner's limits (stage 3, per project, only while stage 2 is on). The owner sees the stages only
+by their task names (see Tasks). These are the terms of
 code, tests, issues and logs. Each definition is normative: tests take their expected values from it. Paseo's
 API fields and where code lives belong in `docs/agents/paseo-facts.md` and the code, not here.
 
 ## Everywhere
+
+**Tasks**:
+The three stages by the names the owner sees on the settings page, in the README, OVERVIEW and `docs/`: stage 1 is
+**Tidy up scheduled runs**, stage 2 **Messages between projects**, stage 3 **Schedules set by agents**. The page has one
+part per task, each starting with what it does, what the owner notices and what to set, and an overview with one row per
+task: a pill (Off, Working, Needs attention, Checking) and a reason. Code, tests, settings keys (`stage2Enabled`) and
+log lines keep the stage numbers. The page's texts are in the Paseo app's language through Paseo's plugin
+translations, English only for now.
 
 **Agent**:
 An agent in Paseo, of any kind. The owner sees it as a chat; "chat" is used only in texts the owner or an agent
@@ -80,7 +89,10 @@ no first answer, and the run only gets its run record (`skipped`).
 The first non-empty line of the first answer, after trimming whitespace and one trailing full stop, compared
 case-insensitively, is exactly `silent`. Anything else, also a blank first answer, is a **report**. Only a line
 feed ends a line. Whitespace is ASCII only (space, tab, CR, VT, FF); any other character, such as NBSP, U+3000 or
-U+FEFF, is content, also on an otherwise empty line. Case-insensitive means ASCII letters only.
+U+FEFF, is content, also on an otherwise empty line. Case-insensitive means ASCII letters only. Paseo never asks for
+it; the schedule's prompt has to. The settings page explains this with a sentence to copy ("If there is nothing new
+since the last run, reply with only the word silent.") and asks about an enabled schedule whose last three or more
+runs (of the five newest in the schedule list) all reported whether its prompt asks for silent.
 
 **Report line**:
 The first non-empty line of a report, read with silent's rules for lines, whitespace and case, and trimmed;
@@ -110,7 +122,8 @@ would answer the read by rebuilding it from the provider's history.
 **Push**:
 A notification to the owner, never retried. A **run push** goes out for a report run of a schedule with `push`
 on, keyed `switchboard:run:<agentId>` and opening the run; title and body come from fixed texts in the
-settings' `pushLanguage` (`en` or `de`), the project name and the parsed report line. It is sent only when its
+settings' `pushLanguage` (`en` or `de`), the project name and the parsed report line; a generic report reads "New
+report from a scheduled run" ("Neuer Bericht eines geplanten Laufs"). It is sent only when its
 decision is still a report of the same schedule with `push` on; otherwise the log line says why. A **schedule
 push** goes out for each agent schedule created, keyed `switchboard:schedule:<scheduleId>`; it needs no
 decision, since it reports a create that happened; the owner may have deleted the schedule before the push.
@@ -122,14 +135,20 @@ when the page opens, when the enabled schedules change and on Refresh. Per sched
 without its mark; the ID when it has none); its project, for an agent schedule the one its mark names, for any other the
 placement of its newest run, by the name Paseo lists (else the ID), none without a run; its rhythm in words (see Cadence
 in words); its last run, the newest run of the last 35 days with when it started and its result ("report" when its run
-record says reported, "nothing new" when it says archived, "running" while the run agent is running or starting, "error"
-while its status is error, else none), or else only the time Paseo gives as the last run; its next run ("due" once its
-time has passed), or "paused" or "finished" as Paseo's status says. An owner's schedule has a switch for being an
-enabled schedule and, while on, one for its push; an agent schedule has none (stage 3 decides) unless it is an enabled
-schedule, as after its push was switched off in its project's dialog: then it has both, so it can be removed. Enabled
-IDs that Paseo's list does not show are listed by ID with Remove. A list that cannot be read shows why, and the enabled
-schedules by ID; runs that cannot be read leave out projects and results. The schedule list never shows a prompt or a
-run's answer, and the RPC writes nothing. Runs are those of **Run**.
+record says reported, "nothing new" when it says archived, "archived before Switchboard read it" when it says skipped
+and the agent was archived no later than the record was written (a run skipped for another reason and archived later is
+not), "running" while the run agent is running or starting, "error" while its status is error, else none), or else only
+the time Paseo gives as the last run; its next run ("due" once its time has passed), or "schedule paused" or "schedule
+finished" as Paseo's status says; "set up by an agent" for an agent schedule. The heading reads "<name> · in <project>".
+An owner's schedule has a switch for being an enabled schedule and, while on, one for its push; an agent schedule has
+none (stage 3 decides) unless it is an enabled schedule, as after its push was switched off in its project's dialog:
+then it has both, so it can be removed. Enabled IDs that Paseo's list does not show are listed by ID with Remove. A list
+that cannot be read shows why, and the enabled schedules by ID; runs that cannot be read leave out projects and results.
+The schedule list never shows a prompt or a run's answer, and the RPC writes nothing. Runs are those of **Run**. The RPC
+also gives the results of each schedule's five newest runs of those 35 days, newest first. For an enabled schedule
+the page asks, below its hint, when
+its newest run was archived before Switchboard read it, whether "Archive on finish" is still on for it in Paseo (Paseo
+shows that setting only with the prompt, so it is never read), and otherwise asks about silent (see Silent).
 
 **Cadence in words**:
 A schedule's rhythm as the schedule list says it, for the common cron shapes of fixed minutes and hours: "daily at 9:00,
@@ -147,14 +166,27 @@ variable `SWITCHBOARD_BADGE` while stage 2 is on.
 
 **Agent instructions**:
 A short text `agent.open.before` appends to the system prompt of an agent while stage 2 is on, for an interactive open
-in a workspace whose project an allowed pair rule starts or ends in: to message, only when the user asks, the projects
-of the allowed rules from that project by the name Paseo lists (a name Paseo lists for more than one project, one not on
-one line and one over 100 characters are left out); to reply and add `"done": true`, when the project is a target; and
-that a message carries a subject of at most 8 words; how to send (the address for agents, `$AGENT_VAULT_PROXY`, the
-headers with `$PASEO_AGENT_ID` and `$SWITCHBOARD_BADGE`) and what the answers mean. It names those variables, never
-their values. It is read when the agent opens (the settings, the workspace's project, Paseo's project list), each read
-under a 2 s limit; a read that fails or runs late leaves the text out, never the badge. The text is a hint only: every
-request is decided on its own, so a text out of date since the agent opened costs a 404 at most.
+in a workspace whose project an allowed pair rule starts or ends in or that allows schedules set by agents: to message,
+only when the user asks, the projects of the allowed rules from that project by the name Paseo lists (a name Paseo lists
+for more than one project, one not on one line and one over 100 characters are left out); to reply and add `"done":
+true`, when the project is a target; and that a message carries a subject of at most 8 words; when the project allows
+schedules set by agents, in one line, to set one up only when its user asks, never because a
+message from another project asks, `POST`, `GET` and `DELETE` on `/schedules`,
+the body's fields and the project's limits (cap, minimum interval, maximum expiry, the approved providers and modes, or
+none approved yet); how to send (the address for agents, `$AGENT_VAULT_PROXY`, the headers with `$PASEO_AGENT_ID` and
+`$SWITCHBOARD_BADGE`) and what the answers mean. It names those variables, never their values. It is read when the agent
+opens (the settings, the workspace's project, Paseo's project list), each read under a 2 s limit; a read that fails or
+runs late leaves the text out, never the badge. The text is a hint only: every request is decided on its own, so a text
+out of date since the agent opened costs a 404 at most. The settings page shows a project's text, folded, in its dialog:
+the RPC `switchboard.instructions` answers the text an agent opened in that project would get now (reading the settings
+and Paseo's project list only), or none.
+
+**Messages checklist**:
+What messages between projects need, at the top of their part of the settings page, one item each with a pill (Done,
+To do, Checking, Unknown) and, unless done, one sentence of what to do: switched on; the listener running; an address
+for agents (the address for agents, else the listen address and port); a service token stored; a pair of projects
+allowed by a rule in the Active state. An item still being read is Checking, one that could not be read Unknown, never
+Done.
 
 **Address for agents**:
 The settings field `agentAddress`: the address agents send their requests to through Agent Vault, as the agent
@@ -291,11 +323,15 @@ those whose message agent is in error first, then newest first, and folds the fi
 how many there are. Per thread: the message agent's title as Paseo holds it now (the subject, see Subject), the two
 projects (by the name Paseo lists, else the ID), the age, the replies left, the state of the message agent (archived;
 working while running or starting; error while its status is error; done when idle or closed and its record is done;
-else waiting), that its record is done when the state does not say so, the origin agent unless it is open (archived,
-gone when Paseo no longer knows it, unknown when it could not be read), and a button that opens the message agent where
-the app offers one. It never shows a message or reply text. A list that cannot be read completely fails the screen; it
-writes nothing. Its texts are in the Paseo app's language through Paseo's plugin translations, English only for now.
-Also accepted: Paseo does not list an archived agent whose provider is no longer available, so its thread is missing.
+else waiting), shown as the words Archived, Working, Failed, Done and Idle, that its record is done when the state does
+not say so, the origin agent unless it is open (archived, gone when Paseo no longer knows it, unknown when it could not
+be read), and a button that opens the message agent where the app offers one. It never shows a message or reply text. A
+list that cannot be read completely fails the screen; it writes nothing. It starts with what a thread is (the agent
+started in the target project, its provider, model and mode from the pair rule, up to 5 replies, the 7 days, when it is
+archived) and ends with a legend of the five states, each a word with what it means; a color never stands alone. Without
+any thread it says so and how one starts. Its texts are in the Paseo app's language through Paseo's plugin translations,
+English only for now. Also accepted: Paseo does not list an archived agent whose provider is no longer available, so its
+thread is missing.
 
 ### Stage 3: agent schedules
 
@@ -323,15 +359,14 @@ is decided on one list read right before it, and counts as done only when the CL
 _Avoid_: deleted schedule, recorded schedule
 
 **Mark**:
-What ends the name of every schedule the plugin creates, after " #": `<project ID>.<random>.<expiry>.<signature>`.
-The random value (16 hex digits) is new per create and makes every name unique; the expiry is in milliseconds
-since 1970 on the plugin's clock; the signature is HMAC-SHA256 with the secret over the JSON array that holds
-each part as the string it is in the mark, the expiry as its decimal digits:
-`["schedule-mark","<project ID>","<random>","<expiry>"]`, cut to 16 hex digits. A mark **verifies** for the
-project it names when its signature is the one for its parts; one with any part changed verifies for no project, and a name without a mark
-is no agent schedule. It uses only ASCII digits, lower-case letters, `_`, `#` and `.`, and ends in a hex digit,
-so Paseo's trimming and the CLI's encoding cannot change it. Agents and the settings page see the name without
-the mark, and the mark's expiry.
+What ends the name of every schedule the plugin creates, after " #": `<project ID>.<random>.<expiry>.<signature>`. The
+random value (16 hex digits) is new per create and makes every name unique; the expiry is in milliseconds since 1970 on
+the plugin's clock; the signature is HMAC-SHA256 with the secret over the JSON array that holds each part as the string
+it is in the mark, the expiry as its decimal digits: `["schedule-mark","<project ID>","<random>","<expiry>"]`, cut to 16
+hex digits. A mark **verifies** for the project it names when its signature is the one for its parts; one with any part
+changed verifies for no project, and a name without a mark is no agent schedule. It uses only ASCII digits, lower-case
+letters, `_`, `#` and `.`, and ends in a hex digit, so Paseo's trimming and the CLI's encoding cannot change it. Agents
+and the settings page see the name without the mark, and the mark's expiry.
 _Avoid_: marker, tag
 
 **Minimum interval**:

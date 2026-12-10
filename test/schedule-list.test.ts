@@ -13,6 +13,7 @@ import { createHost, type FakeAgent } from "./harness";
 import { installFakePaseo } from "./fake-paseo";
 import { addAgent, dataDir, start } from "./stage2";
 import { ALPHA, BETA, DAY, PROMPT, callsOf, ready } from "./stage3";
+import { addRun, runRecord, turnAfter } from "./runs";
 
 const RPC = "switchboard.schedules";
 const A = "0a1b2c3d";
@@ -63,12 +64,13 @@ test("a schedule with its name, cadence, status and next run; project and last r
         status: "active",
         nextRunAt: "2026-12-05T11:00:00.000Z",
         lastRun: { at: "2026-12-05T08:00:00.000Z", result: "report" },
+        recent: ["report", "nothing"],
       },
     ],
   });
 });
 
-test("a run's result: report, nothing new, running while running or starting, error, else none", async (t) => {
+test("a run's result: report, nothing new, running while running or starting, error, archived unchecked, else none", async (t) => {
   const { cli, run, read } = await begin(t);
   const cases: Array<[Json | null, Record<string, unknown>, string | null]> = [
     [{ outcome: "reported", at: "x" }, {}, "report"],
@@ -76,7 +78,11 @@ test("a run's result: report, nothing new, running while running or starting, er
     [null, { running: true }, "running"],
     [null, { lifecycle: "initializing" }, "running"],
     [null, { lifecycle: "error" }, "error"],
-    [{ outcome: "skipped", at: "x" }, {}, null],
+    [{ outcome: "skipped", at: "2026-12-05T08:10:00.000Z" }, {}, null],
+    // Skipped because it was already archived when Switchboard read it, as Paseo does with "Archive on finish" on.
+    [{ outcome: "skipped", at: "2026-12-05T08:10:01.000Z" }, { archivedAt: "2026-12-05T08:10:00.000Z" }, "unchecked"],
+    // Skipped for another reason and archived later, by hand: not archived before Switchboard read it.
+    [{ outcome: "skipped", at: "2026-12-05T08:10:00.000Z" }, { archivedAt: "2026-12-05T09:00:00.000Z", lifecycle: "error" }, "error"],
     [null, {}, null],
   ];
   cases.forEach(([record, over], i) => {
@@ -212,3 +218,33 @@ test("with the private folder refused, the list still answers, with no schedule 
   assert.equal(answer.listed, true);
   assert.deepEqual(answer.schedules.map((row) => [row.id, row.name, row.agent]), [[A, "Owner's check", false]]);
 });
+
+test("the results of a schedule's last five runs, newest first, for the hint about silent", async (t) => {
+  const { cli, run, read } = await begin(t);
+  cli.add({ id: A });
+  const at = (h: number) => `2026-12-04T0${h}:00:00.000Z`;
+  run(A, ALPHA, at(1), { outcome: "archived", at: "x" });
+  for (const h of [2, 3, 4, 5, 6, 7]) run(A, ALPHA, at(h), { outcome: "reported", at: "x" });
+  const [row] = (await read()).schedules;
+  assert.deepEqual(row!.recent, ["report", "report", "report", "report", "report"]);
+  cli.add({ id: B });
+  assert.deepEqual((await read()).schedules[1]!.recent, []);
+});
+
+for (const [what, outcome] of [
+  ["failed", { kind: "failed", error: { message: "provider error" } }],
+  ["canceled", { kind: "canceled", reason: "interrupted" }],
+] as const) {
+  test(`a ${what} run Switchboard read and skipped, archived by hand afterwards, was not archived before it read it`, async (t) => {
+    const { host, cli } = await ready(t, { schedules: [{ scheduleId: A, push: true }] });
+    cli.add({ id: A });
+    const run = addRun(host, { scheduleId: A, createdAt: new Date().toISOString() } as never);
+    await host.fire("agent.turn.after", turnAfter(run, { outcome }));
+    assert.equal((runRecord(host) as { outcome: string }).outcome, "skipped");
+    host.agents.get("run-1")!.archivedAt = new Date(Date.now() + 3600_000).toISOString();
+    const answer = (await host.rpc(RPC, {})) as Answer;
+    const row = answer.schedules.find((r) => r.id === A)!;
+    assert.notEqual(row.lastRun?.result, "unchecked");
+    assert.ok(!row.recent.includes("unchecked"));
+  });
+}

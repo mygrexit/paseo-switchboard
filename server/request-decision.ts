@@ -20,7 +20,8 @@ import type { AgentNow, Reads } from "./reads";
 import type { RequestLimits, Sender } from "./requests";
 import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
 import type { CliFailure } from "./cli";
-import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, verifyThread, type ThreadRecord } from "./thread";
+import { REPLY_LIMIT } from "../shared/rpc";
+import { THREAD_KEY, THREAD_LIFETIME_MS, verifyThread, type ThreadRecord } from "./thread";
 import { RESPONSES, detailText, type DecisionReason, type Response, type WriteKind } from "./texts";
 
 type PaseoApi = PluginHookContext["paseo"];

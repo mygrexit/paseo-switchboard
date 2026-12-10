@@ -1,22 +1,26 @@
-# Stage 2: messages between projects
+# Messages between projects
 
-Stage 2 is off by default. What it needs is in the README, [What you need](../README.md#what-you-need).
+Off by default. What it needs is in the README, [What you need](../README.md#what-you-need). On the settings page, a
+checklist under **Messages between projects** shows each step and what to do while it is missing: switched on,
+listener running, address for agents, service token stored, a pair of projects allowed.
 
 ## Listener and badge
 
-Turned on under **Settings → Switchboard → Messages between projects**, stage 2 gives every agent Paseo starts
+Turned on under **Settings → Switchboard → Messages between projects**, it gives every agent Paseo starts
 its own badge in `SWITCHBOARD_BADGE` (agents already open get it only once Paseo opens them again) and listens on
 the address (the IP address of one interface) and port set there; if it cannot, the **Listener** line says why.
 
 ## What agents are told
 
-While stage 2 is on, an agent in a project that an allowed pair rule starts or ends in gets a short text at the end of
-its system prompt when Paseo opens it: which projects it may message (only when you ask), that a message may start it
-and how it replies with `"done": true`, the address, the headers by their variable names (never the badge or a token)
-and what the answers mean. The address is **Address for agents** on the stage-2 page, or the listen address and port
-while that is empty. The text is read when Paseo opens the agent, so an agent already open sees a changed pair rule only
-once Paseo opens it again; every request is checked on its own either way. Reading it may make an agent's start wait up
-to 2 seconds; if the reads fail, the agent starts without it.
+While messages between projects are on, an agent in a project that an allowed pair rule starts or ends in, or that
+allows [schedules set by agents](stage-3.md), gets a short text at the end of its system prompt when Paseo opens it:
+which projects it may message (only when you ask), that a message may start it and how it replies with `"done": true`,
+how it sets up a schedule (only when you ask, with the project's limits), the address, the headers by their variable
+names (never the badge or a token) and what the answers mean. The address is **Address for agents** under **Messages
+between projects**, or the listen address and port while that is empty. Each project's dialog shows the text under
+**What agents here are told**, folded. The text is read when Paseo opens the agent, so an agent already open sees a
+changed pair rule only once Paseo opens it again; every request is checked on its own either way. Reading it may make an
+agent's start wait up to 2 seconds; if the reads fail, the agent starts without it.
 
 Codex agents need Codex 0.121.0 or later: with an older Codex, Paseo refuses to start a new Codex agent that gets such a
 text.
@@ -43,16 +47,16 @@ plugin gives each project's agents a session for the services you pick, Switchbo
 
 ## Pairs and rate limit
 
-**You set**, in each project's dialog under **Projects**, which projects it may message, and per pair the
-provider, model and mode of the agent a message starts (plan mode by default). The dialog notes a rule that
-cannot work (a project Paseo no longer lists, a target without a root path, a provider or model Paseo does not
-offer); the rule stays as it is. Each rule, in the sending and in the target project's dialog, is marked
-**Active** in green while it takes effect, or **Not active** in yellow with the reason (the rule incomplete or
-doubled, the own-project switch off, the listener not listening, a note on the rule); while stage 2 is off, every
-rule shows **Off**, and **Checking** or **Unknown** while its status is read or could not be read. An agent may wake another agent in its own project only under a pair from that
-project to itself and with the project's switch for messages within it on (off by default).
+**You set**, in each project's dialog under **Projects**, which projects it may message, and per pair the provider,
+model and mode of the agent a message starts (plan mode by default). The dialog notes a rule that cannot work (a project
+Paseo no longer lists, a target without a root path, a provider or model Paseo does not offer); the rule stays as it is.
+Each rule, in the sending and in the target project's dialog, is marked **Active** in green while it takes effect, or
+**Not active** in yellow with the reason (the rule incomplete or doubled, the own-project switch off, the listener not
+listening, a note on the rule); while messages between projects are off, every rule shows **Off**, and **Checking** or
+**Unknown** while its status is read or could not be read. An agent may wake another agent in its own project only under
+a pair from that project to itself and with the project's switch for messages within it on (off by default).
 
-**Requests per hour** (6 by default) limits each project's agents, counting every request of stages 2 and 3,
+**Requests per hour** (6 by default) limits each project's agents, counting every request, messages and schedules alike,
 refused ones included; a restart of the plugin starts the count anew.
 
 ![A project's dialog with one pair](../assets/screenshot-project.png)
@@ -76,29 +80,31 @@ meanwhile.
 
 ## Archive when done
 
-Each pair rule has a switch in the sending project's dialog to archive the agent it starts when done, off by default.
-While on, the message tells that agent to add `"done": true` to its last reply; once it has, its next completed turn
-archives it, so its process ends and it no longer keeps the target project's container busy. An agent that never says it
-is done stays open, for example one that waits for an answer from a third project, and so does one whose turn failed or
-was canceled. Switchboard decides this when the turn ends, on the agent and the settings as they are then: the agent at
-rest (a turn already running again keeps it open), done, stage 2 on, the pair still allowed, the switch still on, and
-the agent still in the target project. An archived agent stays readable; if you open it again, it may still reply within
-the thread's limits, and its next completed turn archives it again.
+Each pair rule has a switch **Archive when done** in the sending project's dialog, off by default. While on, the message
+tells that agent to add `"done": true` to its last reply; once it has, its next completed turn archives it, so its
+process ends and it no longer keeps the target project's container busy. An agent that never says it is done stays open,
+for example one that waits for an answer from a third project, and so does one whose turn failed or was canceled.
+Switchboard decides this when the turn ends, on the agent and the settings as they are then: the agent at rest (a turn
+already running again keeps it open), done, messages between projects on, the pair still allowed, the switch still on,
+and the agent still in the target project. An archived agent stays readable; if you open it again, it may still reply
+within the thread's limits, and its next completed turn archives it again.
 
 ## Threads screen
 
 A row **Switchboard threads** at the foot of Paseo's sidebar (you can hide it in Paseo's sidebar settings) opens a
-screen with the threads of the last 7 days; the command center has an entry of the same name. The screen lists the
-open threads, those in error first, then newest first: per thread its title (the subject the sender gave, or "Message
-from <project>"), the two projects, how long ago it started, the replies left, and a state for the agent Switchboard
-started for it (Working, Waiting, Error). Where the app offers it, pressing a thread opens its agent. A thread is
-finished once its agent is archived (Archived) or rests after saying it is done (Done); finished threads sit behind
-**Show**, with their number. An agent that Paseo closed after an hour without work counts as Waiting or Done, not as
-Error. The hint adds "marked done" when the agent said it is done but works again or failed since, and how the sending
-agent is (archived, gone, unknown) unless it is still open. The screen never shows a message or a reply. It is read when
-it opens and on **Refresh** (coming back to it from an agent shows the list as it was read); when Paseo's agent list
-cannot be read completely, it shows the error instead of a part of the list. Its texts follow the language of the Paseo
-app; Switchboard has English texts only, so every language shows English.
+screen with the threads of the last 7 days; the command center has an entry of the same name. The screen lists the open
+threads, those in error first, then newest first: per thread its title (the subject the sender gave, or "Message from
+<project>"), the two projects, how long ago it started, the replies left, and a state for the agent Switchboard started
+for it: **Working** (busy with the message or a reply), **Idle** (stopped without marking the thread done; open it to
+see where it stands) or **Failed** (its last turn failed). Where the app offers it, pressing a thread opens its agent. A
+thread is finished once its agent is archived (Archived) or rests after saying it is done (Done); finished threads sit
+behind **Show**, with their number. An agent that Paseo closed after an hour without work counts as Idle or Done, not as
+Failed. The screen starts with what a thread is and ends with a legend of the states; each state is a word, its color
+only repeats it. The hint adds "marked done" when the agent said it is done but works again or failed since, and how the
+sending agent is (archived, gone, unknown) unless it is still open. The screen never shows a message or a reply. It is
+read when it opens and on **Refresh** (coming back to it from an agent shows the list as it was read); when Paseo's
+agent list cannot be read completely, it shows the error instead of a part of the list. Its texts follow the language of
+the Paseo app; Switchboard has English texts only, so every language shows English.
 
 ## Status codes
 

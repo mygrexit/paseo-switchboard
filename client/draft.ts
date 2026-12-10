@@ -2,17 +2,19 @@ import {
   AGENT_SCHEDULE_BOUNDS,
   AGENT_SCHEDULE_DEFAULTS,
   agentOrigin,
+  agentUrl,
   agentScheduleRules,
   pairRule,
   projectsWithSettings,
   RATE_LIMIT_MAX,
   sameProjectAllowed,
+  stage3Rules,
   type AgentScheduleRules,
   type PairRule,
   type Settings,
 } from "../shared/settings";
 import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
-import type { ScheduleListRow, ThreadRow } from "../shared/rpc";
+import { REPLY_LIMIT, THREAD_DAYS, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
 import type { Tone } from "./visuals";
 
 /**
@@ -88,7 +90,7 @@ const LISTENER_LABELS: Record<string, string> = {
   agentAddress: "Address for agents",
   rateLimitPerHour: "Requests per hour",
 };
-const LIMIT_LABELS: Record<Limit, string> = { cap: "Cap", minIntervalMinutes: "Minimum interval", maxExpiryDays: "Maximum expiry" };
+const LIMIT_LABELS: Record<Limit, string> = { cap: "Schedules at a time", minIntervalMinutes: "Minimum interval", maxExpiryDays: "Maximum expiry" };
 
 /** The name of `field` on the page; a limit names its project through `projectName`. */
 export function fieldLabel(field: Field, projectName: (projectId: string) => string): string {
@@ -228,12 +230,12 @@ export function projectSummary(values: Settings, projectId: string, name: (proje
   const from = values.pairs.filter((rule) => rule.toProject === projectId).map((rule) => rule.fromProject);
   const own = sameProjectAllowed(values, projectId);
   const rules = rulesOf(values, projectId);
-  const count = recorded === null ? `cap ${rules.cap}` : `${recorded} of ${rules.cap}`;
+  const count = recorded === null ? `at most ${rules.cap}` : `${recorded} of at most ${rules.cap}`;
   return [
     `may message ${namesOf(to, projectId, name)}`,
     `receives from ${namesOf(from, projectId, name)}`,
-    `own project ${own ? "on" : "off"}`,
-    `schedules ${agentScheduleRules(values, projectId) !== null ? "on" : "off"}, ${count}`,
+    `within the project ${own ? "on" : "off"}`,
+    `schedules set by agents ${agentScheduleRules(values, projectId) !== null ? "on" : "off"}, ${count}`,
   ].join(" · ");
 }
 
@@ -268,19 +270,19 @@ const REPOSITORY = "https://github.com/mygrexit/paseo-switchboard";
 
 /** The README sections the stage rows link to. */
 export const README_LINKS = {
-  stage2: `${REPOSITORY}#stage-2-messages-between-projects-off-by-default`,
-  stage3: `${REPOSITORY}#stage-3-schedules-created-by-agents-off-by-default`,
+  stage2: `${REPOSITORY}#messages-between-projects-off-by-default`,
+  stage3: `${REPOSITORY}#schedules-set-by-agents-off-by-default`,
 } as const;
 
 /** The projects whose stage-3 switch is on, as `agentScheduleRules` reads them; stage 3 also needs stage 2 on. */
 export const stage3Projects = (values: Settings): string[] =>
   Object.keys(values.agentSchedules).filter((projectId) => agentScheduleRules(values, projectId) !== null);
 
-/** The stage-3 row's state: "off, stage 2 is off", "off, no project has it on" or "on in N projects". */
-export function stage3State(values: Settings): string {
-  if (!values.stage2Enabled) return "off, stage 2 is off";
+/** The state of schedules set by agents: off while messages between projects are off, off without a project, else on. */
+export function stage3State(values: Settings, say: PageSay): string {
+  if (!values.stage2Enabled) return say("agentSchedules.offMessages");
   const n = stage3Projects(values).length;
-  return n === 0 ? "off, no project has it on" : `on in ${n} project${n === 1 ? "" : "s"}`;
+  return n === 0 ? say("agentSchedules.offProjects") : say("agentSchedules.on", { count: n });
 }
 
 /** A status the page reads, as a pair rule's state needs it; the page's `Read` fits it. */
@@ -299,7 +301,7 @@ export interface RuleState {
  * needs no reason here.
  */
 /** The status texts the status section and the pair rules share. */
-export const STAGE2_OFF = "Stage 2 is off.";
+export const STAGE2_OFF = "Messages between projects are off.";
 export const LISTENER_UNREAD = "The listener status could not be read.";
 
 export function pairRuleState(
@@ -316,7 +318,7 @@ export function pairRuleState(
   }
   if (pairRule(values, fromProject, toProject) === null) {
     const forPair = values.pairs.filter((r) => r.fromProject === fromProject && r.toProject === toProject).length;
-    return notActive(forPair > 1 ? "Several rules for this pair allow nothing." : "The rule is incomplete.");
+    return notActive(forPair > 1 ? "This pair has more than one rule, so none applies; remove one." : "The rule is incomplete.");
   }
   if (listener.state === "reading" || notes.state === "reading") return { tone: "muted", label: "Checking", reason: null };
   if (listener.state === "failed") return { tone: "muted", label: "Unknown", reason: LISTENER_UNREAD };
@@ -326,14 +328,21 @@ export function pairRuleState(
   return { tone: "success", label: "Active", reason: null };
 }
 
+/** The thread limits the threads screen's texts name: the days a thread takes replies and how many. */
+export const THREAD_FACTS = { days: THREAD_DAYS, replies: REPLY_LIMIT };
+
 /** The threads screen's texts (GLOSSARY "Threads screen"), resolved in the Paseo app's language; English only. */
 export const threadTexts = defineTranslations({
   resources: {
     en: {
       screen: {
         title: "Switchboard threads",
+        notePart: "Threads",
+        where:
+          'Each message between projects starts a thread. "{{title}}", at the foot of the sidebar or in the command ' +
+          "center, lists those of the last {{days}} days and opens their agents.",
         open: "Open threads",
-        noneOpen: "No open threads in the last 7 days.",
+        noneOpen: "No open threads in the last {{days}} days.",
         finished_one: "{{count}} finished thread",
         finished_other: "{{count}} finished threads",
         show: "Show",
@@ -358,13 +367,42 @@ export const threadTexts = defineTranslations({
         senderGone: "sender gone",
         senderUnknown: "sender unknown",
       },
-      state: { working: "Working", waiting: "Waiting", done: "Done", error: "Error", archived: "Archived" },
+      state: { working: "Working", waiting: "Idle", done: "Done", error: "Failed", archived: "Archived" },
+      meaning: {
+        working: "The agent is working on the message or a reply.",
+        waiting: "The agent stopped and has not marked the thread done. Open it to see where it stands.",
+        done: "The agent marked its last reply as done.",
+        error: "The agent's last turn failed. Open it to see why.",
+        archived: "The agent is archived; it can still be opened.",
+      },
+      about: {
+        title: "What a thread is",
+        what:
+          "A thread starts when an agent in one project sends a message to another project. Switchboard starts a new " +
+          "agent there, in the project's root, with the provider, model and mode set for that pair of projects. It " +
+          "works on the message within that mode and may answer up to {{replies}} times (replies left).",
+        when:
+          "Threads stay here for {{days}} days; after that they take no more replies. A thread's agent is archived once it " +
+          "marks its reply done, when its pair has Archive when done on; otherwise it stays open until you archive it.",
+        legend: "States",
+        senders:
+          'A thread\'s hint says "sender archived" or "sender gone" when the agent that sent the message is archived or ' +
+          'no longer exists; replies to it are then dropped. "Sender unknown": it could not be read just now.',
+        none: "No threads in the last {{days}} days. One appears when an agent messages another project.",
+      },
     },
   },
 });
 
 /** The threads screen's texts resolved in the app's language: the `t` of `useTranslation(threadTexts)`. */
 export type ThreadSay = ReturnType<typeof useTranslation<(typeof threadTexts.resources)["en"]>>["t"];
+
+const THREAD_ORDER = ["working", "waiting", "done", "error", "archived"] as const;
+
+/** The legend of the thread states, in the order of a thread's life: each state's pill and what it means. */
+export function threadLegend(say: ThreadSay): Array<{ tone: Tone; label: string; meaning: string }> {
+  return THREAD_ORDER.map((state) => ({ tone: THREAD_TONES[state], label: say(`state.${state}`), meaning: say(`meaning.${state}`) }));
+}
 
 /** A thread is finished once its message agent is archived, or at rest with its record done; else it is open. */
 const finished = (row: ThreadRow): boolean => row.state === "archived" || row.state === "done";
@@ -427,15 +465,32 @@ export const scheduleTexts = defineTranslations({
   resources: {
     en: {
       section: {
-        title: "Schedules",
+        what:
+          "Switchboard reads the first answer of each run of the schedules you switch on below. A run with nothing new " +
+          "is archived, as if you archived it yourself, and stays readable in Paseo's archive; a run with a report " +
+          "stays open, and you get a push for it.",
         info:
-          "Every schedule in Paseo. For each one you switch on here, Switchboard reads its runs' first answers: a run " +
-          "with nothing new is archived, with its workspace when no other agent works there; a run with a report stays " +
-          "open and, with push on, sends you a push. Schedules created by agents follow their project's rules.",
+          "A run with nothing new is archived together with its workspace when no other agent works there. A worktree " +
+          "Paseo made for the run goes with it, as when you archive it yourself; your project's files stay as they are. " +
+          "Schedules set by agents are tidied up while their project allows them.",
+        silentLabel: "The word silent",
+        silentNote:
+          "A run counts as nothing new only when the first line of its first answer is just the word silent; anything " +
+          "else is a report. Paseo does not ask for this on its own: add a sentence like this to the prompt of each " +
+          "schedule you switch on.",
+        silentExample: "If there is nothing new since the last run, reply with only the word silent.",
         archiveLabel: "Archive on finish",
         archiveNote:
-          'In Paseo, turn "Archive on finish" off for each schedule Switchboard tidies up. Otherwise Paseo archives ' +
-          "every run itself, also those with a report, and Switchboard leaves them alone.",
+          'In Paseo, turn "Archive on finish" off for each schedule you switch on here. If it is on, Paseo archives every ' +
+          "run itself, also those with a report, and you get no push. Switchboard cannot read that setting; you notice it " +
+          "when every run disappears right away.",
+        listTitle: "Schedules in Paseo",
+        pushTitle: "Push",
+        pushNote:
+          'Optional: when a report\'s first line is a count with tags, for example "2 deadline reply", the push says "2 ' +
+          'new suggestions · Deadline · Reply possible"; the tags are deadline, reply and info. Otherwise it says "New ' +
+          'report from a scheduled run". It never shows other text from the answer.',
+        pushLanguage: "Language of push texts",
         none: "Paseo lists no schedules.",
         unread: "Paseo's schedule list could not be read; see the plugin log.",
         runsUnread: "The runs could not be read, so projects and results are missing; see the plugin log.",
@@ -447,16 +502,18 @@ export const scheduleTexts = defineTranslations({
       },
       row: {
         tidy: "Switchboard tidies up",
-        tidyHint: "Archives runs with nothing new.",
+        tidyHint: "Archives this schedule's runs with nothing new.",
         push: "Push for reports",
-        byAgent: "created by an agent",
+        pushHint: "On by default.",
+        byAgent: "set up by an agent",
         notRun: "not run yet",
         lastRun: "last run {{when}}",
         lastRunResult: "last run {{when}}: {{result}}",
         nextRun: "next run {{when}}",
         due: "next run due",
-        paused: "paused",
-        finished: "finished",
+        paused: "schedule paused",
+        finished: "schedule finished",
+        inProject: "{{name}} · in {{project}}",
         minutesAgo: "{{count}} min ago",
         hoursAgo: "{{count}} h ago",
         daysAgo_one: "{{count}} day ago",
@@ -466,7 +523,19 @@ export const scheduleTexts = defineTranslations({
         inDays_one: "in {{count}} day",
         inDays_other: "in {{count}} days",
       },
-      result: { report: "report", nothing: "nothing new", running: "running", error: "error" },
+      result: {
+        report: "report",
+        nothing: "nothing new",
+        running: "running",
+        error: "error",
+        unchecked: "archived before Switchboard read it",
+      },
+      doubt: {
+        silent: "The last {{count}} runs all reported. Does the prompt ask for silent when there is nothing new?",
+        archive:
+          'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule ' +
+          "in Paseo? Turn it off.",
+      },
       cadence: {
         daily: "daily at {{times}}",
         weekdays: "on weekdays at {{times}}",
@@ -599,7 +668,13 @@ export function cadenceInWords(row: Pick<ScheduleListRow, "cron" | "timezone" | 
 }
 
 const SCHEDULE_IN = { minutes: "row.inMinutes", hours: "row.inHours", days: "row.inDays" } as const;
-const RESULTS = { report: "result.report", nothing: "result.nothing", running: "result.running", error: "result.error" } as const;
+const RESULTS = {
+  report: "result.report",
+  nothing: "result.nothing",
+  running: "result.running",
+  error: "result.error",
+  unchecked: "result.unchecked",
+} as const;
 
 /** A schedule's last run: how long ago and its result, or not run yet. */
 function lastRunText(lastRun: ScheduleListRow["lastRun"], now: Date, say: ScheduleSay): string {
@@ -626,7 +701,7 @@ function nextRunText(row: ScheduleListRow, now: Date, say: ScheduleSay): string 
  */
 export function scheduleView(row: ScheduleListRow, now: Date, deviceZone: string, say: ScheduleSay): { heading: string; hint: string } {
   const name = row.name ?? row.id;
-  const heading = row.project === null ? name : `${name} · ${row.project.name ?? row.project.id}`;
+  const heading = row.project === null ? name : say("row.inProject", { name, project: row.project.name ?? row.project.id });
   const hint = [cadenceInWords(row, deviceZone, say), lastRunText(row.lastRun, now, say), nextRunText(row, now, say)];
   if (row.agent) hint.push(say("row.byAgent"));
   return { heading, hint: hint.filter((part) => part !== null).join(" · ") };
@@ -636,4 +711,282 @@ export function scheduleView(row: ScheduleListRow, now: Date, deviceZone: string
 export function unlistedIds(enabled: readonly string[], listed: readonly { id: string }[]): string[] {
   const shown = new Set(listed.map((row) => row.id));
   return [...new Set(enabled.filter((id) => id.trim() !== "" && !shown.has(id)))];
+}
+
+/**
+ * The settings page's texts outside the schedule list (GLOSSARY "Tasks"), resolved in the Paseo app's language;
+ * English only.
+ */
+export const pageTexts = defineTranslations({
+  resources: {
+    en: {
+      task: { runs: "Tidy up scheduled runs", messages: "Messages between projects", agentSchedules: "Schedules set by agents" },
+      overview: {
+        title: "Switchboard",
+        intro:
+          "Switchboard does three jobs for your Paseo agents; each has its part below. Tidying up runs acts only on the " +
+          "schedules you switch on for it; the other two jobs are off until you turn them on.",
+        readAgain: "Read every status again",
+        refresh: "Refresh",
+      },
+      pill: { off: "Off", working: "Working", problem: "Needs attention", checking: "Checking" },
+      status: {
+        off: "Switched off.",
+        noSchedule: "No schedule is switched on yet.",
+        listUnread: "Paseo's schedule list could not be read; see the plugin log.",
+        unlisted_one: "Paseo does not list {{count}} switched-on schedule.",
+        unlisted_other: "Paseo does not list {{count}} switched-on schedules.",
+        tidies_one: "Tidies up {{count}} schedule.",
+        tidies_other: "Tidies up {{count}} schedules.",
+        notApplied: "Not listening yet: the saved settings are not applied. Press Refresh in a moment; if it stays, see the plugin log.",
+        pairsUnchecked: "The pair rules could not be checked.",
+        pairsBroken_one: "{{count}} pair rule cannot work; see Projects.",
+        pairsBroken_other: "{{count}} pair rules cannot work; see Projects.",
+        notListening: "{{where}}, but the listener is not listening.",
+      },
+      agentSchedules: {
+        offMessages: "Off: messages between projects are off.",
+        offProjects: "Off: no project allows it.",
+        on_one: "On in {{count}} project.",
+        on_other: "On in {{count}} projects.",
+      },
+      messages: {
+        what:
+          "An agent in one project can send a message to another project and get replies, only between the pairs of " +
+          "projects you allow. Switchboard starts a new agent in the receiving project for each message.",
+        who:
+          "For projects that run apart, in separate containers or as separate users. If you did not set that up on " +
+          "purpose, leave this off: agents that share one user can already reach each other through Paseo's own tools.",
+        needs:
+          "It needs Infisical Agent Vault, a proxy that adds secrets to agents' requests so the agents never see them, " +
+          "a protected network path from it to Switchboard, and a service token. The checklist shows what is missing.",
+        info:
+          "While on, every agent Paseo starts gets a badge, a secret that proves which agent is asking, and Switchboard " +
+          "listens on the address and port below for requests that come through Agent Vault. Agents already open get " +
+          "their badge only when Paseo opens them again. The README explains the network path.",
+        switchLabel: "Switched on",
+        switchHint: "Off by default.",
+        checklistTitle: "What it needs",
+        setup: "Listener setup",
+        setupHint: "Listen address, listen port, address for agents and requests per hour.",
+        setupLocked: "Save or discard your changes before you hide them.",
+        show: "Show",
+        hide: "Hide",
+        listenAddress: "Listen address",
+        listenAddressHint:
+          "Where Agent Vault reaches Switchboard. Use 127.0.0.1 when Agent Vault's proxy runs on this computer. " +
+          "Otherwise use this computer's address in an encrypted tunnel (for example WireGuard or Tailscale), never one " +
+          "on a shared network, and never 0.0.0.0 or ::.",
+        listenPort: "Listen port",
+        agentAddress: "Address for agents",
+        agentAddressHint:
+          "Where agents send their requests through Agent Vault. Leave it empty to use the listen address and port; " +
+          "set it when Agent Vault reaches Switchboard under another address.",
+        rate: "Requests per hour",
+        rateHint:
+          "How many requests one project's agents may make in any hour, refused ones included; 6 by default. More get " +
+          "turned away until the hour is over. A restart of the plugin starts counting anew.",
+        listener: "Listener",
+        token: "Service token",
+        tokenInfo:
+          "A secret you choose and set both here and in Agent Vault, which adds it to every request to Switchboard. " +
+          "Switchboard stores only a fingerprint of it (SHA-256) on this computer and never shows it again.",
+        tokenSet: "Stored",
+        tokenNotSet: "Not stored yet",
+        tokenUnusable: "The plugin's private folder cannot be used; see the plugin log.",
+        tokenInput: "Token",
+        tokenReplaceInput: "New token",
+        tokenStore: "Store the token",
+        tokenReplace: "Replace the stored token",
+        tokenStoreAction: "Store",
+        tokenReplaceAction: "Replace",
+        tokenNotStored: "Not stored",
+      },
+      agentSchedulesPart: {
+        what:
+          "An agent can set up a schedule for its own project, for example a daily check, within the limits you set per " +
+          "project. Each new schedule sends you a push, and its runs are tidied up like your own.",
+        needs:
+          "Like messages, it is for projects that run apart: agents that share one user can already set up schedules " +
+          "through Paseo's own tools. It needs Messages between projects, and you switch it on per project under " +
+          "Projects. Agents there learn at start how to set one up, only when you ask: ask one in your own words. " +
+          "An agent already open learns it once Paseo opens it again.",
+        state: "State",
+      },
+      projects: {
+        title: "Projects",
+        what: "Per project: which projects its agents may message, and whether they may set up schedules. Open a project with Edit.",
+        info:
+          "Rules are stored by project ID: a project removed from Paseo and added again needs its rules again. Rules for " +
+          "messages are edited in the sending project.",
+      },
+      pairs: {
+        title: "Messages from and to this project",
+        info:
+          "An agent in this project may message a project it has a rule for. Switchboard then starts a new agent in that " +
+          "project's root with the provider, model and mode of the rule; nothing in the message changes them.",
+        agent: "The agent started there: {{provider}}, model {{model}}, mode {{mode}}.",
+        archived: "It is archived once it marks its answer done.",
+        sameProject: "Messages within this project",
+        sameProjectHint:
+          "Off by default. While on, an agent here may message another agent here, under a rule to this project " +
+          "itself, for example when agents of one project work in separate containers. Off also stops replies on " +
+          "threads within the project.",
+        archiveWhenDone: "Archive when done",
+        archiveWhenDoneHint:
+          "Off by default. While on, the agent started for a message is archived once it marks its answer as final " +
+          "(done) and has finished writing it. While off, it stays open until you archive it.",
+        provider: "Provider",
+        providerHint: "The AI service the agent started for a message uses.",
+        model: "Model",
+        mode: "Mode",
+        modeHint:
+          "What the started agent may do on its own, in this provider's modes. Plan, the default, lets it read and " +
+          "plan but not change files.",
+        instructions: "What agents here are told",
+        instructionsHint:
+          "Agents opened in this project get this text at the end of their instructions. It holds no secrets, only the " +
+          "names of the variables that hold them.",
+        instructionsNone:
+          "Agents here get no text: messages between projects are off, no address for agents is set, or no allowed rule " +
+          "starts or ends here and the project does not allow schedules set by agents.",
+        instructionsUnread: "The text could not be read.",
+        showText: "Show the text",
+        hideText: "Hide the text",
+      },
+      rules: {
+        title: "Schedules set by agents",
+        info:
+          "While this switch is on (and Messages between projects is on), agents of this project may set up schedules " +
+          "for it through Switchboard: in the project's root, at most the cap at a time, no two runs closer than the " +
+          "minimum interval, always ending within the maximum expiry, and only with a provider, model and mode approved " +
+          "here. Each new schedule sends you a push.",
+        switchHint: "Off by default. Needs Messages between projects on.",
+        cap: "Schedules at a time",
+        capHint: "How many schedules agents may have here at once; {{value}} by default.",
+        interval: "Minimum interval in minutes",
+        intervalHint: "No two runs of a schedule closer than this; {{value}} by default.",
+        expiry: "Maximum expiry in days",
+        expiryHint: "Every schedule must end within this; {{value}} by default.",
+        noneApproved: "Nothing approved",
+        noneApprovedHint: "Agents cannot set up schedules here until you approve a provider, model and mode.",
+        modeHint: "What a run's agent may do on its own. There is no default here.",
+        listInfo:
+          "Schedules agents of this project set up through Switchboard, as Paseo lists them now. While the project " +
+          "allows schedules set by agents, their runs are tidied up like your own, with a push for each report. Delete " +
+          "removes a schedule from Paseo; switching the project off does not stop its schedules.",
+        offHere: "keeps running, not tidied up: this project does not allow schedules set by agents",
+        pushHint:
+          "Off: no push, and its runs stay tidied up even when this project no longer allows schedules set by agents " +
+          "(it then shows as switched on under Tidy up scheduled runs).",
+        expires: "ends {{date}}",
+      },
+      checklist: {
+        done: "Done",
+        todo: "To do",
+        unknown: "Unknown",
+        on: "Switched on",
+        onTodo: "Switch it on above; the setup then appears below.",
+        listener: "Listener running",
+        listenerTodo: "Enter the listen address and port in the setup below and save.",
+        listenerFails: "The saved address is not listening, for example because the port is in use; see the plugin log.",
+        address: "Address for agents",
+        addressDone: "Agents send to {{url}}.",
+        addressTodo: "Enter the listen address and port, or an address for agents, in the setup below.",
+        token: "Service token stored",
+        tokenTodo: "Store the service token below, the same secret Agent Vault adds to each request to Switchboard.",
+        tokenUnread: "Whether a token is stored could not be read.",
+        pair: "A pair of projects allowed",
+        pairDone_one: "{{count}} pair active.",
+        pairDone_other: "{{count}} pairs active.",
+        pairTodo: "Open a project under Projects and allow it to message another project.",
+        pairUnknown: "The pair rules could not be checked.",
+        checking: "Checking…",
+      },
+    },
+  },
+});
+
+/** The page's texts resolved in the app's language: the `t` of `useTranslation(pageTexts)`. */
+export type PageSay = ReturnType<typeof useTranslation<(typeof pageTexts.resources)["en"]>>["t"];
+
+/** How many of the newest runs must all have reported before the page doubts the prompt knows silent. */
+const DOUBT_AFTER = 3;
+
+/**
+ * Whether the schedule of `row` is an enabled schedule (GLOSSARY "Enabled schedule"): the owner switched it on, or it is
+ * an agent schedule of a project that allows schedules set by agents now.
+ */
+export function scheduleEnabled(values: Settings, row: ScheduleListRow): boolean {
+  if (values.schedules.some((s) => s.scheduleId === row.id)) return true;
+  return row.agent && row.project !== null && stage3Rules(values, row.project.id) !== null;
+}
+
+/**
+ * A doubt about an enabled schedule from the results of its newest runs (`recent`, newest first), or null: archived
+ * before Switchboard read it asks whether "Archive on finish" is still on (GLOSSARY "Schedule list"); three or more
+ * reports in a row ask whether its prompt tells the agent to answer silent (GLOSSARY "Silent").
+ */
+export function scheduleDoubt(recent: readonly ScheduleListRow["recent"][number][], enabled: boolean, say: ScheduleSay): string | null {
+  if (!enabled) return null;
+  if (recent[0] === "unchecked") return say("doubt.archive");
+  if (recent.length < DOUBT_AFTER || recent.some((result) => result !== "report")) return null;
+  return say("doubt.silent", { count: recent.length });
+}
+
+/** One item of the messages checklist: done, to do, still being read, or not readable; and one sentence. */
+export interface ChecklistItem {
+  label: string;
+  state: "done" | "todo" | "checking" | "unknown";
+  hint: string;
+}
+
+/**
+ * What messages between projects need, as a checklist (GLOSSARY "Messages checklist"): switched on, the listener
+ * running, an address for agents, a service token stored and a pair of projects allowed by an active rule. Each item
+ * not done says what to do; one still being read or not readable never counts as done.
+ */
+export function messagesChecklist(
+  values: Settings,
+  reads: { listener: Known<"listening" | "not-listening" | "off">; token: Known<boolean>; pairs: readonly RuleState[] },
+  say: PageSay,
+): ChecklistItem[] {
+  const checking = say("checklist.checking");
+  const known = <T,>(read: Known<T>, label: string, done: (value: T) => boolean, todo: string, unread: string): ChecklistItem =>
+    read.state === "reading"
+      ? { label, state: "checking", hint: checking }
+      : read.state === "failed"
+        ? { label, state: "unknown", hint: unread }
+        : done(read.value)
+          ? { label, state: "done", hint: "" }
+          : { label, state: "todo", hint: todo };
+  const url = agentUrl(values);
+  const active = reads.pairs.filter((rule) => rule.label === "Active").length;
+  const pair: ChecklistItem =
+    active > 0
+      ? { label: say("checklist.pair"), state: "done", hint: say("checklist.pairDone", { count: active }) }
+      : reads.pairs.some((rule) => rule.label === "Checking")
+        ? { label: say("checklist.pair"), state: "checking", hint: checking }
+        : reads.pairs.some((rule) => rule.label === "Unknown")
+          ? { label: say("checklist.pair"), state: "unknown", hint: say("checklist.pairUnknown") }
+          : { label: say("checklist.pair"), state: "todo", hint: say("checklist.pairTodo") };
+  return [
+    values.stage2Enabled
+      ? { label: say("checklist.on"), state: "done", hint: "" }
+      : { label: say("checklist.on"), state: "todo", hint: say("checklist.onTodo") },
+    known(
+      reads.listener,
+      say("checklist.listener"),
+      (state) => state === "listening",
+      values.stage2Enabled && values.listenAddress !== null && values.listenPort !== null
+        ? say("checklist.listenerFails")
+        : say("checklist.listenerTodo"),
+      LISTENER_UNREAD,
+    ),
+    url === null
+      ? { label: say("checklist.address"), state: "todo", hint: say("checklist.addressTodo") }
+      : { label: say("checklist.address"), state: "done", hint: say("checklist.addressDone", { url }) },
+    known(reads.token, say("checklist.token"), (set) => set, say("checklist.tokenTodo"), say("checklist.tokenUnread")),
+    pair,
+  ];
 }

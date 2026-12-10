@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
-import { threadGroups, threadTexts, threadView, type ThreadSay } from "../client/draft";
+import { threadGroups, threadLegend, threadTexts, threadView, type ThreadSay } from "../client/draft";
 
 const ROW = {
   agentId: "created-1",
@@ -52,9 +52,9 @@ test("a row: the title, both projects by name or ID, and the pill per state", ()
   assert.equal(threadView({ ...ROW, toProject: { id: "prj_bbbbbbbbbbbbbbbb", name: null } }, NOW, say).route, "Alpha → prj_bbbbbbbbbbbbbbbb");
   const pills = {
     working: { tone: "success", label: "Working" },
-    waiting: { tone: "warning", label: "Waiting" },
+    waiting: { tone: "warning", label: "Idle" },
     done: { tone: "success", label: "Done" },
-    error: { tone: "danger", label: "Error" },
+    error: { tone: "danger", label: "Failed" },
     archived: { tone: "muted", label: "Archived" },
   } as const;
   for (const [state, pill] of Object.entries(pills)) {
@@ -75,4 +75,14 @@ test("the hint: age, replies left, done when the pill does not say it, and the o
 
 test("in an app language Switchboard has no texts for, the screen speaks English", () => {
   assert.equal(threadView(ROW, NOW, sayIn("fr")).hint, "3 h ago · 4 replies left");
+});
+
+test("the legend: each state's word and what it means, in the order of a thread's life", () => {
+  assert.deepEqual(threadLegend(say), [
+    { tone: "success", label: "Working", meaning: "The agent is working on the message or a reply." },
+    { tone: "warning", label: "Idle", meaning: "The agent stopped and has not marked the thread done. Open it to see where it stands." },
+    { tone: "success", label: "Done", meaning: "The agent marked its last reply as done." },
+    { tone: "danger", label: "Failed", meaning: "The agent's last turn failed. Open it to see why." },
+    { tone: "muted", label: "Archived", meaning: "The agent is archived; it can still be opened." },
+  ]);
 });

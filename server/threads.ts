@@ -2,7 +2,8 @@
 // lists them. It only reads; a row carries no message or reply text, the plugin never reads one.
 import type { ThreadRow } from "../shared/rpc";
 import type { Reads } from "./reads";
-import { REPLY_LIMIT, THREAD_KEY, THREAD_LIFETIME_MS, verifyThread } from "./thread";
+import { REPLY_LIMIT } from "../shared/rpc";
+import { THREAD_KEY, THREAD_LIFETIME_MS, verifyThread } from "./thread";
 
 /** How much earlier than its thread record a message agent may have been created and still be read. */
 const CREATE_MARGIN_MS = 60 * 60 * 1000;

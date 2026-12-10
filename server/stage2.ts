@@ -4,7 +4,7 @@
 import type { PluginHookContext, PluginHookRequests, PluginNotifications, PluginSettings } from "@getpaseo/plugin/server";
 import type { z } from "zod";
 import type { NotListeningReason, listenerStatusRpc } from "../shared/rpc";
-import type { settingsDefinition } from "../shared/settings";
+import { agentScheduleRules, type settingsDefinition } from "../shared/settings";
 import { BADGE_VARIABLE, badgeFor } from "./badge";
 import { readInstructions } from "./instructions";
 import { createListener, listenTarget, type ListenTarget, type ListenerLimits } from "./listener";
@@ -49,8 +49,11 @@ interface Stage2Deps {
 export function createStage2(deps: Stage2Deps) {
   /** Stage 2 as last applied; off until the settings were read, and off for an invalid document. */
   let enabled = false;
-  /** Whether the settings last applied hold any pair rule; without one, no agent gets instructions. */
-  let anyPairs = false;
+  /**
+   * Whether the settings last applied hold any pair rule or a project with schedules set by agents on; without
+   * either, no agent gets instructions.
+   */
+  let anyInstructions = false;
   /**
    * The plugin's one stop flag, set when its stop begins. The request handler and the listener read
    * it: no request under way makes a write after it, and no listener is opened after it.
@@ -83,27 +86,28 @@ export function createStage2(deps: Stage2Deps) {
    * listener status that says why.
    */
   async function wanted(): Promise<
-    ({ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }) & { anyPairs: boolean }
+    ({ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }) & { anyInstructions: boolean }
   > {
     // A read that fails or runs over the limit counts as an invalid document; a late result is ignored.
     const state = await deps.reads.settings();
     if (state.state === "unread") {
       log(stage2Text.settingsUnread);
-      return { enabled: false, target: null, status: notListening("settings-unread"), anyPairs: false };
+      return { enabled: false, target: null, status: notListening("settings-unread"), anyInstructions: false };
     }
     if (state.state === "invalid") {
       log(stage2Text.settingsInvalid);
-      return { enabled: false, target: null, status: notListening("settings-invalid"), anyPairs: false };
+      return { enabled: false, target: null, status: notListening("settings-invalid"), anyInstructions: false };
     }
-    if (!state.values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyPairs: false };
-    if (store === null) return { enabled: false, target: null, status: notListening("store-refused"), anyPairs: false };
-    const anyPairs = state.values.pairs.length > 0;
+    if (!state.values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyInstructions: false };
+    if (store === null) return { enabled: false, target: null, status: notListening("store-refused"), anyInstructions: false };
+    const anyInstructions =
+      state.values.pairs.length > 0 || Object.keys(state.values.agentSchedules).some((id) => agentScheduleRules(state.values, id) !== null);
     const target = listenTarget(state.values.listenAddress, state.values.listenPort);
     if (typeof target === "string") {
       log(listenerText.invalidTarget(target));
-      return { enabled: true, target: null, status: notListening(target), anyPairs };
+      return { enabled: true, target: null, status: notListening(target), anyInstructions };
     }
-    return { enabled: true, target, anyPairs };
+    return { enabled: true, target, anyInstructions };
   }
 
   /** Applies the settings as saved, one change after another, and replaces the status. Never rejects. */
@@ -114,7 +118,7 @@ export function createStage2(deps: Stage2Deps) {
         const next = await wanted();
         if (stopped) return;
         enabled = next.enabled;
-        anyPairs = next.anyPairs;
+        anyInstructions = next.anyInstructions;
         const moved: ListenerStatus = (await listener?.moveTo(next.target)) ?? { state: "off" };
         status = next.target === null ? next.status : moved;
       })
@@ -130,14 +134,14 @@ export function createStage2(deps: Stage2Deps) {
   /**
    * The `agent.open.before` handler: the badge from memory, and the agent instructions
    * (`server/instructions.ts`) for an interactive open in a workspace while the settings last applied hold
-   * a pair rule. Only those reads make an agent's start wait, for at most `instructionsMs`; a read that
-   * fails or runs late only leaves the text out. Never rejects.
+   * a pair rule or a project with schedules set by agents on. Only those reads make an agent's start wait,
+   * for at most `instructionsMs`; a read that fails or runs late only leaves the text out. Never rejects.
    */
   async function openBefore(request: OpenRequest, api: PaseoApi): Promise<OpenRequest | undefined> {
     if (!enabled || store === null) return undefined;
     const badged: OpenRequest = { ...request, env: { ...request.env, [BADGE_VARIABLE]: badgeFor(store, request.agentId) } };
     const { workspaceId } = request;
-    if (!anyPairs || request.purpose !== "interactive" || workspaceId === null || workspaceId === "") return badged;
+    if (!anyInstructions || request.purpose !== "interactive" || workspaceId === null || workspaceId === "") return badged;
     let text: string | null;
     try {
       const time = { paseoMs: () => deps.limits.instructionsMs, cliMs: () => deps.limits.instructionsMs };

@@ -46,8 +46,8 @@ function firstNonEmptyLine(answer: string): string | null {
 type Language = "en" | "de";
 type Tag = "deadline" | "reply" | "info";
 const WORDS: Record<Language, { generic: string; one: string; many: string; tags: Record<Tag, string> }> = {
-  en: { generic: "New report", one: "new suggestion", many: "new suggestions", tags: { deadline: "Deadline", reply: "Reply possible", info: "FYI" } },
-  de: { generic: "Neuer Bericht", one: "neuer Vorschlag", many: "neue Vorschläge", tags: { deadline: "Frist", reply: "Antwort möglich", info: "zur Info" } },
+  en: { generic: "New report from a scheduled run", one: "new suggestion", many: "new suggestions", tags: { deadline: "Deadline", reply: "Reply possible", info: "FYI" } },
+  de: { generic: "Neuer Bericht eines geplanten Laufs", one: "neuer Vorschlag", many: "neue Vorschläge", tags: { deadline: "Frist", reply: "Antwort möglich", info: "zur Info" } },
 };
 const isTag = (word: string): word is Tag => word === "deadline" || word === "reply" || word === "info";
 
