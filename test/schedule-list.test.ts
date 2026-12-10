@@ -63,12 +63,13 @@ test("a schedule with its name, cadence, status and next run; project and last r
         status: "active",
         nextRunAt: "2026-12-05T11:00:00.000Z",
         lastRun: { at: "2026-12-05T08:00:00.000Z", result: "report" },
+        recent: ["report", "nothing"],
       },
     ],
   });
 });
 
-test("a run's result: report, nothing new, running while running or starting, error, else none", async (t) => {
+test("a run's result: report, nothing new, running while running or starting, error, archived unchecked, else none", async (t) => {
   const { cli, run, read } = await begin(t);
   const cases: Array<[Json | null, Record<string, unknown>, string | null]> = [
     [{ outcome: "reported", at: "x" }, {}, "report"],
@@ -77,6 +78,8 @@ test("a run's result: report, nothing new, running while running or starting, er
     [null, { lifecycle: "initializing" }, "running"],
     [null, { lifecycle: "error" }, "error"],
     [{ outcome: "skipped", at: "x" }, {}, null],
+    // Skipped and archived: archived before Switchboard read it, as Paseo does with "Archive on finish" on.
+    [{ outcome: "skipped", at: "x" }, { archivedAt: "2026-12-05T08:10:00.000Z" }, "unchecked"],
     [null, {}, null],
   ];
   cases.forEach(([record, over], i) => {
@@ -211,4 +214,16 @@ test("with the private folder refused, the list still answers, with no schedule 
   const answer = (await host.rpc(RPC, {})) as Answer;
   assert.equal(answer.listed, true);
   assert.deepEqual(answer.schedules.map((row) => [row.id, row.name, row.agent]), [[A, "Owner's check", false]]);
+});
+
+test("the results of a schedule's last five runs, newest first, for the hint about silent", async (t) => {
+  const { cli, run, read } = await begin(t);
+  cli.add({ id: A });
+  const at = (h: number) => `2026-12-04T0${h}:00:00.000Z`;
+  run(A, ALPHA, at(1), { outcome: "archived", at: "x" });
+  for (const h of [2, 3, 4, 5, 6, 7]) run(A, ALPHA, at(h), { outcome: "reported", at: "x" });
+  const [row] = (await read()).schedules;
+  assert.deepEqual(row!.recent, ["report", "report", "report", "report", "report"]);
+  cli.add({ id: B });
+  assert.deepEqual((await read()).schedules[1]!.recent, []);
 });

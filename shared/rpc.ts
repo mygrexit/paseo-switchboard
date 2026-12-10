@@ -169,14 +169,14 @@ export const deleteAgentScheduleRpc = defineRpc({
 });
 
 /** A schedule's last run on the schedule list: when Paseo started it, and its result when one is known. */
-const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothing", "running", "error"]).nullable() });
+const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothing", "running", "error", "unchecked"]).nullable() });
 export type ScheduleRun = z.output<typeof scheduleRun>;
 
 /**
- * The schedule list (GLOSSARY "Schedule list"): every schedule `paseo schedule ls --json` lists, in Paseo's order, with
- * its name (an agent schedule's without its mark), whether it is an agent schedule, its project, cadence, status, next
- * run and last run; whether the list was read (no schedules when not) and whether the runs were (no projects from runs
- * and no results when not). Never a prompt or a run's answer.
+ * The schedule list (GLOSSARY "Schedule list"): every schedule `paseo schedule ls --json` lists, in Paseo's order,
+ * with its name (an agent schedule's without its mark), whether it is an agent schedule, its project, cadence, status,
+ * next run, last run and the results of its last five runs, newest first; whether the list was read (no schedules when
+ * not) and whether the runs were (no projects from runs and no results when not). Never a prompt or a run's answer.
  */
 export const schedulesRpc = defineRpc({
   name: "switchboard.schedules",
@@ -196,8 +196,19 @@ export const schedulesRpc = defineRpc({
         status: z.string().nullable(),
         nextRunAt: z.string().nullable(),
         lastRun: scheduleRun.nullable(),
+        recent: z.array(scheduleRun.shape.result),
       }),
     ),
   }),
 });
 export type ScheduleListRow = z.output<typeof schedulesRpc.output>["schedules"][number];
+
+/**
+ * A project's agent instructions (GLOSSARY "Agent instructions"): the text an agent opened in the project would get
+ * now, or null when it gets none. It names the variables that hold the badge and the proxy, never their values.
+ */
+export const instructionsRpc = defineRpc({
+  name: "switchboard.instructions",
+  input: z.object({ projectId: z.string().max(200) }),
+  output: z.object({ text: z.string().nullable() }),
+});
