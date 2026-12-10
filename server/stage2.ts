@@ -134,8 +134,8 @@ export function createStage2(deps: Stage2Deps) {
   /**
    * The `agent.open.before` handler: the badge from memory, and the agent instructions
    * (`server/instructions.ts`) for an interactive open in a workspace while the settings last applied hold
-   * a pair rule or a project with schedules set by agents on. Only those reads make an agent's start wait, for at most `instructionsMs`; a read that
-   * fails or runs late only leaves the text out. Never rejects.
+   * a pair rule or a project with schedules set by agents on. Only those reads make an agent's start wait,
+   * for at most `instructionsMs`; a read that fails or runs late only leaves the text out. Never rejects.
    */
   async function openBefore(request: OpenRequest, api: PaseoApi): Promise<OpenRequest | undefined> {
     if (!enabled || store === null) return undefined;

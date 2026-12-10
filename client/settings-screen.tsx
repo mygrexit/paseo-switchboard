@@ -11,7 +11,7 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
-import { THREAD_FACTS, pageTexts, scheduleDoubt, tidiedUp, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
+import { THREAD_FACTS, pageTexts, scheduleDoubt, scheduleEnabled, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
 import { latest } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
@@ -95,7 +95,7 @@ function Schedules() {
         {(rows ?? []).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
-          const doubt = scheduleDoubt(row.recent, tidiedUp(page.values, row), t);
+          const doubt = scheduleDoubt(row.recent, scheduleEnabled(page.values, row), t);
           return (
             <SettingsCard key={row.id}>
               <SettingsRow label={view.heading} hint={doubt === null ? view.hint : `${view.hint}\n${doubt}`} />

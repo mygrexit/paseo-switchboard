@@ -914,10 +914,10 @@ export type PageSay = ReturnType<typeof useTranslation<(typeof pageTexts.resourc
 const DOUBT_AFTER = 3;
 
 /**
- * Whether Switchboard tidies up the schedule of `row` (GLOSSARY "Enabled schedule"): the owner switched it on, or it is
+ * Whether the schedule of `row` is an enabled schedule (GLOSSARY "Enabled schedule"): the owner switched it on, or it is
  * an agent schedule of a project that allows schedules set by agents now.
  */
-export function tidiedUp(values: Settings, row: ScheduleListRow): boolean {
+export function scheduleEnabled(values: Settings, row: ScheduleListRow): boolean {
   if (values.schedules.some((s) => s.scheduleId === row.id)) return true;
   return row.agent && row.project !== null && stage3Rules(values, row.project.id) !== null;
 }
