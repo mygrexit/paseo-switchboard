@@ -95,9 +95,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const stage2 = createStage2({ store, settings, reads, now, limits, notifications: server.notifications, env });
 
   const removers = [
-    server.addHook("agent.turn.after", (event, { paseo }) => {
+    // Stage 1 handles scheduled runs, stage 2 archive when done for message agents; neither throws.
+    server.addHook("agent.turn.after", async (event, { paseo }) => {
       stage2.keepPaseo(paseo);
-      return stage1.turnAfter(event, paseo);
+      await Promise.all([stage1.turnAfter(event, paseo), stage2.turnAfter(event, paseo)]);
     }),
     // No `await` in here: an agent's start never waits on the plugin.
     server.addHook("agent.open.before", async ({ request }, { paseo }) => {

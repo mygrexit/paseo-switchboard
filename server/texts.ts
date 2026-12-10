@@ -9,6 +9,7 @@ import type { AgentScheduleRow, PairNoteKind } from "../shared/rpc";
 import type { PushLanguage } from "../shared/settings";
 import type { ReportLine, ReportTag } from "./answer";
 import type { CliFailure } from "./cli";
+import type { DoneReason } from "./done-decision";
 import type { KeptReason } from "./run-decision";
 import type { ListenerStatus, NotListeningReason } from "./stage2";
 import { REPLY_LIMIT, THREAD_LIFETIME_MS } from "./thread";
@@ -164,6 +165,16 @@ export const stage2Text = {
   tokenSet: `${PREFIX} a new service token was set`,
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
   settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+};
+
+/** Archive when done: what became of a message agent whose turn ended; `reason` is one of its fixed words. */
+export const doneText = {
+  archived: (agentId: string) => `${PREFIX} message agent ${agentId}: archived, its turn is done`,
+  kept: (agentId: string, reason: DoneReason | "agent-unreadable") =>
+    `${PREFIX} message agent ${agentId}: not archived when done (${reason})`,
+  archiveFailed: (agentId: string, error: unknown) =>
+    `${PREFIX} message agent ${agentId}: the archive when done failed and is not retried: ${failureOf(error)}`,
+  unexpected: (agentId: string, error: unknown) => `${PREFIX} archive when done stopped for agent ${agentId}: ${failureOf(error)}`,
 };
 
 /**

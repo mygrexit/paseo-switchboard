@@ -64,12 +64,12 @@ test("with A → B allowed, exactly one agent is created in B's project root and
   assert.equal(reply.headers["content-type"], "application/json");
 });
 
-test("settings: pairs is empty by default; a pair's mode is plan unless set", async (t) => {
+test("settings: pairs is empty by default; a pair's mode is plan and archive when done off unless set", async (t) => {
   const { host } = await ready(t);
   const schema = host.settingsDefinition().schema;
   assert.deepEqual(schema.parse({}).pairs, []);
   const { mode: _mode, ...withoutMode } = A_TO_B;
-  assert.deepEqual(schema.parse({ pairs: [withoutMode] }).pairs, [{ ...withoutMode, mode: "plan" }]);
+  assert.deepEqual(schema.parse({ pairs: [withoutMode] }).pairs, [{ ...withoutMode, mode: "plan", archiveWhenDone: false }]);
 });
 
 test("a rule without a mode starts the agent in plan mode", async (t) => {

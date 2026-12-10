@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import type { Lists, PairNotes } from "../shared/rpc";
 import { sameProjectAllowed, type PairRule } from "../shared/settings";
@@ -30,7 +30,12 @@ function notesOn(notes: PairNotes, rule: PairRule): string | null {
   return checked !== undefined && checked.notes.length > 0 ? checked.notes.map((n) => n.text).join(" ") : null;
 }
 
-const agentOf = (rule: PairRule) => `${rule.provider}/${rule.model}, mode ${rule.mode}`;
+const agentOf = (rule: PairRule) =>
+  `${rule.provider}/${rule.model}, mode ${rule.mode}${rule.archiveWhenDone ? ", archived when done" : ""}`;
+
+const DONE_HINT =
+  "Off by default. While on, a chat this rule starts is archived once a turn of it completes, with or without a " +
+  "reply; a failed or canceled turn leaves it open.";
 
 /**
  * A project's stage-2 settings in its dialog: its own-project switch, the pair rules from it (with their notes,
@@ -88,7 +93,7 @@ export function ProjectPairs({
       setFormError("Choose a project, a provider and a model.");
       return;
     }
-    const rule: PairRule = { fromProject: projectId, toProject: to, provider, model, mode: mode || DEFAULT_MODE };
+    const rule: PairRule = { fromProject: projectId, toProject: to, provider, model, mode: mode || DEFAULT_MODE, archiveWhenDone: false };
     if (values.pairs.some((r) => ruleKey(r) === ruleKey(rule))) {
       setFormError("This pair already has a rule; remove it first.");
       return;
@@ -96,6 +101,12 @@ export function ProjectPairs({
     setFormError(null);
     void save((v) => ({ ...v, pairs: [...v.pairs, rule] }));
   }, [projectId, to, provider, model, mode, values, save]);
+
+  const setArchiveWhenDone = useCallback(
+    (rule: PairRule, on: boolean) =>
+      void save((v) => ({ ...v, pairs: v.pairs.map((r) => (ruleKey(r) === ruleKey(rule) ? { ...r, archiveWhenDone: on } : r)) })),
+    [save],
+  );
 
   const remove = useCallback(
     (rule: PairRule) => void save((v) => ({ ...v, pairs: v.pairs.filter((r) => ruleKey(r) !== ruleKey(rule)) })),
@@ -133,15 +144,23 @@ export function ProjectPairs({
           <SettingsAction label="Rules not checked" error={pairNotes.error} actionLabel="Retry" onPress={page.reads.refresh} />
         ) : null}
         {outgoing.map((rule) => (
-          <SettingsAction
-            key={ruleKey(rule)}
-            label={`May message ${projectName(rule.toProject)}`}
-            hint={ruleHint(rule)}
-            error={notesOn(notes, rule)}
-            actionLabel="Remove"
-            disabled={page.saving}
-            onPress={() => remove(rule)}
-          />
+          <Fragment key={ruleKey(rule)}>
+            <SettingsAction
+              label={`May message ${projectName(rule.toProject)}`}
+              hint={ruleHint(rule)}
+              error={notesOn(notes, rule)}
+              actionLabel="Remove"
+              disabled={page.saving}
+              onPress={() => remove(rule)}
+            />
+            <SettingsSwitch
+              label="Archive the started chat when done"
+              hint={DONE_HINT}
+              value={rule.archiveWhenDone}
+              disabled={page.saving}
+              onValueChange={(on) => setArchiveWhenDone(rule, on)}
+            />
+          </Fragment>
         ))}
       </SettingsCard>
       <SettingsCard>

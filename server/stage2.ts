@@ -9,8 +9,11 @@ import { BADGE_VARIABLE, badgeFor } from "./badge";
 import { createListener, listenTarget, type ListenTarget, type ListenerLimits } from "./listener";
 import type { ReadsModule } from "./reads";
 import { createRequestHandler, type RequestLimits } from "./requests";
+import type { TurnAfter } from "./run-decision";
+import { createSerialQueue } from "./serial";
 import type { PrivateStore } from "./store";
-import { listenerText, log, stage2Text } from "./texts";
+import { doneText, listenerText, log, stage2Text } from "./texts";
+import { archiveDone, type DoneResult } from "./writes";
 
 type PaseoApi = PluginHookContext["paseo"];
 type OpenRequest = PluginHookRequests["agent.open.before"];
@@ -134,12 +137,44 @@ export function createStage2(deps: Stage2Deps) {
     paseo ??= api;
   }
 
+  const doneQueue = createSerialQueue();
+
+  /** The log line for archive when done, or null for an agent it does not concern. */
+  function doneLine(agentId: string, result: DoneResult): string | null {
+    if (result.kind === "archived") return doneText.archived(agentId);
+    if (result.kind === "failed") return doneText.archiveFailed(agentId, result.error);
+    return result.decided.quiet ? null : doneText.kept(agentId, result.decided.reason);
+  }
+
+  /**
+   * The `agent.turn.after` handler of archive when done. It never throws; one turn end of an agent is
+   * handled at a time.
+   */
+  function turnAfter(event: TurnAfter, api: PaseoApi): Promise<void> {
+    const agentId = event.agent.id;
+    return doneQueue.run(agentId, async () => {
+      try {
+        const done = {
+          reads: (p: PaseoApi) => deps.reads.on(p),
+          secret: store?.secret ?? null,
+          stopped: isStopped,
+          paseoCallMs: deps.limits.paseoCallMs,
+        };
+        const line = doneLine(agentId, await archiveDone(done, event, api));
+        if (line !== null) log(line);
+      } catch (error) {
+        log(doneText.unexpected(agentId, error));
+      }
+    });
+  }
+
   void applySaved();
   const unsubscribe = deps.settings.subscribe(() => applySaved());
 
   return {
     openBefore,
     keepPaseo,
+    turnAfter,
     /** The listener status as last applied, from memory only. */
     listenerStatus: (): ListenerStatus => status,
     /**
