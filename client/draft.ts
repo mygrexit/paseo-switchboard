@@ -849,7 +849,7 @@ export const pageTexts = defineTranslations({
           "names of the variables that hold them.",
         instructionsNone:
           "Agents here get no text: messages between projects are off, no address for agents is set, or no allowed rule " +
-          "starts or ends here.",
+          "starts or ends here and the project does not allow schedules set by agents.",
         instructionsUnread: "The text could not be read.",
         showText: "Show the text",
         hideText: "Hide the text",

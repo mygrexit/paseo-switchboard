@@ -1,6 +1,7 @@
 // Agent instructions: GLOSSARY "Agent instructions" and "Address for agents". While stage 2 is on,
 // `agent.open.before` appends a short text to the system prompt of an agent in a project that an allowed
-// pair rule starts or ends in: the projects it may message, where and how to send, how to reply. It
+// pair rule starts or ends in, or that allows schedules set by agents: the projects it may message, how to
+// set up a schedule, where and how to send, how to reply. It
 // names the variables that hold the badge and the proxy, never their values.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -234,6 +235,7 @@ test("an agent in a project that allows schedules set by agents learns the endpo
   assert.ok(line.includes("DELETE http://127.0.0.1:8787/schedules/<id>"), line);
   for (const field of ['"prompt"', '"cron"', '"timezone"', '"expiresIn"', '"provider"', '"mode"', '"name"']) assert.ok(line.includes(field), field);
   assert.ok(line.includes("at most 2 at a time"), line);
+  assert.equal(line.split(". ").length, 1, "one sentence");
   assert.ok(line.includes("at least 60 minutes apart"), line);
   assert.ok(line.includes("within 14 days"), line);
   assert.ok(line.includes("claude/opus plan, codex/gpt-5 auto"), line);

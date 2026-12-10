@@ -575,8 +575,9 @@ function schedulesLine(url: string, rules: AgentScheduleRules): string {
   return (
     "Switchboard: only when the user asks, you may set up a schedule for this project: " +
     `POST ${url}/schedules {"prompt": "…", "cron": "<5 fields>", "timezone": "<optional>", "expiresIn": "<like 7d>", ` +
-    `"provider": "<provider/model>", "mode": "…", "name": "<optional>"}; GET ${url}/schedules lists them, ` +
-    `DELETE ${url}/schedules/<id> deletes one. Limits: at most ${rules.cap} at a time, runs at least ` +
+    `"provider": "<provider/model>", "mode": "…", "name": "<optional>"}, list them with GET ${url}/schedules ` +
+    `(200) and delete one with DELETE ${url}/schedules/<id>, within these limits: at most ${rules.cap} at a time, ` +
+    `runs at least ` +
     `${rules.minIntervalMinutes} minutes apart, ending within ${rules.maxExpiryDays} days, provider and mode one of: ` +
     `${approved.length > 0 ? approved.join(", ") : "none approved yet"}.`
   );
