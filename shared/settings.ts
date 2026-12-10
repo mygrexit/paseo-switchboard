@@ -21,6 +21,11 @@ export const pairSchema = z.object({
   model: z.string().trim().max(200),
   /** The mode of the started agent; plan mode by default. */
   mode: z.string().trim().max(200).default("plan"),
+  /**
+   * Archive when done: archive the started agent once a turn of it completed. Off by default; a value
+   * other than `true` counts as off and never invalidates the whole document.
+   */
+  archiveWhenDone: z.boolean().catch(false).default(false),
 });
 export type PairRule = z.output<typeof pairSchema>;
 

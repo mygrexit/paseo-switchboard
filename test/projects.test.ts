@@ -25,7 +25,7 @@ const rules = (over: Partial<Settings["agentSchedules"][string]> = {}) => ({
   allowed: [{ provider: "claude/opus", mode: "plan" }],
   ...over,
 });
-const pair = (fromProject: string, toProject: string) => ({ fromProject, toProject, provider: "claude", model: "opus", mode: "plan" });
+const pair = (fromProject: string, toProject: string) => ({ fromProject, toProject, provider: "claude", model: "opus", mode: "plan", archiveWhenDone: false });
 
 /** Alpha, Beta and Gamma are listed; GONE has a pair from and to it, an own-project entry and stage-3 rules. */
 const SAVED: Settings = {

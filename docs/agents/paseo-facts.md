@@ -28,6 +28,13 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   the payload also carries `timeline: []`. The hook has `waits: false`, but the daemon still sends it as a request
   with the 30 s limit and only logs a failure. Source: `S/plugins/lifecycle/index.ts:243-289`,
   `NM/plugin/dist/server/lifecycle.d.ts`, `S/plugins/runtime.ts:1918`. VM: checked (#12, runs tidied up).
+- **An agent is idle when its turn's end is reported.** Paseo sets the agent's lifecycle (the snapshot's `status`)
+  to `idle` before it sends `agent.turn.after`; it stays `running` only while a replacement is pending and is
+  `error` after a terminal error. An agent read again after the hook that is `running` has begun a next turn.
+  Source: `S/agent/agent-manager.ts:5623-5648` with `finalizeForegroundTurn` (`:3815-3832`), for a turn the agent
+  starts on its own `onStreamTurnCompleted` (`:5949-5957`); 0.20.3
+  `S/agent/agent-manager.ts:7210-7243` (`finalizeStreamTurn` before `dispatchStream`). VM: open. Fake: `refresh`
+  reports `running` only while a test sets it.
 - **One Paseo API object per plugin process.** It is created with `createPaseoApi(daemonClient)` before
   `contribute` runs, and reconnects on its own. The same object goes to every hook and RPC. Before it exists, both
   fail with "Plugin Paseo API is unavailable". Source: `S/plugins/plugin-process.ts:580-599`, `:963`, `:990`.
@@ -187,7 +194,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **Delivery into an archived agent unarchives it.** A direct send unarchives by default. In 0.18.2 and 0.20.3 a queued
   batch unarchives too (`unarchive` is true unless a message sets it false, and the session's queue sets nothing). The
   old note "a queued batch carries `unarchive: false`" was read in 0.19.1 and does not hold for 0.18.2. The plugin
-  checks `archivedAt` before each send, and removes a thread record before it archives the agent. A reply queued
+  checks `archivedAt` before each send, and removes a thread record before it archives the agent, except for
+  archive when done, which keeps the record on purpose (GLOSSARY "Archive when done"). A reply queued
   behind a running turn of an origin agent that the owner archives before delivery would unarchive that agent.
   Source: `S/agent/agent-prompt.ts:440-448`, `S/agent/agent-messages/delivery.ts:270`; 0.20.3
   `S/agent/agent-messages/delivery.ts:1282`. VM: checked (#42, owner side, 2026-12-05: a queued delivery into an

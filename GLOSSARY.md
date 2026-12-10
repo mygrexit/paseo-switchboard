@@ -156,11 +156,11 @@ queued send.
 ### Stage 2: messages
 
 **Pair rule**:
-An entry `{ fromProject, toProject, provider, model, mode }` of the settings list `pairs`, by project ID; `mode`
-is `plan` unless set. It allows its **pair**, the two projects in order (from → to), and sets provider, model and
-mode of the message agent. A pair is always two projects, never a provider and a mode. A pair is
-allowed only by exactly one complete rule (no empty field, no `/` in the provider); two rules for the same pair
-allow nothing. A pair within one project also needs that project's own-project switch.
+An entry `{ fromProject, toProject, provider, model, mode, archiveWhenDone }` of the settings list `pairs`, by project
+ID; `mode` is `plan` unless set, `archiveWhenDone` off (see Archive when done). It allows its **pair**, the two projects
+in order (from → to), and sets provider, model and mode of the message agent. A pair is always two projects, never a
+provider and a mode. A pair is allowed only by exactly one complete rule (no empty field, no `/` in the provider); two
+rules for the same pair allow nothing. A pair within one project also needs that project's own-project switch.
 
 **Own-project switch**:
 The entry for a project ID in the settings map `allowSameProject`. Only the value `true` counts; every project is
@@ -213,6 +213,17 @@ the record, then sent into the origin agent as a queued send while the record is
 reply is bound to the pair, not to the agent wherever Paseo places it now: an open origin agent placed outside
 `fromProject`, or nowhere, refuses the reply. When the origin agent is archived, or Paseo no longer knows that
 exact ID, the reply is counted and dropped and the answer is still `202`.
+
+**Archive when done**:
+A pair rule's switch `archiveWhenDone`, off by default; only the value `true` counts, any other value is off and leaves
+the rest of the settings valid. While on, a message agent of that pair is archived once a turn of it completed, after
+its reply or without one. It is decided when Paseo reports the turn's end: the agent read again must be open and idle (a
+next turn already running keeps it open), hold a thread record that verifies for it and be placed in the record's
+`toProject`; then the settings, read last: stage 2 on, the pair allowed by its one rule, and that rule's switch on. An
+agent whose snapshot in Paseo's report holds no such record is not read at all. A failed or canceled turn leaves the
+agent open. The archive keeps the thread record: an agent the owner opens again may still reply within the thread's
+limits, and its next completed turn archives it again. Accepted: a message queued behind the turn that starts the next
+one between that read and the archive is ended by the archive (the window is one Paseo call).
 
 ### Stage 3: agent schedules
 

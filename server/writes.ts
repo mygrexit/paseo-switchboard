@@ -32,7 +32,9 @@
 //   is the placement check; target and rule the same as at the create;
 // - sending it the framed text (`sendMessage`): the same again;
 // - counting a reply in its record (`countReply`): `decideReply`;
-// - sending the reply (`sendReply`): `decideReply` on the record as counted.
+// - sending the reply (`sendReply`): `decideReply` on the record as counted;
+// - archiving a message agent whose turn completed, under its pair rule's archive when done
+//   (`archiveDone`): `decideDone` (reads: the agent, the settings last), on the `agent.turn.after` hook.
 //
 // Stage 3 (`decideSchedule`, `decideDelete`, `decideOwnerDelete`; reads: Paseo's schedule list, and
 // for an agent's request the project list, the sender and the settings last):
@@ -66,6 +68,7 @@ import {
 } from "./request-decision";
 import type { AgentNow, Reads } from "./reads";
 import { RUN_RECORD_KEY, decideRun, type KeptReason, type RunDecision, type RunDecisionDeps, type TurnAfter } from "./run-decision";
+import { decideDone, type DoneDecision, type DoneDecisionDeps } from "./done-decision";
 import { THREAD_KEY, sealThread, type ThreadRecord } from "./thread";
 import {
   RESPONSES,
@@ -386,6 +389,28 @@ export async function sendReply(
   } catch (error) {
     // The reply stays counted: it may have reached Paseo's queue before the error.
     return failed("send-failed", detailText.error(error));
+  }
+}
+
+export interface DoneWriteDeps extends DoneDecisionDeps {
+  /** Time limit for one Paseo call; a write over it counts as failed. */
+  paseoCallMs: number;
+}
+
+export type DoneResult =
+  | { kind: "kept"; decided: Extract<DoneDecision, { archive: false }> }
+  | { kind: "archived" }
+  | { kind: "failed"; error: unknown };
+
+/** Archive when done: the message agent of `event` archived when `decideDone` says so now. Never throws. */
+export async function archiveDone(deps: DoneWriteDeps, event: TurnAfter, paseo: PaseoApi): Promise<DoneResult> {
+  const decided = await decideDone(deps, event, paseo);
+  if (!decided.archive) return { kind: "kept", decided };
+  try {
+    await timedWrite(paseo.agents.ref(event.agent.id).archive(), deps.paseoCallMs, "decided-before");
+    return { kind: "archived" };
+  } catch (error) {
+    return { kind: "failed", error };
   }
 }
 

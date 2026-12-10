@@ -31,7 +31,8 @@ What Switchboard uses from Paseo. `collect.sh` diffs these paths and writes the 
 to `hits.txt`; its `surface` pattern follows this list.
 
 - **Plugin API** (`@getpaseo/plugin`, `/server`, `/client`, `/client/ui`): hooks `agent.turn.after` and
-  `agent.open.before` (the env it may add); `paseo.agents.ref(…)` with `.timeline.refetch`, `.setMetadata`,
+  `agent.open.before` (the env it may add); `paseo.agents.ref(…)` with `.refresh` (its `status` read after
+  `agent.turn.after`), `.timeline.refetch`, `.setMetadata`,
   `.archive`, `.send`; `paseo.agents.list`, `paseo.agents.create`, `paseo.projects.list`,
   `paseo.workspaces.ref(…).refresh`, `paseo.providers.snapshot`, notifications, settings (`defineSettings`,
   `registerSettings`, the `Settings*` components), RPCs (`defineRpc`, `useRpc`); plugin start and stop.
