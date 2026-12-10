@@ -9,11 +9,14 @@ const CREATE_MARGIN_MS = 60 * 60 * 1000;
 
 type Snapshot = { status: string; archivedAt?: string | null };
 
-/** The message agent's state: archived, working while running or starting, error, done, else waiting. */
+/**
+ * The message agent's state: archived, working while running or starting, error, done, else waiting. A closed
+ * agent counts as idle: Paseo closes the runtime of an agent idle for an hour (docs/agents/paseo-facts.md).
+ */
 function stateOf(agent: Snapshot, done: boolean): ThreadRow["state"] {
   if (agent.archivedAt != null) return "archived";
   if (agent.status === "running" || agent.status === "initializing") return "working";
-  if (agent.status === "error" || agent.status === "closed") return "error";
+  if (agent.status === "error") return "error";
   return done ? "done" : "waiting";
 }
 

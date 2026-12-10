@@ -71,13 +71,14 @@ the thread's limits, and its next completed turn archives it again.
 
 ## Thread overview
 
-While stage 2 is on, the section **Threads** on the settings page lists the threads of the last 7 days, newest
-first: per thread the two projects, how long ago it started, the replies left, and a state for the agent Switchboard
-started for it (Working, Waiting, Done, Error, Archived). The hint adds "marked done" when the agent said it is done but
-its state shows something else, and how the sending agent is (archived, gone, unknown) unless it is still open. The
-section never shows a message or a reply. It is read when the page opens and on **Refresh**; when Paseo's agent list
-cannot be read completely, it shows the error instead of a part of the list. To open a thread's agent, look for "Message
-from <project>" in the target project: Paseo gives the settings page no way to open an agent.
+While stage 2 is on, the section **Threads** on the settings page lists the threads of the last 7 days, newest first:
+per thread the two projects, how long ago it started, the replies left, and a state for the agent Switchboard started
+for it (Working, Waiting, Done, Error, Archived). An agent that Paseo closed after an hour without work counts as
+Waiting or Done, not as Error. The hint adds "marked done" when the agent said it is done but its state shows something
+else, and how the sending agent is (archived, gone, unknown) unless it is still open. The section never shows a message
+or a reply. It is read when the page opens and on **Refresh**; when Paseo's agent list cannot be read completely, it
+shows the error instead of a part of the list. To open a thread's agent, look for "Message from <project>" in the target
+project: Paseo gives the settings page no way to open an agent.
 
 ## Status codes
 

@@ -63,14 +63,14 @@ test("a new thread is listed with its projects, age, replies left, and both agen
   void host;
 });
 
-test("the message agent's state: working while running or starting, error while error or closed, done, archived", async (t) => {
+test("the message agent's state: working while running or starting, error, done, archived", async (t) => {
   const { host, thread, reply, threads } = await ready(t);
   const holder = await thread();
   const agent = host.agents.get(holder)!;
   agent.running = true;
   assert.equal((await threads())[0]!.state, "working");
   agent.running = false;
-  for (const [lifecycle, state] of [["initializing", "working"], ["error", "error"], ["closed", "error"]] as const) {
+  for (const [lifecycle, state] of [["initializing", "working"], ["error", "error"], ["closed", "waiting"]] as const) {
     agent.lifecycle = lifecycle;
     assert.equal((await threads())[0]!.state, state, lifecycle);
   }
@@ -80,6 +80,10 @@ test("the message agent's state: working while running or starting, error while 
   assert.equal(row!.state, "done");
   assert.equal(row!.done, true);
   assert.equal(row!.repliesLeft, 4);
+  // Paseo closes the runtime of an agent idle for an hour, and of every agent when the daemon stops.
+  agent.lifecycle = "closed";
+  assert.equal((await threads())[0]!.state, "done");
+  delete agent.lifecycle;
   agent.archivedAt = "2026-12-05T11:00:00.000Z";
   assert.equal((await threads())[0]!.state, "archived");
 });

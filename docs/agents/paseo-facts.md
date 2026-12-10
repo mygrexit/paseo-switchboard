@@ -158,8 +158,15 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **The agent list sorted by creation.** `agents.list` with `sort: [{ key: "created_at", direction: "desc" }]`
   returns the newest agents first (the default sort is `updated_at`), and each entry's `agent.createdAt` is an ISO
   time; `filter.includeArchived` adds archived agents. The thread overview reads pages only until one holds an agent
-  older than it needs. Source: 0.18.2 `S/session.ts:388`, `:6369-6395`; 0.20.3
-  `S/agent/directory.ts:40-74`. VM: open. Fake: `agents.list` sorts by `createdAt` when asked.
+  older than it needs. Source: 0.18.2 `S/session.ts:388`, `:6369-6395`; 0.20.3 `S/agent/directory.ts:40-74`,
+  `S/session.ts:6545`, `:6732-6803`. VM: open. Fake: `agents.list` sorts by `createdAt` when asked.
+- **An idle agent is closed after an hour.** By default (`agents.idleRuntimeCleanup`, on unless set false) Paseo
+  closes the runtime of an agent idle for 60 minutes, and of every agent when the daemon stops. The agent is not
+  archived; it is listed with status `closed` and loaded again when a message reaches it. Paseo itself counts
+  `closed` like `idle` (`unreadAttentionReason`), and so does the thread overview. Source: 0.18.2
+  `S/agent/idle-runtime-cleanup/index.ts:33`, `S/config.ts:688`, `S/agent/agent-manager.ts:514-515`, `:2400`,
+  `S/agent/agent-projections.ts:99`, `:317`, `S/bootstrap.ts:2066`; 0.20.3 `S/config.ts:714`. VM: open. Fake: an
+  agent's `lifecycle`.
 - **The settings page gets no navigation.** Paseo renders a plugin's settings screen with `theme`, `layout` and
   `host` only; `navigation` (`openAgent`) reaches full screens, not the settings page. So the thread overview has no
   button that opens an agent. Source: 0.20.3 `packages/app/src/plugins/settings/index.tsx:137`,
