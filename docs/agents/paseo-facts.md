@@ -155,6 +155,15 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   `S/agent/directory.ts:158-166` (`admits`), `S/session.ts:6241`, `:6262-6277`, `:6342`, `P/messages.ts:1462`,
   `NM/client/dist/connection/index.js:92-119`, `S/plugins/plugin-process.ts:580-591`. VM: open (a background
   agent in a run's workspace). Fake: `agents.list` (pages of at most 2, so that a reader of one page fails).
+- **The agent list sorted by creation.** `agents.list` with `sort: [{ key: "created_at", direction: "desc" }]`
+  returns the newest agents first (the default sort is `updated_at`), and each entry's `agent.createdAt` is an ISO
+  time; `filter.includeArchived` adds archived agents. The thread overview reads pages only until one holds an agent
+  older than it needs. Source: 0.18.2 `S/session.ts:388`, `:6369-6395`; 0.20.3
+  `S/agent/directory.ts:40-74`. VM: open. Fake: `agents.list` sorts by `createdAt` when asked.
+- **The settings page gets no navigation.** Paseo renders a plugin's settings screen with `theme`, `layout` and
+  `host` only; `navigation` (`openAgent`) reaches full screens, not the settings page. So the thread overview has no
+  button that opens an agent. Source: 0.20.3 `packages/app/src/plugins/settings/index.tsx:137`,
+  `packages/app/src/plugins/surface-screen.tsx:131-140`. VM: not needed.
 - **Internal helper agents have no workspace.** Paseo creates them with `workspaceId: undefined` and does not
   store them, so none can be in a run's workspace (also in 0.19.1). Source: `S/agent/agent-response-loop.ts:385-388`,
   `S/agent/agent-manager.ts:2520-2540`. VM: not needed.

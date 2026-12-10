@@ -59,7 +59,8 @@ diffs() { # from, to, file, paths...
 }
 plugin_api="packages/plugin/src"
 protocol="packages/protocol/src"
-host="packages/server/src/server/plugins packages/server/src/server/agent/agent-manager.ts"
+host="packages/server/src/server/plugins packages/server/src/server/agent/agent-manager.ts
+  packages/server/src/server/agent/directory.ts packages/app/src/plugins/settings"
 cli_schedule="packages/cli/src/commands/schedule packages/cli/src/output packages/server/src/server/session/schedule"
 schedule_service="packages/server/src/server/schedule"
 # (5) Security premises: Paseo's own statements (docs) and the code behind agent tools, MCP injection,
@@ -89,7 +90,7 @@ echo "diffs in $run (each with a .stat file: read the stat first, then only the 
 # Release notes and npm versions: data only.
 # hits.txt: changed lines in the diffs that name something Switchboard uses (SKILL.md "Surface").
 # Keep the pattern in step with that list.
-surface='agent\.turn\.after|finalize(Foreground|Stream)Turn|[Ll]ifecycle = |agent\.open\.before|PluginHook|PluginServerContext|PluginClientContext|PluginNotifications|PluginRpc|defineRpc|useRpc|PluginSettings|defineSettings|useSettings|Settings(Action|Card|Input|Row|Section|Select|State|Switch)|PluginSurfaceProps|PluginTheme|Modal|agents\.(ref|list|create)|setMetadata|\.send\(|archive|timeline|refetch|projects\.list|workspaces\.ref|providers\.snapshot|notifications|registerSettings|--cwd|--cron|--timezone|--provider|--mode|--expires-in|archive-on-finish|--name|schedule (create|ls|delete|inspect)|paseoTools|paseo-tool-policy|tools\.enabled|injectIntoAgents|unattended|always.?allow|sandbox|ignore-scripts|omit=dev'
+surface='agent\.turn\.after|finalize(Foreground|Stream)Turn|[Ll]ifecycle = |agent\.open\.before|PluginHook|PluginServerContext|PluginClientContext|PluginNotifications|PluginRpc|defineRpc|useRpc|PluginSettings|defineSettings|useSettings|Settings(Action|Card|Input|Row|Section|Select|State|Switch)|PluginSurfaceProps|PluginTheme|Modal|agents\.(ref|list|create)|includeArchived|created_?[aA]t|addSettingsScreen|setMetadata|\.send\(|archive|timeline|refetch|projects\.list|workspaces\.ref|providers\.snapshot|notifications|registerSettings|--cwd|--cron|--timezone|--provider|--mode|--expires-in|archive-on-finish|--name|schedule (create|ls|delete|inspect)|paseoTools|paseo-tool-policy|tools\.enabled|injectIntoAgents|unattended|always.?allow|sandbox|ignore-scripts|omit=dev'
 for f in "$run"/*.diff; do
   SURFACE=$surface awk -v d="$(basename "$f")" '
     /^\+\+\+ b\// { file = substr($0, 7); next }

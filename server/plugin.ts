@@ -10,6 +10,7 @@ import {
   scheduleNotesRpc,
   seenSchedulesRpc,
   setTokenRpc,
+  threadsRpc,
   tokenStatusRpc,
   type Lists,
   type PairNoteKind,
@@ -24,6 +25,7 @@ import { SCHEDULE_LABEL } from "./run-decision";
 import { createStage1 } from "./stage1";
 import { createStage2 } from "./stage2";
 import { openPrivateStore, privateDir, type PrivateStore } from "./store";
+import { readThreads } from "./threads";
 import { carriesScreenText, listenerStatusText, log, pairNoteText, rpcError, rpcText, stage2Text, type ScreenText } from "./texts";
 import { deleteOwnerSchedule } from "./writes";
 
@@ -155,6 +157,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // An invalid document has no rules the plugin can tell; the screen shows that the check failed.
     if (settings.state === "invalid") throw rpcError.rulesUnchecked();
     return { rules: pairNotes(settings.values.pairs, lists.value) };
+  });
+
+  rpc(threadsRpc, "agentsUnlisted", async (_input, { reads }) => {
+    if (store === null) throw rpcError.storeUnusable();
+    return { threads: await readThreads(reads, store.secret, now()) };
   });
 
   rpc(agentSchedulesRpc, "notAnswered", async (_input, { reads }) => {
