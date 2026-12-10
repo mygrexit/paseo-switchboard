@@ -3,7 +3,7 @@ import { Pressable, View } from "react-native";
 import { useRpc, useTranslation, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, Loading, ScrollView, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { threadsRpc, type ThreadRow } from "../shared/rpc";
-import { threadGroups, threadLegend, threadTexts, threadView, type ThreadSay } from "./draft";
+import { THREAD_FACTS, threadGroups, threadLegend, threadTexts, threadView, type ThreadSay } from "./draft";
 import { StatusPill } from "./visuals";
 
 /** The screen's ID: the sidebar row and the command center entry open it. */
@@ -74,15 +74,15 @@ export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
     <ScrollView contentContainerStyle={{ padding: 16 }}>
       <SettingsSection title={say("about.title")}>
         <SettingsCard>
-          <SettingsRow label={say("about.what")} />
-          <SettingsRow label={say("about.when")} />
+          <SettingsRow label={say("about.what", THREAD_FACTS)} />
+          <SettingsRow label={say("about.when", THREAD_FACTS)} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title={say("screen.open")}>
         <SettingsCard>
           {threads.state === "failed" ? <SettingsRow label={say("screen.unread")} error={threads.error} /> : null}
-          {none ? <SettingsRow label={say("about.none")} /> : null}
-          {threads.state === "read" && !none && groups.open.length === 0 ? <SettingsRow label={say("screen.noneOpen")} /> : null}
+          {none ? <SettingsRow label={say("about.none", THREAD_FACTS)} /> : null}
+          {threads.state === "read" && !none && groups.open.length === 0 ? <SettingsRow label={say("screen.noneOpen", THREAD_FACTS)} /> : null}
           {groups.open.map(renderRow)}
           <SettingsAction label={say("screen.readAgain")} actionLabel={say("screen.refresh")} onPress={refresh} />
         </SettingsCard>

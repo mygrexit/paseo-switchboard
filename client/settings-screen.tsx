@@ -11,7 +11,7 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
-import { pageTexts, scheduleDoubt, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
+import { THREAD_FACTS, pageTexts, scheduleDoubt, tidiedUp, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
 import { latest } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
@@ -95,10 +95,10 @@ function Schedules() {
         {(rows ?? []).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
-          const doubt = scheduleDoubt(row.recent, entry !== undefined || row.agent, t);
+          const doubt = scheduleDoubt(row.recent, tidiedUp(page.values, row), t);
           return (
             <SettingsCard key={row.id}>
-              <SettingsRow label={view.heading} hint={view.hint} error={doubt} />
+              <SettingsRow label={view.heading} hint={doubt === null ? view.hint : `${view.hint}\n${doubt}`} />
               {row.agent && entry === undefined ? null : (
                 <SettingsSwitch
                   label={t("row.tidy")}
@@ -162,7 +162,7 @@ function ThreadsNote() {
   return (
     <SettingsSection title={t("screen.notePart")}>
       <SettingsCard>
-        <SettingsRow label={title} hint={t("screen.where", { title })} />
+        <SettingsRow label={title} hint={t("screen.where", { title, ...THREAD_FACTS })} />
       </SettingsCard>
     </SettingsSection>
   );

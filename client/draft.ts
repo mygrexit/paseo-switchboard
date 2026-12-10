@@ -8,12 +8,13 @@ import {
   projectsWithSettings,
   RATE_LIMIT_MAX,
   sameProjectAllowed,
+  stage3Rules,
   type AgentScheduleRules,
   type PairRule,
   type Settings,
 } from "../shared/settings";
 import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
-import type { ScheduleListRow, ThreadRow } from "../shared/rpc";
+import { REPLY_LIMIT, THREAD_DAYS, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
 import type { Tone } from "./visuals";
 
 /**
@@ -327,6 +328,9 @@ export function pairRuleState(
   return { tone: "success", label: "Active", reason: null };
 }
 
+/** The thread limits the threads screen's texts name: the days a thread takes replies and how many. */
+export const THREAD_FACTS = { days: THREAD_DAYS, replies: REPLY_LIMIT };
+
 /** The threads screen's texts (GLOSSARY "Threads screen"), resolved in the Paseo app's language; English only. */
 export const threadTexts = defineTranslations({
   resources: {
@@ -336,9 +340,9 @@ export const threadTexts = defineTranslations({
         notePart: "Threads",
         where:
           'Each message between projects starts a thread. "{{title}}", at the foot of the sidebar or in the command ' +
-          "center, lists those of the last 7 days and opens their agents.",
+          "center, lists those of the last {{days}} days and opens their agents.",
         open: "Open threads",
-        noneOpen: "No open threads in the last 7 days.",
+        noneOpen: "No open threads in the last {{days}} days.",
         finished_one: "{{count}} finished thread",
         finished_other: "{{count}} finished threads",
         show: "Show",
@@ -376,15 +380,15 @@ export const threadTexts = defineTranslations({
         what:
           "A thread starts when an agent in one project sends a message to another project. Switchboard starts a new " +
           "agent there, in the project's root, with the provider, model and mode set for that pair of projects. It " +
-          "works on the message within that mode and may answer up to 5 times (replies left).",
+          "works on the message within that mode and may answer up to {{replies}} times (replies left).",
         when:
-          "Threads stay here for 7 days; after that they take no more replies. A thread's agent is archived once it " +
+          "Threads stay here for {{days}} days; after that they take no more replies. A thread's agent is archived once it " +
           "marks its reply done, when its pair has Archive when done on; otherwise it stays open until you archive it.",
         legend: "States",
         senders:
           'A thread\'s hint says "sender archived" or "sender gone" when the agent that sent the message is archived or ' +
           'no longer exists; replies to it are then dropped. "Sender unknown": it could not be read just now.',
-        none: "No threads in the last 7 days. One appears when an agent messages another project.",
+        none: "No threads in the last {{days}} days. One appears when an agent messages another project.",
       },
     },
   },
@@ -805,8 +809,8 @@ export const pageTexts = defineTranslations({
         needs:
           "Like messages, it is for projects that run apart: agents that share one user can already set up schedules " +
           "through Paseo's own tools. It needs Messages between projects, and you switch it on per project under " +
-          "Projects. Agents are not told about it on their own: when you ask one for a schedule, paste this part's " +
-          "README link (top right) into your message; the README leads to the request the agent sends.",
+          "Projects. Agents there learn at start how to set one up, only when you ask: ask one in your own words. " +
+          "An agent already open learns it once Paseo opens it again.",
         state: "State",
       },
       projects: {
@@ -859,11 +863,11 @@ export const pageTexts = defineTranslations({
           "here. Each new schedule sends you a push.",
         switchHint: "Off by default. Needs Messages between projects on.",
         cap: "Schedules at a time",
-        capHint: "How many schedules agents may have here at once; 3 by default.",
+        capHint: "How many schedules agents may have here at once; {{value}} by default.",
         interval: "Minimum interval in minutes",
-        intervalHint: "No two runs of a schedule closer than this; 30 by default.",
+        intervalHint: "No two runs of a schedule closer than this; {{value}} by default.",
         expiry: "Maximum expiry in days",
-        expiryHint: "Every schedule must end within this; 30 by default.",
+        expiryHint: "Every schedule must end within this; {{value}} by default.",
         noneApproved: "Nothing approved",
         noneApprovedHint: "Agents cannot set up schedules here until you approve a provider, model and mode.",
         modeHint: "What a run's agent may do on its own. There is no default here.",
@@ -885,7 +889,7 @@ export const pageTexts = defineTranslations({
         onTodo: "Switch it on above; the setup then appears below.",
         listener: "Listener running",
         listenerTodo: "Enter the listen address and port in the setup below and save.",
-        listenerUnread: "The listener status could not be read.",
+        listenerFails: "The saved address is not listening, for example because the port is in use; see the plugin log.",
         address: "Address for agents",
         addressDone: "Agents send to {{url}}.",
         addressTodo: "Enter the listen address and port, or an address for agents, in the setup below.",
@@ -908,6 +912,15 @@ export type PageSay = ReturnType<typeof useTranslation<(typeof pageTexts.resourc
 
 /** How many of the newest runs must all have reported before the page doubts the prompt knows silent. */
 const DOUBT_AFTER = 3;
+
+/**
+ * Whether Switchboard tidies up the schedule of `row` (GLOSSARY "Enabled schedule"): the owner switched it on, or it is
+ * an agent schedule of a project that allows schedules set by agents now.
+ */
+export function tidiedUp(values: Settings, row: ScheduleListRow): boolean {
+  if (values.schedules.some((s) => s.scheduleId === row.id)) return true;
+  return row.agent && row.project !== null && stage3Rules(values, row.project.id) !== null;
+}
 
 /**
  * A doubt about an enabled schedule from the results of its newest runs (`recent`, newest first), or null: archived
@@ -961,7 +974,15 @@ export function messagesChecklist(
     values.stage2Enabled
       ? { label: say("checklist.on"), state: "done", hint: "" }
       : { label: say("checklist.on"), state: "todo", hint: say("checklist.onTodo") },
-    known(reads.listener, say("checklist.listener"), (state) => state === "listening", say("checklist.listenerTodo"), say("checklist.listenerUnread")),
+    known(
+      reads.listener,
+      say("checklist.listener"),
+      (state) => state === "listening",
+      values.stage2Enabled && values.listenAddress !== null && values.listenPort !== null
+        ? say("checklist.listenerFails")
+        : say("checklist.listenerTodo"),
+      LISTENER_UNREAD,
+    ),
     url === null
       ? { label: say("checklist.address"), state: "todo", hint: say("checklist.addressTodo") }
       : { label: say("checklist.address"), state: "done", hint: say("checklist.addressDone", { url }) },

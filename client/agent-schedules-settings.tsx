@@ -3,6 +3,7 @@ import { useRpc, useTranslation } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, type AgentScheduleRow, type Lists } from "../shared/rpc";
 import {
+  AGENT_SCHEDULE_DEFAULTS,
   agentScheduleRules,
   enabledSchedule,
   type AgentScheduleRules,
@@ -114,9 +115,9 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
           disabled={page.saving}
           onValueChange={(enabled) => void saveRules((r) => ({ ...r, enabled }))}
         />
-        <DraftInput field={limitField(projectId, "cap")} label={say("rules.cap")} hint={say("rules.capHint")} />
-        <DraftInput field={limitField(projectId, "minIntervalMinutes")} label={say("rules.interval")} hint={say("rules.intervalHint")} />
-        <DraftInput field={limitField(projectId, "maxExpiryDays")} label={say("rules.expiry")} hint={say("rules.expiryHint")} />
+        <DraftInput field={limitField(projectId, "cap")} label={say("rules.cap")} hint={say("rules.capHint", { value: AGENT_SCHEDULE_DEFAULTS.cap })} />
+        <DraftInput field={limitField(projectId, "minIntervalMinutes")} label={say("rules.interval")} hint={say("rules.intervalHint", { value: AGENT_SCHEDULE_DEFAULTS.minIntervalMinutes })} />
+        <DraftInput field={limitField(projectId, "maxExpiryDays")} label={say("rules.expiry")} hint={say("rules.expiryHint", { value: AGENT_SCHEDULE_DEFAULTS.maxExpiryDays })} />
       </SettingsCard>
       <SectionSaveCard fields={limitFields(projectId)} />
       <SettingsCard>
