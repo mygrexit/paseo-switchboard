@@ -1,11 +1,12 @@
-import { useCallback, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "@getpaseo/plugin/client";
 import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { AgentScheduleList, ProjectRules, useAgentSchedules } from "./agent-schedules-settings";
-import { pageTexts, projectSummary, removeWaits, removedProjects, withoutProject } from "./draft";
+import { brokenRuleProjects, pageTexts, projectSummary, removeWaits, removedProjects, withoutProject } from "./draft";
 import { latest } from "./reads";
 import { ProjectPairs } from "./pairs-settings";
 import { SaveCard, usePage } from "./save";
+import { Notice, Prose } from "./visuals";
 
 const REMOVED_INFO =
   "Projects Paseo no longer lists that still have settings here: pair rules from or to them, a switch for messages " +
@@ -60,12 +61,14 @@ export function ProjectsSettings() {
   );
 
   const project = editing === null ? undefined : lists?.projects.find((p) => p.projectId === editing);
+  const notes = latest(page.reads.pairNotes);
+  const broken = useMemo(() => brokenRuleProjects(notes ?? []), [notes]);
 
   return (
     <>
       <SettingsSection title={say("projects.title")} info={say("projects.info")}>
         <SettingsCard>
-          <SettingsRow label={say("projects.what")} />
+          <Prose lines={[say("projects.what")]} theme={page.theme} />
           {error !== null ? (
             <SettingsAction label="Paseo's projects not read" error={error} actionLabel="Retry" onPress={refresh} />
           ) : lists === null ? (
@@ -74,16 +77,18 @@ export function ProjectsSettings() {
             <SettingsRow label="No projects" hint="Paseo lists no project." />
           ) : (
             lists.projects.map((p) => (
-              <SettingsAction
-                key={p.projectId}
-                label={p.name}
-                hint={projectSummary(values, p.projectId, projectName, recordedOf(p.projectId))}
-                actionLabel="Edit"
-                onPress={() => {
-                  setEditing(p.projectId);
-                  setOpen(true);
-                }}
-              />
+              <Fragment key={p.projectId}>
+                <SettingsAction
+                  label={p.name}
+                  hint={projectSummary(values, p.projectId, projectName, recordedOf(p.projectId))}
+                  actionLabel="Edit"
+                  onPress={() => {
+                    setEditing(p.projectId);
+                    setOpen(true);
+                  }}
+                />
+                {broken.has(p.projectId) ? <Notice text={say("projects.ruleBroken")} theme={page.theme} icon="CircleAlert" /> : null}
+              </Fragment>
             ))
           )}
           {lists !== null ? <SettingsAction label="Read Paseo's projects again" actionLabel="Refresh" onPress={refresh} /> : null}
