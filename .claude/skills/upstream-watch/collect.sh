@@ -65,7 +65,11 @@ host="packages/server/src/server/plugins packages/server/src/server/agent/agent-
   packages/server/src/server/agent/providers/claude/agent.ts packages/server/src/server/session.ts
   packages/client/src/daemon-client-core.ts
   packages/server/src/server/agent/directory.ts packages/server/src/server/agent/idle-runtime-cleanup
-  packages/server/src/server/agent/agent-projections.ts packages/app/src/plugins/settings"
+  packages/server/src/server/agent/agent-projections.ts packages/app/src/plugins/settings
+  packages/app/src/plugins/surface-screen.tsx packages/app/src/components/left-sidebar.tsx
+  packages/app/src/plugins/registry.ts packages/app/src/i18n/locales.ts packages/app/src/plugins/host-navigation.ts
+  packages/app/src/plugins/host-navigation-model.ts packages/app/src/plugins/sidebar-items
+  packages/app/src/plugins/command-center"
 cli_schedule="packages/cli/src/commands/schedule packages/cli/src/output packages/server/src/server/session/schedule"
 schedule_service="packages/server/src/server/schedule"
 # (5) Security premises: Paseo's own statements (docs) and the code behind agent tools, MCP injection,
@@ -95,7 +99,7 @@ echo "diffs in $run (each with a .stat file: read the stat first, then only the 
 # Release notes and npm versions: data only.
 # hits.txt: changed lines in the diffs that name something Switchboard uses (SKILL.md "Surface").
 # Keep the pattern in step with that list.
-surface='agent\.turn\.after|[Aa]ppendSystemPrompt|InstructionSnapshots|findWorkspace|projectKey|finalize(Foreground|Stream)Turn|[Ll]ifecycle = |agent\.open\.before|PluginHook|PluginServerContext|PluginClientContext|PluginNotifications|PluginRpc|defineRpc|useRpc|PluginSettings|defineSettings|useSettings|Settings(Action|Card|Input|Row|Section|Select|State|Switch)|PluginSurfaceProps|PluginTheme|Modal|agents\.(ref|list|create)|includeArchived|"created_at"|idleRuntimeCleanup|IDLE_PERIOD|lastStatus|addSettingsScreen|prepareAgentMessage|provisionalTitle|setMetadata|\.send\(|archive|timeline|refetch|projects\.list|workspaces\.ref|providers\.snapshot|notifications|registerSettings|--cwd|--cron|--timezone|--provider|--mode|--expires-in|archive-on-finish|--name|schedule (create|ls|delete|inspect)|paseoTools|paseo-tool-policy|tools\.enabled|injectIntoAgents|unattended|always.?allow|sandbox|ignore-scripts|omit=dev'
+surface='agent\.turn\.after|[Aa]ppendSystemPrompt|InstructionSnapshots|findWorkspace|projectKey|finalize(Foreground|Stream)Turn|[Ll]ifecycle = |agent\.open\.before|PluginHook|PluginServerContext|PluginClientContext|PluginNotifications|PluginRpc|defineRpc|useRpc|PluginSettings|defineSettings|useSettings|Settings(Action|Card|Input|Row|Section|Select|State|Switch)|PluginSurfaceProps|PluginTheme|Modal|agents\.(ref|list|create)|includeArchived|"created_at"|idleRuntimeCleanup|IDLE_PERIOD|lastStatus|addSettingsScreen|addScreen|PluginScreenProps|PluginSidebarItemProps|openAgent|openScreen|PluginNavigableHostProps|PluginHostNavigation|addSidebarFooterItem|SidebarRow|addCommandCenterItem|defineTranslations|useTranslation|SUPPORTED_LANGUAGES|localeSource|SidebarViewSlot|prepareAgentMessage|provisionalTitle|setMetadata|\.send\(|archive|timeline|refetch|projects\.list|workspaces\.ref|providers\.snapshot|notifications|registerSettings|--cwd|--cron|--timezone|--provider|--mode|--expires-in|archive-on-finish|--name|schedule (create|ls|delete|inspect)|paseoTools|paseo-tool-policy|tools\.enabled|injectIntoAgents|unattended|always.?allow|sandbox|ignore-scripts|omit=dev'
 for f in "$run"/*.diff; do
   SURFACE=$surface awk -v d="$(basename "$f")" '
     /^\+\+\+ b\// { file = substr($0, 7); next }
