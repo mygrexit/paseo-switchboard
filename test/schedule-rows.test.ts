@@ -182,7 +182,7 @@ test("a doubt when the last run of an enabled schedule failed", () => {
   assert.equal(scheduleDoubt(["error"], false, say), null);
 });
 
-test("the overview counts the enabled schedules the page has a question about", () => {
+test("the overview counts the enabled schedules the page has a doubt about", () => {
   type Settings = Parameters<typeof doubtedSchedules>[0];
   const values: Settings = {
     schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }],

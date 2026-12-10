@@ -100,7 +100,7 @@ see where it stands) or **Failed** (its last turn failed). Where the app offers 
 thread is finished once its agent is archived (Archived) or rests after saying it is done (Done); finished threads sit
 behind **Show**, with their number. An agent that Paseo closed after an hour without work counts as Idle or Done, not as
 Failed. The screen starts with what a thread is and ends with a legend of the states; each state is a word with an icon
-on a pill in Paseo's status colours (GLOSSARY "Status pill"), so the color only repeats it. The hint adds "marked done"
+on a pill in Paseo's theme colours (GLOSSARY "Status pill"), so the color only repeats it. The hint adds "marked done"
 when the agent said it is done but works again or failed since, and how the sending agent is (archived, gone, unknown)
 unless it is still open. The screen never shows a message or a reply. It is read when it opens and on **Refresh**
 (coming back to it from an agent shows the list as it was read); when Paseo's agent list cannot be read completely, it

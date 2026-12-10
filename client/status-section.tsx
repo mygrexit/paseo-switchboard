@@ -7,7 +7,7 @@ import type { ListenerStatusResult as ListenerStatus, Read, ScheduleList } from 
 import { SaveCard, usePage } from "./save";
 import { Prose, StatusPill, type Tone } from "./visuals";
 
-/** A task's row: off, working, needing attention, or checking while a read it needs is under way. */
+/** A task's row: off, on, a doubt below, needing attention, or checking while a read it needs is under way. */
 interface TaskStatus {
   status: "off" | "working" | "doubt" | "problem" | "checking";
   reason: string;
