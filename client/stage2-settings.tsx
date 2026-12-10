@@ -30,6 +30,10 @@ const STAGE3_SENTENCE =
 
 const SETUP_HINT = "Listen address, listen port, service token and requests per hour.";
 
+const AGENT_ADDRESS_HINT =
+  "The address agents send their requests to through Agent Vault, as Switchboard tells them. Empty means the " +
+  "listen address and port; set it when Agent Vault reaches the listener under another address.";
+
 const ADDRESS_HINT =
   "The IP address of one interface on this host, where Agent Vault reaches the plugin. Not 0.0.0.0 or ::. " +
   "Requests arrive as plain HTTP with the service token and the agent's badge: use 127.0.0.1 when Agent Vault's " +
@@ -202,6 +206,7 @@ export function Stage2Settings() {
             <SettingsCard>
               <DraftInput field="listenAddress" label="Listen address" hint={ADDRESS_HINT} placeholder="for example 100.64.0.1" />
               <DraftInput field="listenPort" label="Listen port" placeholder="for example 8787" />
+              <DraftInput field="agentAddress" label="Address for agents" hint={AGENT_ADDRESS_HINT} placeholder="http://<listen address>:<port>" />
             </SettingsCard>
             <SettingsCard>
               <DraftInput field="rateLimitPerHour" label="Requests per hour" hint={RATE_HINT} placeholder="6" />

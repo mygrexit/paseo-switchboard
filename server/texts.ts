@@ -165,6 +165,8 @@ export const stage2Text = {
   tokenSet: `${PREFIX} a new service token was set`,
   settingsInvalid: `${PREFIX} the settings document is invalid, stage 2 is off; fix it in the plugin settings`,
   settingsUnread: `${PREFIX} the settings could not be read, stage 2 is off until the next settings change`,
+  instructionsUnread: (agentId: string, error: unknown) =>
+    `${PREFIX} agent ${agentId} opens without instructions, they could not be read: ${failureOf(error)}`,
 };
 
 /** Archive when done: what became of a message agent whose turn ended; `reason` is one of its fixed words. */
@@ -523,6 +525,27 @@ export const messageText = {
     ].join("\n");
   },
 };
+
+/**
+ * The agent instructions (GLOSSARY "Agent instructions"): one line to message the `targets` when there are
+ * any, one line to reply when the project is a target, and the line on sending and the answers. They name
+ * the variables that hold the badge and the proxy, never a value.
+ */
+export function instructionsText(url: string, targets: readonly string[], replies: boolean): string {
+  return [
+    ...(targets.length > 0
+      ? [
+          "Switchboard: only when the user asks, you may message an agent in another Paseo project: " +
+            `POST ${url}/message {"to": "<project>", "text": "…"}. Projects: ${targets.map(oneLine).join(", ")}.`,
+        ]
+      : []),
+    ...(replies
+      ? [`Switchboard: a message from another project may start you; answer with POST ${url}/reply {"text": "…"} and add "done": true to your last answer.`]
+      : []),
+    "Send through the proxy in $AGENT_VAULT_PROXY with headers X-Switchboard-Agent: $PASEO_AGENT_ID and " +
+      "X-Switchboard-Badge: $SWITCHBOARD_BADGE. Answers: 202 accepted, 404 refused, 400 or 413 bad body, 429 too many.",
+  ].join("\n");
+}
 
 /**
  * The text of a reply as the origin agent gets it: the fixed framing naming the replying project and
