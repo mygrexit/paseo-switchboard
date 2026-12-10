@@ -313,7 +313,7 @@ export async function sendMessage(ctx: RequestContext, to: unknown, made: MadeAg
   if (!decided.ok) return decided;
   const { agentId } = made;
   try {
-    const prompt = messageText.prompt(ctx.sender.projectName, nonceFor(text), text);
+    const prompt = messageText.prompt(ctx.sender.projectName, nonceFor(text), text, decided.rule.archiveWhenDone === true);
     const late = () => archiveLate(ctx, agentId, requestText.lateSend);
     await timedWrite(ctx.paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: "queue" }), ctx.limits.paseoCallMs, late);
     return null;
@@ -347,15 +347,18 @@ export async function discardMessageAgent(ctx: RequestContext, agentId: string, 
 
 /**
  * Counts a reply in the replying agent's thread record, sealed again for the same agent, before
- * anything is sent: a failure after the count costs a reply but can never let a sixth one through.
+ * anything is sent: a failure after the count costs a reply but can never let a sixth one through. A reply
+ * that says `done` marks the record done (GLOSSARY "Archive when done"); a record once done stays done.
  */
 export async function countReply(
   ctx: RequestContext,
+  done: boolean,
 ): Promise<({ ok: true; counted: ThreadRecord; origin: AgentNow } | Refusal) & { thread: string | null }> {
   const decided = await decideReply(ctx, null);
   if (!decided.ok) return decided;
   const thread = ctx.sender.agentId;
-  const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1 });
+  const marked = done ? { done: true as const } : {};
+  const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1, ...marked });
   try {
     await timedWrite(ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }), ctx.limits.paseoCallMs, "stays-counted");
   } catch (error) {

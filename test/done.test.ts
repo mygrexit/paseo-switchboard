@@ -43,61 +43,114 @@ async function ready(t: TestContext, rule: Record<string, unknown> = { archiveWh
     assert.equal(answer.status, 202);
     return JSON.parse(answer.body).thread;
   };
-  const reply = async (agentId: string) => {
-    const answer = await send(port, { path: "/reply", headers: headers(agentId), body: JSON.stringify({ text: "The invoice is fine." }) });
+  const reply = async (agentId: string, extra: Record<string, unknown> = {}) => {
+    const body = JSON.stringify({ text: "The invoice is fine.", ...extra });
+    const answer = await send(port, { path: "/reply", headers: headers(agentId), body });
     assert.equal(answer.status, 202);
+  };
+  /** A message agent that replied and marked its work done. */
+  const doneThread = async (): Promise<string> => {
+    const holder = await thread();
+    await reply(holder, { done: true });
+    return holder;
   };
   /** Paseo ends a turn of `agentId` with `outcome`, as the agent is now. */
   const turnEnds = (agentId: string, outcome: unknown = { kind: "completed" }) =>
     host.fire("agent.turn.after", turnAfter(host.agents.get(agentId)!, { outcome }));
-  return { host, settings, thread, reply, turnEnds };
+  return { host, settings, port, headers, thread, reply, doneThread, turnEnds };
 }
 
 const archived = (host: Host) => host.ops("agent.archive").map((c) => c.id);
 
-test("with the pair's switch on, a message agent whose turn completed after its reply is archived", async (t) => {
+test("with the pair's switch on, a message agent whose turn completed after a reply marked done is archived", async (t) => {
   const { host, thread, reply, turnEnds } = await ready(t);
   const holder = await thread();
-  await reply(holder);
+  await reply(holder, { done: true });
   await turnEnds(holder);
   assert.deepEqual(archived(host), [holder]);
   assert.ok(host.agents.get(holder)!.archivedAt, "archived in Paseo");
 });
 
-test("with the pair's switch on, a message agent whose turn completed without a reply is archived too", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
+test("a message agent that has not marked its work done stays open: no reply, a plain reply, or done false", async (t) => {
+  const { host, thread, reply, turnEnds } = await ready(t);
   const holder = await thread();
+  await turnEnds(holder);
+  await reply(holder);
+  await turnEnds(holder);
+  await reply(holder, { done: false });
+  await turnEnds(holder);
+  assert.deepEqual(archived(host), []);
+  // Marked done later, its next completed turn archives it.
+  await reply(holder, { done: true });
   await turnEnds(holder);
   assert.deepEqual(archived(host), [holder]);
 });
 
-test("the switch is off by default: a message agent whose turn completed stays open", async (t) => {
-  const { host, thread, reply, turnEnds } = await ready(t, {});
+test("done is kept in the sealed thread record and stays set: a later plain reply does not clear it", async (t) => {
+  const { host, thread, reply, turnEnds } = await ready(t);
   const holder = await thread();
+  await reply(holder, { done: true });
+  assert.equal((host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>).done, true);
   await reply(holder);
+  assert.equal((host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>).done, true);
+  await turnEnds(holder);
+  assert.deepEqual(archived(host), [holder]);
+});
+
+test("done set in the record by anyone but the plugin does not verify, and the agent stays open", async (t) => {
+  const { host, thread, turnEnds } = await ready(t);
+  const holder = await thread();
+  const record = host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>;
+  host.agents.get(holder)!.metadata[RECORD] = { ...record, done: true } as never;
+  await turnEnds(holder);
+  assert.deepEqual(archived(host), []);
+});
+
+test("a reply whose done is not true or false gets 400 and uses up nothing", async (t) => {
+  const { host, port, headers, thread } = await ready(t);
+  const holder = await thread();
+  for (const done of ["yes", 1, null, {}]) {
+    const answer = await send(port, { path: "/reply", headers: headers(holder), body: JSON.stringify({ text: "Fine.", done }) });
+    assert.equal(answer.status, 400, JSON.stringify(done));
+  }
+  assert.equal((host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>).replies, 0);
+});
+
+test("the message tells the started agent about done only while its pair's switch is on", async (t) => {
+  for (const [rule, mentioned] of [[{ archiveWhenDone: true }, true], [{}, false]] as const) {
+    const { host, thread } = await ready(t, rule);
+    await thread();
+    const prompt = (host.ops("agent.send").at(-1)!.arg as { text: string }).text;
+    assert.equal(prompt.includes('"done": true'), mentioned, prompt);
+  }
+});
+
+test("the switch is off by default: a message agent whose work is done stays open", async (t) => {
+  const { host, doneThread, turnEnds } = await ready(t, {});
+  const holder = await doneThread();
   await turnEnds(holder);
   assert.deepEqual(archived(host), []);
 });
 
 test("a switch that is not true counts as off and keeps the rest of the settings valid", async (t) => {
-  const { host, thread, turnEnds } = await ready(t, { archiveWhenDone: "yes" });
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t, { archiveWhenDone: "yes" });
+  const holder = await doneThread();
   await turnEnds(holder);
   assert.deepEqual(archived(host), []);
   assert.equal(host.agents.get(holder)!.metadata[RECORD] !== undefined, true, "the message was still delivered");
 });
 
 test("a turn that failed or was canceled leaves the message agent open for the owner to see", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   await turnEnds(holder, { kind: "failed", error: { message: "provider error" } });
   await turnEnds(holder, { kind: "canceled", reason: "user" });
   assert.deepEqual(archived(host), []);
 });
 
 test("only an agent whose thread record verifies is archived: no record, an edited or a copied one keep it open", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   const original = structuredClone(host.agents.get(holder)!.metadata[RECORD]) as Record<string, unknown>;
   // agent-2 is in Beta and holds no record.
   await turnEnds("agent-2");
@@ -111,8 +164,8 @@ test("only an agent whose thread record verifies is archived: no record, an edit
 });
 
 test("the agent is read again when the turn ends: a record removed since the event's snapshot keeps it open", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   const event = turnAfter(host.agents.get(holder)!);
   host.agents.get(holder)!.metadata[RECORD] = null as never;
   await host.fire("agent.turn.after", event);
@@ -121,17 +174,17 @@ test("the agent is read again when the turn ends: a record removed since the eve
 });
 
 test("a message agent placed outside its thread's target project is not archived", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   addAgent(host, holder, { id: GAMMA.projectId, name: GAMMA.name }, { metadata: host.agents.get(holder)!.metadata });
   await turnEnds(holder);
   assert.deepEqual(archived(host), []);
 });
 
 test("with stage 2 off, or the pair no longer allowed, a message agent whose turn completed stays open", async (t) => {
-  const { host, settings, thread, turnEnds } = await ready(t);
-  const first = await thread();
-  const second = await thread();
+  const { host, settings, doneThread, turnEnds } = await ready(t);
+  const first = await doneThread();
+  const second = await doneThread();
   await host.setSettings({ ...settings, stage2Enabled: false });
   await turnEnds(first);
   await host.setSettings({ ...settings, pairs: [] });
@@ -140,8 +193,8 @@ test("with stage 2 off, or the pair no longer allowed, a message agent whose tur
 });
 
 test("an archived message agent is not archived again", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   host.agents.get(holder)!.archivedAt = "2026-12-05T10:00:00.000Z";
   await turnEnds(holder);
   assert.deepEqual(archived(host), []);
@@ -150,9 +203,8 @@ test("an archived message agent is not archived again", async (t) => {
 test("a message agent whose next turn already runs when it is read again stays open", async (t) => {
   // A message the owner or a delivery queued behind the turn starts the next one before Switchboard reads
   // the agent; archiving it then would end that turn.
-  const { host, thread, reply, turnEnds } = await ready(t);
-  const holder = await thread();
-  await reply(holder);
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   const event = turnAfter(host.agents.get(holder)!);
   host.agents.get(holder)!.running = true;
   await host.fire("agent.turn.after", event);
@@ -163,8 +215,8 @@ test("a message agent whose next turn already runs when it is read again stays o
 });
 
 test("an agent read that fails keeps the message agent open and logs the error", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   const before = host.logs.length;
   host.fail.refresh = Object.assign(new Error("refresh failed"), { code: "ECONNRESET" });
   await turnEnds(holder);
@@ -177,8 +229,8 @@ test("an agent read that fails keeps the message agent open and logs the error",
 });
 
 test("a settings read that fails keeps the message agent open", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   host.fail.settingsRead = true;
   await turnEnds(holder);
   host.fail.settingsRead = false;
@@ -186,8 +238,8 @@ test("a settings read that fails keeps the message agent open", async (t) => {
 });
 
 test("one log line for a message agent archived when done, none for an agent that is no message agent", async (t) => {
-  const { host, thread, turnEnds } = await ready(t);
-  const holder = await thread();
+  const { host, doneThread, turnEnds } = await ready(t);
+  const holder = await doneThread();
   const before = host.logs.length;
   await turnEnds("agent-2");
   assert.deepEqual(host.logs.slice(before), [], "no line for an agent without a thread record");

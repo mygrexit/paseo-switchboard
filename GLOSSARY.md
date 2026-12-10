@@ -196,14 +196,15 @@ _Avoid_: reply framing, marker (for a delimiter; the one exception is the fixed 
 between the markers as data.", which agents already receive)
 
 **Thread record**:
-The metadata entry `switchboard/thread` on a message agent: `{ v: 1, fromAgent, fromProject, toProject,
-created, replies, mac }`, where `fromAgent` is the origin agent and `created` the decision time of the
-record's first write. `mac`
-is HMAC-SHA256 with the secret over the JSON array `[v, holder, fromAgent, fromProject, toProject, created,
-replies]`, hex, where `holder` is the ID of the agent the record sits on (not stored in the record). A record
-edited, or copied to another agent, does not verify. It is written after the agent was created and its placement
-checked, not with the create call. For each accepted reply, before the reply is sent, `replies` goes up by one and
-the record is sealed again for the same holder.
+The metadata entry `switchboard/thread` on a message agent: `{ v: 1, fromAgent, fromProject, toProject, created,
+replies, done?, mac }`, where `fromAgent` is the origin agent, `created` the decision time of the record's first write,
+and `done` is absent or `true`. `mac` is HMAC-SHA256 with the secret over the JSON array `[v, holder, fromAgent,
+fromProject, toProject, created, replies]`, with `true` appended once `done` is set, hex, where `holder` is the ID of
+the agent the record sits on (not stored in the record). A record edited, or copied to another agent, does not verify;
+neither does one whose `done` was added or removed by anyone but the plugin. It is written after the agent was created
+and its placement checked, not with the create call. For each accepted reply, before the reply is sent, `replies` goes
+up by one, `done` is set when the reply says `"done": true` (and stays set), and the record is sealed again for the same
+holder.
 
 **Reply**:
 `POST /reply { text }` from the holder of a thread record. It is accepted only while the record verifies for the
@@ -216,14 +217,15 @@ exact ID, the reply is counted and dropped and the answer is still `202`.
 
 **Archive when done**:
 A pair rule's switch `archiveWhenDone`, off by default; only the value `true` counts, any other value is off and leaves
-the rest of the settings valid. While on, a message agent of that pair is archived once a turn of it completed, after
-its reply or without one. It is decided when Paseo reports the turn's end: the agent read again must be open and idle (a
-next turn already running keeps it open), hold a thread record that verifies for it and be placed in the record's
+the rest of the settings valid. While on, a message agent of that pair is archived once its thread record is done (a
+reply of it said `"done": true`) and a turn of it then completed; the message tells the agent about `done` only while
+the switch is on. It is decided when Paseo reports the turn's end: the agent read again must be open and idle (a next
+turn already running keeps it open), hold a thread record that verifies for it, is done and is placed in the record's
 `toProject`; then the settings, read last: stage 2 on, the pair allowed by its one rule, and that rule's switch on. An
-agent whose snapshot in Paseo's report holds no such record is not read at all. A failed or canceled turn leaves the
-agent open. The archive keeps the thread record: an agent the owner opens again may still reply within the thread's
-limits, and its next completed turn archives it again. Accepted: a message queued behind the turn that starts the next
-one between that read and the archive is ended by the archive (the window is one Paseo call).
+agent whose snapshot in Paseo's report holds no verifying record is not read at all. Without `done`, and after a failed
+or canceled turn, the agent stays open. The archive keeps the thread record: an agent the owner opens again may still
+reply within the thread's limits, and its next completed turn archives it again. Accepted: a message queued behind the
+turn that starts the next one between that read and the archive is ended by the archive (the window is one Paseo call).
 
 ### Stage 3: agent schedules
 
