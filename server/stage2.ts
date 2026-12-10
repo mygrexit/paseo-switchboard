@@ -83,20 +83,20 @@ export function createStage2(deps: Stage2Deps) {
    * listener status that says why.
    */
   async function wanted(): Promise<
-    ({ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }) & { anyPairs?: boolean }
+    ({ enabled: boolean; target: ListenTarget } | { enabled: boolean; target: null; status: ListenerStatus }) & { anyPairs: boolean }
   > {
     // A read that fails or runs over the limit counts as an invalid document; a late result is ignored.
     const state = await deps.reads.settings();
     if (state.state === "unread") {
       log(stage2Text.settingsUnread);
-      return { enabled: false, target: null, status: notListening("settings-unread") };
+      return { enabled: false, target: null, status: notListening("settings-unread"), anyPairs: false };
     }
     if (state.state === "invalid") {
       log(stage2Text.settingsInvalid);
-      return { enabled: false, target: null, status: notListening("settings-invalid") };
+      return { enabled: false, target: null, status: notListening("settings-invalid"), anyPairs: false };
     }
-    if (!state.values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" } };
-    if (store === null) return { enabled: false, target: null, status: notListening("store-refused") };
+    if (!state.values.stage2Enabled) return { enabled: false, target: null, status: { state: "off" }, anyPairs: false };
+    if (store === null) return { enabled: false, target: null, status: notListening("store-refused"), anyPairs: false };
     const anyPairs = state.values.pairs.length > 0;
     const target = listenTarget(state.values.listenAddress, state.values.listenPort);
     if (typeof target === "string") {
@@ -114,7 +114,7 @@ export function createStage2(deps: Stage2Deps) {
         const next = await wanted();
         if (stopped) return;
         enabled = next.enabled;
-        anyPairs = next.anyPairs === true;
+        anyPairs = next.anyPairs;
         const moved: ListenerStatus = (await listener?.moveTo(next.target)) ?? { state: "off" };
         status = next.target === null ? next.status : moved;
       })

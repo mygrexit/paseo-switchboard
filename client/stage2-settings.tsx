@@ -28,7 +28,7 @@ const STAGE2_SENTENCE = "Agents message agents of other projects and get replies
 const STAGE3_SENTENCE =
   "Agents create schedules for their own project, within the rules you set per project; it needs stage 2.";
 
-const SETUP_HINT = "Listen address, listen port, service token and requests per hour.";
+const SETUP_HINT = "Listen address, listen port, address for agents, service token and requests per hour.";
 
 const AGENT_ADDRESS_HINT =
   "The address agents send their requests to through Agent Vault, as Switchboard tells them. Empty means the " +

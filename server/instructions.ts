@@ -4,13 +4,19 @@
 // (pairs changed since the agent opened) costs a 404 at most.
 import { agentUrl, pairRule, type Settings } from "../shared/settings";
 import type { PaseoProject, Reads } from "./reads";
-import { instructionsText } from "./texts";
+import { instructionsText, oneLine } from "./texts";
+
+/** The longest target name the text names; a longer one is left out. */
+const NAME_MAX = 100;
+
+/** Whether the text can name `name` as a request must give it: not blank, on one line, at most `NAME_MAX` long. */
+const nameable = (name: string): boolean => name.trim() !== "" && oneLine(name) === name && name.length <= NAME_MAX;
 
 /**
  * The text for an agent in `projectId` under `values`, or null: stage 2 on, an address for agents that
  * counts, and at least one allowed pair rule from or to the project. The targets are the projects of the
  * allowed rules from it, by the name Paseo lists, in name order; a name Paseo lists for more than one
- * project is left out, since a message to it is refused.
+ * project is left out, since a message to it is refused, and so is one the text cannot name as it is.
  */
 export function instructionsFor(values: Settings, projectId: string, projects: readonly PaseoProject[]): string | null {
   if (!values.stage2Enabled) return null;
@@ -23,7 +29,7 @@ export function instructionsFor(values: Settings, projectId: string, projects: r
   const targets = allowed
     .filter((rule) => rule.fromProject === projectId)
     .map((rule) => projects.find((p) => p.projectId === rule.toProject)?.projectDisplayName)
-    .filter((name): name is string => name !== undefined && name.trim() !== "" && names.get(name) === 1)
+    .filter((name): name is string => name !== undefined && nameable(name) && names.get(name) === 1)
     .sort((a, b) => a.localeCompare(b));
   if (targets.length === 0 && !replies) return null;
   return instructionsText(url, targets, replies);

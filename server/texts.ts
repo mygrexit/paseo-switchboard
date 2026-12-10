@@ -528,7 +528,8 @@ export const messageText = {
 
 /**
  * The agent instructions (GLOSSARY "Agent instructions"): one line to message the `targets` when there are
- * any, one line to reply when the project is a target, and the line on sending and the answers. They name
+ * any (names the caller checked to be on one line), one line to reply when the project is a target, and the
+ * line on sending and the answers. They name
  * the variables that hold the badge and the proxy, never a value.
  */
 export function instructionsText(url: string, targets: readonly string[], replies: boolean): string {
@@ -536,7 +537,7 @@ export function instructionsText(url: string, targets: readonly string[], replie
     ...(targets.length > 0
       ? [
           "Switchboard: only when the user asks, you may message an agent in another Paseo project: " +
-            `POST ${url}/message {"to": "<project>", "text": "…"}. Projects: ${targets.map(oneLine).join(", ")}.`,
+            `POST ${url}/message {"to": "<project>", "text": "…"}. Projects: ${targets.join(", ")}.`,
         ]
       : []),
     ...(replies
