@@ -83,7 +83,7 @@ function Schedules() {
         <SettingsCard>
           <Prose lines={[t("section.what")]} theme={page.theme} />
           <Prose title={t("section.silentLabel")} lines={[t("section.silentNote")]} theme={page.theme}>
-            <Example text={t("section.silentExample")} theme={page.theme} />
+            <Example text={example} theme={page.theme} />
           </Prose>
           <SettingsAction label={t("section.copyLabel")} actionLabel={t("section.copy")} onPress={copyExample} />
           <Prose title={t("section.archiveLabel")} lines={[t("section.archiveNote")]} theme={page.theme} />
