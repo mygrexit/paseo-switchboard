@@ -9,6 +9,9 @@ import { StatusPill } from "./visuals";
 /** The screen's ID: the sidebar row and the command center entry open it. */
 export const THREADS_SCREEN = "threads";
 
+/** The Lucide icon of the screen's entries. */
+export const THREADS_ICON = "Radio";
+
 type Threads = { state: "reading" } | { state: "read"; rows: ThreadRow[] } | { state: "failed"; error: string };
 
 /** The threads of the last 7 days, read on mount and on `refresh`. A failed read shows no rows. */
@@ -34,7 +37,7 @@ function useThreads(): { threads: Threads; refresh(): void } {
   return { threads, refresh };
 }
 
-/** One thread: title, projects and hint, the state's pill, and, where the app offers it, a press that opens its agent. */
+/** One thread: title, projects, hint and the state's pill; where the app offers it, a press opens its agent. */
 function ThreadItem({ row, now, say, theme, navigation }: { row: ThreadRow; now: Date; say: ThreadSay } & Pick<PluginScreenProps, "theme" | "navigation">) {
   const view = threadView(row, now, say);
   const item = (
@@ -65,14 +68,14 @@ export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
   if (threads.state === "reading") return <Loading />;
   const now = new Date();
   const groups = threadGroups(threads.state === "read" ? threads.rows : []);
-  const item = (row: ThreadRow) => <ThreadItem key={row.agentId} row={row} now={now} say={say} theme={theme} navigation={navigation} />;
+  const renderRow = (row: ThreadRow) => <ThreadItem key={row.agentId} row={row} now={now} say={say} theme={theme} navigation={navigation} />;
   return (
     <ScrollView contentContainerStyle={{ padding: 16 }}>
       <SettingsSection title={say("screen.open")}>
         <SettingsCard>
           {threads.state === "failed" ? <SettingsRow label={say("screen.unread")} error={threads.error} /> : null}
           {threads.state === "read" && groups.open.length === 0 ? <SettingsRow label={say("screen.noneOpen")} /> : null}
-          {groups.open.map(item)}
+          {groups.open.map(renderRow)}
           <SettingsAction label={say("screen.readAgain")} actionLabel={say("screen.refresh")} onPress={refresh} />
         </SettingsCard>
       </SettingsSection>
@@ -84,7 +87,7 @@ export function ThreadsScreen({ theme, navigation }: PluginScreenProps) {
               actionLabel={showFinished ? say("screen.hide") : say("screen.show")}
               onPress={() => setShowFinished((shown) => !shown)}
             />
-            {showFinished ? groups.finished.map(item) : null}
+            {showFinished ? groups.finished.map(renderRow) : null}
           </SettingsCard>
         </SettingsSection>
       ) : null}

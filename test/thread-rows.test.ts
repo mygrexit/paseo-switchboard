@@ -28,18 +28,20 @@ function sayIn(locale: string): ThreadSay {
 }
 const say = sayIn("en");
 
-test("open threads come first, those in error first and then newest first; archived or done ones are finished", () => {
+test("open threads first, those in error first and then newest first; archived or done and at rest are finished", () => {
   const rows = [
     { ...ROW, agentId: "old-waiting", created: "2026-12-04T10:00:00.000Z" },
     { ...ROW, agentId: "new-working", state: "working" as const, created: "2026-12-05T12:00:00.000Z" },
     { ...ROW, agentId: "old-error", state: "error" as const, created: "2026-12-03T10:00:00.000Z" },
     { ...ROW, agentId: "archived", state: "archived" as const },
     { ...ROW, agentId: "done", state: "done" as const, done: true },
-    { ...ROW, agentId: "done-but-running", state: "working" as const, done: true },
+    // Marked done, but its agent works again or failed since: still open.
+    { ...ROW, agentId: "done-but-running", state: "working" as const, done: true, created: "2026-12-05T11:00:00.000Z" },
+    { ...ROW, agentId: "done-but-error", state: "error" as const, done: true, created: "2026-12-05T11:30:00.000Z" },
   ];
   const groups = threadGroups(rows);
-  assert.deepEqual(groups.open.map((r) => r.agentId), ["old-error", "new-working", "old-waiting"]);
-  assert.deepEqual(groups.finished.map((r) => r.agentId), ["archived", "done", "done-but-running"]);
+  assert.deepEqual(groups.open.map((r) => r.agentId), ["done-but-error", "old-error", "new-working", "done-but-running", "old-waiting"]);
+  assert.deepEqual(groups.finished.map((r) => r.agentId), ["archived", "done"]);
 });
 
 test("a row: the title, both projects by name or ID, and the pill per state", () => {

@@ -189,8 +189,9 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   between the sidebar's header and footer: header rows (`addSidebarHeaderItem`) and footer rows
   (`addSidebarFooterItem`) still show. A row gets `openScreen`, and so does a global command center entry
   (`addCommandCenterItem`). Source: 0.18.2 `packages/app/src/components/left-sidebar.tsx:653-686`, `:549-561`,
-  `public-docs/plugins/sidebar-views.md`, `NM/plugin/dist/client/contracts.d.ts` (`PluginSidebarItemProps`,
-  `PluginCommandCapabilities`). VM: open.
+  `public-docs/plugins/sidebar-views.md`, `packages/plugin/src/client/contracts.ts` (`PluginSidebarItemProps`,
+  `PluginCommandCapabilities`). A footer row that renders nothing still gets the footer's block and separator
+  (`left-sidebar.tsx:552-575`), so Switchboard's row is always there. VM: open.
 - **A plugin's language is the app's, and the app has no German.** Paseo resolves a plugin's translations
   (`defineTranslations`, `useTranslation`) in the app's resolved language, one of ar, en, es, fr, ja, ko, pt-BR, ru and
   zh-CN; a device set to German gets English. A key missing in that language falls back to English. Source: 0.18.2

@@ -87,17 +87,18 @@ the thread's limits, and its next completed turn archives it again.
 
 ## Threads screen
 
-While stage 2 is on, a row **Switchboard threads** at the foot of Paseo's sidebar opens a screen with the threads of
-the last 7 days; the command center has an entry of the same name. The screen lists the open threads, those in error
-first, then newest first: per thread its title (the subject the sender gave, or "Message from <project>"), the two
-projects, how long ago it started, the replies left, and a state for the agent Switchboard started for it (Working,
-Waiting, Done, Error). Pressing a thread opens its agent. A thread is finished once its agent is archived or said it is
-done; finished threads sit behind **Show**, with their number. An agent that Paseo closed after an hour without work
-counts as Waiting or Done, not as Error. The hint adds "marked done" when the agent said it is done but its state shows
-something else, and how the sending agent is (archived, gone, unknown) unless it is still open. The screen never shows a
-message or a reply. It is read when it opens and on **Refresh**; when Paseo's agent list cannot be read completely, it
-shows the error instead of a part of the list. Its texts follow the language of the Paseo app; Switchboard has English
-texts only, so every language shows English.
+A row **Switchboard threads** at the foot of Paseo's sidebar (you can hide it in Paseo's sidebar settings) opens a
+screen with the threads of the last 7 days; the command center has an entry of the same name. The screen lists the
+open threads, those in error first, then newest first: per thread its title (the subject the sender gave, or "Message
+from <project>"), the two projects, how long ago it started, the replies left, and a state for the agent Switchboard
+started for it (Working, Waiting, Error). Where the app offers it, pressing a thread opens its agent. A thread is
+finished once its agent is archived (Archived) or rests after saying it is done (Done); finished threads sit behind
+**Show**, with their number. An agent that Paseo closed after an hour without work counts as Waiting or Done, not as
+Error. The hint adds "marked done" when the agent said it is done but works again or failed since, and how the sending
+agent is (archived, gone, unknown) unless it is still open. The screen never shows a message or a reply. It is read when
+it opens and on **Refresh** (coming back to it from an agent shows the list as it was read); when Paseo's agent list
+cannot be read completely, it shows the error instead of a part of the list. Its texts follow the language of the Paseo
+app; Switchboard has English texts only, so every language shows English.
 
 ## Status codes
 
