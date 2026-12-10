@@ -88,9 +88,10 @@ An agent a Paseo schedule created, labelled with that schedule's ID (`paseo.sche
 subagents are never runs.
 
 **Enabled schedule**:
-A schedule whose ID is in the settings list `schedules`, or, while stage 3 is on for the run's project, an agent
-schedule of that project: one schedule list, read for this case only, shows the ID with a mark that verifies for
-that project, also once Paseo completed it (push on unless `schedules` lists it with push off). A list that
+A schedule whose ID is in the settings list `schedules`, or an agent schedule of the run's project: one schedule list,
+read for this case only, shows the ID with a mark that verifies for that project, also once Paseo completed it, whether
+stage 2 and the project's stage 3 are on or not (tidying up gives no new rights; it only archives silent runs). An
+agent schedule's push is on unless `schedules` lists it with push off; that entry only switches its push. A list that
 cannot be read, and an empty or blank ID, enable nothing. Only runs of enabled schedules are ever touched.
 
 **First answer**:
@@ -152,10 +153,9 @@ record says reported, "nothing new" when it says archived, "archived before Swit
 and the agent was archived no later than the record was written (a run skipped for another reason and archived later is
 not), "running" while the run agent is running or starting, "error" while its status is error, else none), or else only
 the time Paseo gives as the last run; its next run ("due" once its time has passed), or "schedule paused" or "schedule
-finished" as Paseo's status says; "set up by an agent, tidied up while its project allows it" for an agent schedule. The
-heading reads "<name> · in <project>". An owner's schedule has a switch for being an enabled schedule and, while on, one
-for its push; an agent schedule has none (stage 3 decides) unless it is an enabled schedule, as after its push was
-switched off in its project's dialog: then it has both, so it can be removed. Enabled IDs that Paseo's list does not
+finished" as Paseo's status says; "set up by an agent" for an agent schedule. The heading reads "<name> · in <project>".
+An owner's schedule has a switch for being an enabled schedule and, while on, one for its push; an agent schedule,
+always enabled, has only the push switch (the same as in its project's dialog). Enabled IDs that Paseo's list does not
 show are listed by ID with Remove. A list that cannot be read shows why, and the enabled schedules by ID; runs that
 cannot be read leave out projects and results. The schedule list never shows a prompt or a run's answer, and the RPC
 writes nothing. Runs are those of **Run**. The RPC also gives the results of each schedule's five newest runs of those
@@ -367,7 +367,7 @@ decision, is the only truth. It is created only in the sender's project, with a 
 its **expiry** is the decision
 time plus the requested duration, at most `maxExpiryDays`. Agents of a project list and delete that project's
 agent schedules; the owner deletes any agent schedule on the settings page, which shows them all, those of a
-project whose stage 3 is off as off. No other schedule is ever listed to or deleted for an agent. Every delete
+project whose stage 3 is off as still running. No other schedule is ever listed to or deleted for an agent. Every delete
 is decided on one list read right before it, and counts as done only when the CLI answered `{ "status":
 "deleted" }`.
 _Avoid_: deleted schedule, recorded schedule
