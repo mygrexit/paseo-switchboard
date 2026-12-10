@@ -39,7 +39,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.18.2",
+    "@getpaseo/plugin": "0.20.3",
     "@types/node": "^24.19.4",
     "@types/react": "~19.2.0",
     "fast-check": "^4.11.0",
@@ -47,6 +47,6 @@
     "react-native": "0.81.5",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "zod": "^4.6.7"
+    "zod": "4.4.3"
   }
 }

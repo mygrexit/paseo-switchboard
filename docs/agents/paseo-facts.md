@@ -4,11 +4,14 @@ What Switchboard and its fakes (`test/harness.ts`, `test/fake-paseo.ts`) rely on
 and whether it was checked on the VM. Tests run only against the fakes, so a fact that is wrong here lets a bug
 pass every test (#82). The infrastructure agent's check on the VM works through the facts marked **open**.
 
-- **Version.** The plugin builds against `@getpaseo/plugin` 0.18.2, and the VM runs Paseo 0.18.2. Every
-  source below is 0.18.2 unless it says otherwise. The sources are in the main checkout's `tmp/ref/` (git-ignored,
-  see its README): `paseo-0.18.2/` is tag `v0.18.2` of `getpaseo/paseo`, and `paseo/` is 0.19.1.
+- **Version.** The plugin builds against `@getpaseo/plugin` 0.20.3 and still requires Paseo 0.18.2 or later
+  (`paseo-plugin.json`); the VM runs Paseo 0.18.2 until the owner's infrastructure raises it. Every source below
+  is 0.18.2 unless it says otherwise. For the step to 0.20.3, each fact was read again in 0.20.3: it holds there
+  unless the fact names what 0.20.3 does differently. The sources are in the main checkout's `tmp/ref/`
+  (git-ignored, see its README): `paseo-0.18.2/` is tag `v0.18.2` of `getpaseo/paseo`, `paseo-0.20.3/` is tag
+  `v0.20.3`, and `paseo/` is 0.19.1.
 - **Paths.** `S/` = `packages/server/src/server/`, `CLI/` = `packages/cli/src/commands/schedule/`,
-  `P/` = `packages/protocol/src/`, `NM/` = `node_modules/@getpaseo/` (the installed 0.18.2 packages).
+  `P/` = `packages/protocol/src/`, `NM/` = `node_modules/@getpaseo/` (the installed 0.20.3 packages).
 - **VM.** "checked" says how and where. "open" is still to be checked. "not needed" means the plugin does not
   depend on the answer.
 - **A fake behaviour that a blocker test relies on** names its source in the fake's doc comment. Before you change
@@ -58,7 +61,7 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   VM: checked (#12, settings page in use). The page's look is still to be checked by sight.
 - **The client's own time limits.** Most session requests get 60 s on the client side (`DEFAULT_SESSION_RPC_TIMEOUT_MS`):
   fetch, refresh, timeline and send. An agent create on a host with `creationLifecycle` (0.18.2 has it) gets none.
-  The plugin puts its own limit on every call. Source: `NM/client/dist/daemon-client-core.js:187`, `:481-486`, `:1246`.
+  The plugin puts its own limit on every call. Source: `NM/client/dist/daemon-client-core.js:336`, `:633-638`, `:1451`.
   VM: not needed.
 - **Notifications.** `send` answers `sent`, `deduplicated` or `rate_limited`, or throws:
   - the same key from the same plugin within 60 s is deduplicated (at most 512 keys are kept);
@@ -66,11 +69,14 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   - `open` is `agent`, `workspace` or `screen`;
   - `data` is a JSON object of at most 1024 bytes.
 
-  Source: `S/plugins/notifications.ts:12-17`, `:292-311`. VM: open (the report push reaches the phone and opens the
+  0.20.3 keeps these limits per scope instead: a send whose `open` targets an agent counts against that agent,
+  any other against the plugin, and all agent scopes of a plugin share a ceiling of 60 sends with one more back
+  every second. A plugin can therefore send more in 0.20.3, never less. Source: `S/plugins/notifications.ts:12-17`,
+  `:292-311`; 0.20.3 `S/plugins/notifications.ts:14-35`. VM: open (the report push reaches the phone and opens the
   run in the app; `refresh().project.projectName` is the name the owner sees).
 - **Notification open in the app.** Once a plugin registers `onNotificationOpen`, the declarative `open` runs only
   if every handler throws. `openSettings(id)` exists. Source: `packages/app/src/plugins/notification-open.ts:183-282`,
-  `NM/plugin/dist/client/contracts.d.ts:298`. VM: open (the schedule push opens the settings screen; #12 did not
+  `NM/plugin/dist/client/contracts.d.ts:470`. VM: open (the schedule push opens the settings screen; #12 did not
   check it).
 - **Install.** A plugin is installed with `npm install --omit=dev --ignore-scripts …`. An ID that is already
   configured is refused, from any source, so moving to another source means `plugin remove` plus `install`, which
@@ -91,7 +97,7 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **What `refresh()` returns.** It returns `{ agent, project }`. The agent snapshot has `id`, `labels` (default
   `{}`), `metadata` (optional), `archivedAt` (optional), `pendingPermissions`, `workspaceId` (optional),
   `background` (optional), `status` and `title`. The client throws when the answer carries an error. Source:
-  `NM/client/dist/index.js:458-462`, `NM/client/dist/daemon-client-core.js:2038-2068`, `NM/protocol` (`AgentSnapshotPayload`).
+  `NM/client/dist/index.js:509-513`, `NM/client/dist/daemon-client-core.js:2302-2331`, `NM/protocol` (`AgentSnapshotPayload`).
   VM: checked (#12).
 - **Timeline, first turn.** `timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true })` returns
   `{ entries: [{ item, turnId? }], hasOlder, … }`. With `wholeTurns`, the page reaches back to the start of its
@@ -101,8 +107,11 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
     `agent_needs_permission`, `agent_closed`), starts a new turn.
   - Item types: `user_message`, `assistant_message` (`text`), `reasoning`, `tool_call`, `todo`, `error`,
     `notification`, `compaction`, `plugin`.
+  - 0.20.3 adds the item type `provider_switch`, which also starts a new turn, so a run whose provider was
+    switched counts as more than one turn and stays open. Rows a rewind retired are left out of the page.
 
-  Source: `S/agent/timeline-projection.ts:467-490`, `P/timeline-turn.ts:2-23`, `P/agent-types.ts:424-443`.
+  Source: `S/agent/timeline-projection.ts:467-490`, `P/timeline-turn.ts:2-23`, `P/agent-types.ts:424-443`;
+  0.20.3 `P/timeline-turn.ts:25-33`.
   VM: checked (#12, silent runs archived). Fake: `timeline.refetch` and `continues` in `test/harness.ts`.
 - **An archived agent stays readable.**
   - `refresh()` returns it with `archivedAt` set (`S/session.ts:6076-6148`).
@@ -110,8 +119,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
     provider's history, so the rows are there but their turn IDs are not guaranteed (`S/session.ts:8983-9010`,
     `S/agent/agent-manager.ts:249`, `:4442-4448`, `:5459-5525`). That is why stage 1 does not read the timeline
     after the archive (#116).
-  - 0.19.1 serves the timeline from stored history instead (0.19.1 `S/session.ts:2613`,
-    `S/agent/agent-loading.ts:52-65`).
+  - 0.19.1 and 0.20.3 serve the timeline from stored history instead (0.19.1 `S/session.ts:2613`,
+    `S/agent/agent-loading.ts:52-65`; unchanged in 0.20.3).
 
   VM: the facts are checked through the CLI (`paseo inspect` shows Archived true and status closed; `paseo logs`
   shows the messages). Open: the plugin's own `refresh()` and timeline read, checked by the owner side after install.
@@ -119,8 +128,11 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **Archive.** `ref.archive()` returns `{ archivedAt }`. Archiving an archived agent keeps its first `archivedAt`.
   Source: `S/session.ts:3957-3991`, `S/agent/lifecycle-command.ts:224-233`. VM: checked (#12).
 - **Workspace archive takes the workspace's agents along**, background agents too. It removes a run's worktree
-  directory only when Paseo owns the worktree, never the project folder. Source:
-  `S/workspace-archive-service.ts:739-801`, `:551-650`. VM: checked (#12, runs tidied up); open: a background
+  directory only when Paseo owns the worktree, never the project folder. From 0.19.0 on, it also keeps a worktree
+  with uncommitted changes unless the caller forces the removal (the plugin does not): the workspace is archived
+  and the answer carries no error, only `directoryLeftBehind`. Source: `S/workspace-archive-service.ts:739-801`,
+  `:551-650`; 0.20.3 `S/workspace-archive-service.ts:97-98`, `:641-663`,
+  `packages/server/src/utils/worktree.ts:1726`. VM: checked (#12, runs tidied up); open: a background
   agent in a run's workspace.
 - **Placement.** `refresh()` returns `project: { projectKey, projectName, workspaceName, checkout }`, and its
   `projectKey` is the project ID (`projectId`). It is `null` when the agent has no workspace. Source:
@@ -134,7 +146,7 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 
   Pages hold at most 200 entries; the `projectKeys` filter compares the project ID. Source:
   `S/agent/directory.ts:158-166` (`admits`), `S/session.ts:6241`, `:6262-6277`, `:6342`, `P/messages.ts:1462`,
-  `NM/client/dist/connection/index.js:92-114`, `S/plugins/plugin-process.ts:580-591`. VM: open (a background
+  `NM/client/dist/connection/index.js:92-119`, `S/plugins/plugin-process.ts:580-591`. VM: open (a background
   agent in a run's workspace). Fake: `agents.list` (pages of at most 2, so that a reader of one page fails).
 - **Internal helper agents have no workspace.** Paseo creates them with `workspaceId: undefined` and does not
   store them, so none can be in a run's workspace (also in 0.19.1). Source: `S/agent/agent-response-loop.ts:385-388`,
@@ -147,13 +159,13 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
     equivalent to `cwd` (compared after normalising), or else in a new project at `cwd`.
   - The create opens the session, which runs `agent.open.before` while the create still waits.
 
-  Source: `NM/client/dist/index.js:550-559`, `P/messages.ts:583`,
+  Source: `NM/client/dist/index.js:606-610`, `P/messages.ts:583`,
   `S/session/workspace-provisioning/workspace-provisioning-service.ts:211-227`, `S/workspace-registry.ts:443-494`,
   `packages/server/src/utils/path.ts:27`. VM: checked (#12, A → B starts an agent in B with the rule's model and
   mode). Fake: `agents.create`, `projectForDirectory`.
 - **Metadata.** In `setMetadata(patch)`, top-level keys replace and `null` removes. Values are stored as given,
   with no normalisation. The client needs the host feature `entityMetadata`, which 0.18.2 has. Source:
-  `S/record-patch.ts:1-15`, `NM/client/dist/daemon-client-core.js:2070-2073`, `S/websocket-server.ts:2145`.
+  `S/record-patch.ts:1-15`, `NM/client/dist/daemon-client-core.js:2334-2338`, `S/websocket-server.ts:2145`.
   VM: checked (#12, thread records and the stage-1 run record). Open, and nothing depends on it: whether `refresh()`
   right after `setMetadata` shows the write.
 - **One agent's changes run in order.** Paseo runs every change to one agent (metadata, archive, labels, mode and
@@ -169,23 +181,32 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   - The call answers once the message is admitted, not once it is delivered.
   - The client throws on a host without `nonAgentMessageQueue` (0.18.2 has it).
 
-  Source: `S/session.ts:9560-9640`, `NM/client/dist/daemon-client-core.js:2763-2773`, `S/websocket-server.ts:2347`.
+  Source: `S/session.ts:9560-9640`, `NM/client/dist/daemon-client-core.js:3156-3166`, `S/websocket-server.ts:2347`;
+  0.20.3 `S/session.ts:10336-10420`.
   VM: checked (#12, reply via `queue` while a permission was open). Fake: `send`.
-- **Delivery into an archived agent unarchives it.** A direct send unarchives by default. In 0.18.2 a queued batch
-  unarchives too (`unarchive` is true unless a message sets it false, and the session's queue sets nothing). The
+- **Delivery into an archived agent unarchives it.** A direct send unarchives by default. In 0.18.2 and 0.20.3 a queued
+  batch unarchives too (`unarchive` is true unless a message sets it false, and the session's queue sets nothing). The
   old note "a queued batch carries `unarchive: false`" was read in 0.19.1 and does not hold for 0.18.2. The plugin
   checks `archivedAt` before each send, and removes a thread record before it archives the agent. A reply queued
   behind a running turn of an origin agent that the owner archives before delivery would unarchive that agent.
-  Source: `S/agent/agent-prompt.ts:440-448`, `S/agent/agent-messages/delivery.ts:270`. VM: checked (#42, owner
-  side, 2026-12-05: a queued delivery into an archived, idle agent unarchives it and starts a turn).
+  Source: `S/agent/agent-prompt.ts:440-448`, `S/agent/agent-messages/delivery.ts:270`; 0.20.3
+  `S/agent/agent-messages/delivery.ts:1282`. VM: checked (#42, owner side, 2026-12-05: a queued delivery into an
+  archived, idle agent unarchives it and starts a turn).
 - **Labels starting with `paseo.`** In 0.18.2, agents with Paseo's agent tools can set any label on agents they
   create or update, `paseo.` labels included: there is no guard. The guard (`RESERVED_AGENT_LABEL_PREFIX`) exists
-  only from 0.19.1 on. Stage 1 recognises a run by `paseo.schedule-id`, so on 0.18.2 this holds only while agents
-  have no Paseo agent tools (README, "Separate projects close the agents' tool channel"). The label
+  only from 0.19.1 on (0.20.3 has it). Stage 1 recognises a run by `paseo.schedule-id`, so on 0.18.2 this holds
+  only while agents have no Paseo agent tools (README, "Separate projects close the agents' tool channel"). The label
   `switchboard.from-project` proves nothing in either version. Source: `S/agent/tools/paseo-tools.ts:1271`,
   `:1751-1756`, `:2399-2422`; 0.19.1 `S/agent/agent-caller-policy.ts:17`. VM: checked (#12: the agents reach
   Switchboard only through Agent Vault, with the tool channel closed; the closed tool channel confirmed on the VM
   by the owner side, 2026-12-05).
+- **Paseo's agent tools (the tool channel) are on by default from 0.19.0 on.** In 0.18.2 they reach agents only
+  when `daemon.mcp.injectIntoAgents` is `true`; without the key they are off. From 0.19.0 on, `daemon.tools.enabled`
+  decides, and without it they are on unless the old config says `daemon.mcp.enabled: false` or
+  `daemon.mcp.injectIntoAgents: false`. A VM that closed the channel by leaving the key out opens it when Paseo is
+  raised to 0.19 or later, so `daemon.tools.enabled: false` has to be in Paseo's `config.json` first (README, "Why").
+  Source: `S/config.ts:555`; 0.20.3 `S/config.ts:521-551`, `S/tools-config.ts`, `public-docs/mcp.md`. VM: open
+  (the setting, before Paseo is raised).
 
 ## Projects
 
@@ -244,9 +265,9 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 - **Errors.** The CLI exits with code 1 and prints `{"error":{"code","message","details?"}}` on stderr,
   pretty-printed over several lines (the fake prints one line; the plugin parses the whole output). Source:
   `packages/cli/src/output/render-async.ts:101`, `packages/cli/src/output/with-output.ts:104-108`. VM: not needed.
-- **Schedule IDs** are 8 hex digits. 0.18.2 checks no ID format on `delete` or `inspect` (0.19.1 does), so the
-  plugin passes only IDs that match its own pattern and come from the list. Source: `S/schedule/store.ts:12-14`,
-  `:133`. VM: not needed.
+- **Schedule IDs** are 8 hex digits. 0.18.2 checks no ID format on `delete` or `inspect` (0.19.1 and 0.20.3 refuse
+  an ID outside `^[a-zA-Z0-9_-]+$`), so the plugin passes only IDs that match its own pattern and come from the
+  list. Source: `S/schedule/store.ts:12-14`, `:133`; 0.20.3 `S/schedule/store.ts:13-24`. VM: not needed.
 - **A create the CLI gave up on still happens.** The daemon's handler awaits the create and has no abort, so a
   schedule appears even when the CLI was killed. The plugin counts such an unclear create in memory for two CLI
   time limits (#115). Whether the daemon can finish a create more than 30 s after the CLI gave up was not pursued
@@ -257,6 +278,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   expiry held).
 - **Runs.** Each run of a schedule that targets a new agent works like this:
   - it gets a new workspace in the project found for its `cwd` (as for an agent create), or a Paseo worktree;
+    from 0.19.0 on, a `cwd` inside a Paseo worktree places the run in the worktree's source project
+    (0.20.3 `S/bootstrap.ts:1478-1487`);
   - its agent carries the labels `paseo.schedule-id` and `paseo.schedule-run`, with `unattended: true` and
     `notifyOnFinish: false`;
   - the agent's first prompt is the schedule's prompt;
@@ -270,8 +293,11 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   from `agent.turn.after` while the service still waits on it marks the run failed; whether a run's timeline has
   nothing before its prompt (otherwise every run is skipped as more than one turn: safe, but nothing is archived).
 - **Scheduler.** Paseo computes runs minute by minute in the time zone (UTC without one). Day of month and day of
-  week are ANDed when one of them starts with `*`, and ORed otherwise. Source: `S/schedule/cron.ts`, read in
-  0.19.1; the plugin's `server/cron.ts` follows it. VM: open (the repeated wall-clock hour at the end of summer time).
+  week are ANDed when one of them starts with `*`, and ORed otherwise. 0.20.3 finds the same runs with a search
+  over the day's UTC offsets: the repeated wall-clock hour at the end of summer time still runs twice, the skipped
+  hour never. It also looks 400 years ahead instead of one, so a run more than a year away (29 February) no longer
+  fails the save. Source: `S/schedule/cron.ts`, read in 0.19.1; 0.20.3 `S/schedule/cron.ts:92-170`. The plugin's
+  `server/cron.ts` follows it. VM: open (the repeated wall-clock hour at the end of summer time).
 - **Daemon selection by the CLI.** The order is `--home`, then `--host`, then `PASEO_HOST`, then the instance at
   `PASEO_HOME`; both variables set gives `TARGET_AMBIGUOUS`. `PASEO_AGENT_ID` matters only for `--target self`.
   The plugin calls the CLI without `PASEO_AGENT_ID`. Source: `packages/cli/src/utils/daemon-target.ts:6-38`,
@@ -295,3 +321,4 @@ Each item is described above under its fact.
 - The owner delete on the settings screen finishes within Paseo's 30 s.
 - Agents already open when stage 2 is switched on get no badge until Paseo opens them again.
 - A thread record's removal sent after a record write still under way is applied after it.
+- The tool channel stays closed when Paseo is raised to 0.19 or later (`daemon.tools.enabled: false`).

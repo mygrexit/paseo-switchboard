@@ -4,7 +4,8 @@
 //
 // Paseo 0.18.2 and 0.19.1 read a cron expression with `@getpaseo/protocol/schedule/cron-expression`
 // and find the next run with a minute-by-minute scan over the wall clock of the schedule's time zone
-// (UTC without one; `packages/server/src/server/schedule/cron.ts`). This file accepts the same
+// (UTC without one; `packages/server/src/server/schedule/cron.ts`). 0.20.3 finds the same runs with a
+// search over the day's UTC offsets (docs/agents/paseo-facts.md, "Scheduler"). This file accepts the same
 // grammar, minus nothing Paseo would read differently, and scans the same way, so the check sees
 // exactly the runs Paseo will start, repeated wall-clock times after a DST change included. It is
 // written here rather than imported: the protocol package is 18 MB with its own dependencies, and
