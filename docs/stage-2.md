@@ -1,8 +1,8 @@
 # Messages between projects
 
-Off by default. What it needs is in the README, [What you need](../README.md#what-you-need). On the settings page, a
-checklist under **Messages between projects** shows each step and what to do while it is missing: switched on,
-listener running, address for agents, service token stored, a pair of projects allowed.
+Off by default. What it needs is in the README, [What you need](../README.md#what-you-need). Once you switch it on, a
+checklist under **Messages between projects** on the settings page shows each step and what to do while it is missing:
+switched on, listener running, address for agents, service token stored, a pair of projects allowed.
 
 ## Listener and badge
 
@@ -99,12 +99,13 @@ for it: **Working** (busy with the message or a reply), **Idle** (stopped withou
 see where it stands) or **Failed** (its last turn failed). Where the app offers it, pressing a thread opens its agent. A
 thread is finished once its agent is archived (Archived) or rests after saying it is done (Done); finished threads sit
 behind **Show**, with their number. An agent that Paseo closed after an hour without work counts as Idle or Done, not as
-Failed. The screen starts with what a thread is and ends with a legend of the states; each state is a word, its color
-only repeats it. The hint adds "marked done" when the agent said it is done but works again or failed since, and how the
-sending agent is (archived, gone, unknown) unless it is still open. The screen never shows a message or a reply. It is
-read when it opens and on **Refresh** (coming back to it from an agent shows the list as it was read); when Paseo's
-agent list cannot be read completely, it shows the error instead of a part of the list. Its texts follow the language of
-the Paseo app; Switchboard has English texts only, so every language shows English.
+Failed. The screen starts with what a thread is and ends with a legend of the states; each state is a word with an icon
+on a pill in Paseo's status colours (GLOSSARY "Status pill"), so the color only repeats it. The hint adds "marked done"
+when the agent said it is done but works again or failed since, and how the sending agent is (archived, gone, unknown)
+unless it is still open. The screen never shows a message or a reply. It is read when it opens and on **Refresh**
+(coming back to it from an agent shows the list as it was read); when Paseo's agent list cannot be read completely, it
+shows the error instead of a part of the list. Its texts follow the language of the Paseo app; Switchboard has English
+texts only, so every language shows English.
 
 ## Status codes
 

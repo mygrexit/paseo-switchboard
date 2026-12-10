@@ -37,14 +37,13 @@ about `silent` to their prompts, and turn **Archive on finish** off for them; ot
 itself, also those with news. Push is on per schedule and can be
 switched off there; push texts are in English or German.
 
-Messages between projects and schedules set by agents are for projects that run apart, in separate containers or
-as separate users. They need
-[Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way
-to the listener, and a protected network path from its proxy to the listener. You set the listen address (the IP
-address of one interface), the port and the service token Agent Vault attaches, and, in each project's dialog
-under **Projects**, which projects it may message and its rules for schedules. A checklist on the page shows what is
-still missing (switched on, listener running, address for agents, service token stored, a pair allowed). Details
-are in the
+Messages between projects and schedules set by agents are for projects that run apart, in separate containers or as
+separate users. They need [Infisical Agent
+Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way to the listener, and a
+protected network path from its proxy to the listener. You set the listen address (the IP address of one interface), the
+port and the service token Agent Vault attaches, and, in each project's dialog under **Projects**, which projects it may
+message and its rules for schedules. Once it is on, a checklist on the page shows what is still missing (switched on,
+listener running, address for agents, service token stored, a pair allowed). Details are in the
 [README](https://github.com/mygrexit/paseo-switchboard#readme).
 
 **The path to the listener must be protected.** The listener speaks plain HTTP and has no TLS of its own. Every
