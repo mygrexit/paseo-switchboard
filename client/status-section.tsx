@@ -2,10 +2,10 @@ import { useTranslation } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import type { PairNotes } from "../shared/rpc";
 import type { Settings } from "../shared/settings";
-import { LISTENER_UNREAD, pageTexts, stage3Projects, stage3State, unlistedIds, type PageSay } from "./draft";
+import { doubtedSchedules, LISTENER_UNREAD, pageTexts, stage3Projects, stage3State, unlistedIds, type PageSay } from "./draft";
 import type { ListenerStatusResult as ListenerStatus, Read, ScheduleList } from "./reads";
 import { SaveCard, usePage } from "./save";
-import { StatusPill, type Tone } from "./visuals";
+import { Prose, StatusPill, type Tone } from "./visuals";
 
 /** A task's row: off, working, needing attention, or checking while a read it needs is under way. */
 interface TaskStatus {
@@ -26,6 +26,8 @@ function runs(values: Settings, list: Read<ScheduleList>, say: PageSay): TaskSta
   if (list.state === "failed" || !list.value.listed) return { status: "problem", reason: say("status.listUnread") };
   const unlisted = unlistedIds(ids, list.value.schedules).length;
   if (unlisted > 0) return { status: "problem", reason: say("status.unlisted", { count: unlisted }) };
+  const doubted = doubtedSchedules(values, list.value.schedules);
+  if (doubted > 0) return { status: "problem", reason: say("status.doubted", { count: doubted }) };
   return { status: "working", reason: say("status.tidies", { count: enabled }) };
 }
 
@@ -72,7 +74,7 @@ export function StatusSection() {
   return (
     <SettingsSection title={say("overview.title")}>
       <SettingsCard>
-        <SettingsRow label={say("overview.intro")} />
+        <Prose lines={[say("overview.intro")]} theme={theme} />
         {rows.map(([label, { status, reason }]) => (
           <SettingsRow key={label} label={label} hint={reason}>
             <StatusPill tone={TONES[status]} label={say(`pill.${status}`)} theme={theme} />

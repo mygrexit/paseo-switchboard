@@ -7,7 +7,7 @@
 // afterwards the page would have no project to check their marks against.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { changedFields, pairTargets, projectSummary, removeWaits, removedProjects, withoutProject } from "../client/draft";
+import { brokenRuleProjects, changedFields, pairTargets, projectSummary, removeWaits, removedProjects, withoutProject } from "../client/draft";
 
 type Settings = Parameters<typeof changedFields>[1];
 
@@ -99,4 +99,17 @@ test("the pair form offers as a target only projects with a root path", () => {
     pairTargets(projects).map((p) => p.projectId),
     [ALPHA, GAMMA],
   );
+});
+
+test("the projects marked in the list: those a pair rule with a note starts in, each once", () => {
+  type Notes = Parameters<typeof brokenRuleProjects>[0];
+  const rule = (fromProject: string, toProject: string) => ({ fromProject, toProject, provider: "claude", model: "opus", mode: "plan" });
+  const notes: Notes = [
+    { rule: rule("a", "b"), notes: [{ kind: "to-no-root", text: "x" }] },
+    { rule: rule("a", "c"), notes: [{ kind: "to-unlisted", text: "y" }] },
+    { rule: rule("b", "c"), notes: [] },
+    { rule: rule("c", "a"), notes: [{ kind: "model-not-offered", text: "z" }] },
+  ];
+  assert.deepEqual([...brokenRuleProjects(notes)].sort(), ["a", "c"]);
+  assert.deepEqual([...brokenRuleProjects([])], []);
 });
