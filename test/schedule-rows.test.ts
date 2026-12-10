@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
-import { cadenceInWords, doubtedSchedules, scheduleDoubt, scheduleTexts, scheduleView, scheduleEnabled, unlistedIds, type ScheduleSay } from "../client/draft";
+import { cadenceInWords, doubtedSchedules, pushChange, scheduleDoubt, scheduleTexts, scheduleView, scheduleEnabled, unlistedIds, type ScheduleSay } from "../client/draft";
 
 const BERLIN = "Europe/Berlin";
 
@@ -118,7 +118,7 @@ test("a row's next run: in minutes, hours or days; paused or finished as Paseo's
   assert.equal(next({ status: "paused" }), "schedule paused");
   assert.equal(next({ status: "completed", nextRunAt: null }), "schedule finished");
   assert.equal(next({ nextRunAt: null }), "");
-  assert.equal(next({ agent: true }), "next run in 3 h · set up by an agent, tidied up while its project allows it");
+  assert.equal(next({ agent: true }), "next run in 3 h · set up by an agent");
 });
 
 test("a row without a rhythm Switchboard can tell leaves it out", () => {
@@ -152,7 +152,7 @@ test("a run archived before Switchboard read it says so", () => {
   assert.equal(last.split(" · ")[1], "last run 5 min ago: archived before Switchboard read it");
 });
 
-test("a schedule is enabled when the owner switched it on, or when it is an agent schedule of a project that allows them", () => {
+test("a schedule is enabled when the owner switched it on, or when it is an agent schedule, whatever its project allows", () => {
   type Settings = Parameters<typeof scheduleEnabled>[0];
   const rules = (enabled: boolean) => ({ enabled, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] });
   const values: Settings = {
@@ -171,9 +171,8 @@ test("a schedule is enabled when the owner switched it on, or when it is an agen
   assert.equal(scheduleEnabled(values, ROW), true);
   assert.equal(scheduleEnabled(values, { ...ROW, id: "other" }), false);
   assert.equal(scheduleEnabled(values, agent), true);
-  assert.equal(scheduleEnabled(values, { ...agent, project: { id: "prj_b", name: "B" } }), false);
-  assert.equal(scheduleEnabled({ ...values, stage2Enabled: false }, agent), false);
-  assert.equal(scheduleEnabled(values, { ...agent, project: null }), false);
+  assert.equal(scheduleEnabled(values, { ...agent, project: { id: "prj_b", name: "B" } }), true);
+  assert.equal(scheduleEnabled({ ...values, stage2Enabled: false }, agent), true);
 });
 
 test("a doubt when the last run of an enabled schedule failed", () => {
@@ -204,4 +203,18 @@ test("the overview counts the enabled schedules the page has a doubt about", () 
   assert.equal(doubtedSchedules(values, rows), 1);
   assert.equal(doubtedSchedules(values, [{ ...ROW, id: "b", recent: ["error"] }]), 1);
   assert.equal(doubtedSchedules(values, []), 0);
+});
+
+// The push switch only switches the push (GLOSSARY "Enabled schedule"): an owner's schedule keeps its entry with the new
+// push; an agent schedule is listed with push off only while its push is off, and leaves the list when it is on again.
+test("switching a schedule's push changes the push and nothing else", () => {
+  const owner = { id: "own1", agent: false };
+  const agent = { id: "agent1", agent: true };
+  const list = [{ scheduleId: "own1", push: true }, { scheduleId: "x", push: false }];
+  assert.deepEqual(pushChange(list, owner, false), [{ scheduleId: "own1", push: false }, { scheduleId: "x", push: false }]);
+  assert.deepEqual(pushChange(list, agent, false), [...list, { scheduleId: "agent1", push: false }]);
+  const off = [...list, { scheduleId: "agent1", push: false }];
+  assert.deepEqual(pushChange(off, agent, false), off);
+  assert.deepEqual(pushChange(off, agent, true), list);
+  assert.deepEqual(pushChange([{ scheduleId: "agent1", push: true }], agent, true), []);
 });
