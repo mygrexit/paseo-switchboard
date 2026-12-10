@@ -55,7 +55,7 @@ for (const [name, char] of NOT_ASCII_SPACE) {
       assert.deepEqual(archivedWorkspaces(host), []);
       assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
       assert.deepEqual(host.notifications, [
-        { title: "Alpha", body: "New report", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
+        { title: "Alpha", body: "New report from a scheduled run", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
       ]);
     });
   }
@@ -263,7 +263,7 @@ for (const blank of ["", "   ", "  \n ", "\t\v\f\r\n"]) {
     assert.deepEqual(archivedWorkspaces(host), []);
     assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
     assert.deepEqual(host.notifications, [
-      { title: "Alpha", body: "New report", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
+      { title: "Alpha", body: "New report from a scheduled run", key: "switchboard:run:run-1", open: { type: "agent", agentId: "run-1" } },
     ]);
   });
 }

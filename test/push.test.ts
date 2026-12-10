@@ -63,11 +63,11 @@ const GENERIC = [
   "- 2 info",
 ];
 for (const says of GENERIC) {
-  test(`generic report line ${JSON.stringify(says)} gives "New report"`, async (t) => {
-    assert.equal(await bodyFor(t, says, "en"), "New report");
+  test(`generic report line ${JSON.stringify(says)} gives "New report from a scheduled run"`, async (t) => {
+    assert.equal(await bodyFor(t, says, "en"), "New report from a scheduled run");
   });
-  test(`generic report line ${JSON.stringify(says)} gives "Neuer Bericht" in German`, async (t) => {
-    assert.equal(await bodyFor(t, says, "de"), "Neuer Bericht");
+  test(`generic report line ${JSON.stringify(says)} gives "Neuer Bericht eines geplanten Laufs" in German`, async (t) => {
+    assert.equal(await bodyFor(t, says, "de"), "Neuer Bericht eines geplanten Laufs");
   });
 }
 
@@ -208,6 +208,6 @@ for (const [says, body] of MATCHING) {
 
 for (const says of ["100", "2  reply", "2\treply", "2 reply,", "2 replies", "-1", "1.5", "two"]) {
   test(`report line ${JSON.stringify(says)} is generic`, async (t) => {
-    assert.equal(await bodyFor(t, says), "New report");
+    assert.equal(await bodyFor(t, says), "New report from a scheduled run");
   });
 }
