@@ -33,7 +33,7 @@
 // - sending it the framed text (`sendMessage`): the same again;
 // - counting a reply in its record (`countReply`): `decideReply`;
 // - sending the reply (`sendReply`): `decideReply` on the record as counted;
-// - archiving a message agent whose turn completed, under its pair rule's archive when done
+// - archiving a message agent marked done whose turn completed, under its pair rule's archive when done
 //   (`archiveDone`): `decideDone` (reads: the agent, the settings last), on the `agent.turn.after` hook.
 //
 // Stage 3 (`decideSchedule`, `decideDelete`, `decideOwnerDelete`; reads: Paseo's schedule list, and

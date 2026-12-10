@@ -22,7 +22,8 @@ export const pairSchema = z.object({
   /** The mode of the started agent; plan mode by default. */
   mode: z.string().trim().max(200).default("plan"),
   /**
-   * Archive when done: archive the started agent once a turn of it completed. Off by default; a value
+   * Archive when done: archive the started agent once a reply of it said it is done and a turn of it then
+   * completed (GLOSSARY "Archive when done"). Off by default; a value
    * other than `true` counts as off and never invalidates the whole document.
    */
   archiveWhenDone: z.boolean().catch(false).default(false),

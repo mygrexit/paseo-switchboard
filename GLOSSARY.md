@@ -207,13 +207,14 @@ up by one, `done` is set when the reply says `"done": true` (and stays set), and
 holder.
 
 **Reply**:
-`POST /reply { text }` from the holder of a thread record. It is accepted only while the record verifies for the
+`POST /reply { text, done? }` from the holder of a thread record. It is accepted only while the record verifies for the
 replying agent, the agent's placement is the record's `toProject`, the thread is less than 7 days old at the
 decision time, `replies` is below 5 and the pair `fromProject → toProject` is still allowed. It is counted in
 the record, then sent into the origin agent as a queued send while the record is still the one it counted. A
 reply is bound to the pair, not to the agent wherever Paseo places it now: an open origin agent placed outside
 `fromProject`, or nowhere, refuses the reply. When the origin agent is archived, or Paseo no longer knows that
-exact ID, the reply is counted and dropped and the answer is still `202`.
+exact ID, the reply is counted and dropped and the answer is still `202`; a `done` it carries is kept in the
+record all the same.
 
 **Archive when done**:
 A pair rule's switch `archiveWhenDone`, off by default; only the value `true` counts, any other value is off and leaves
@@ -226,6 +227,8 @@ agent whose snapshot in Paseo's report holds no verifying record is not read at 
 or canceled turn, the agent stays open. The archive keeps the thread record: an agent the owner opens again may still
 reply within the thread's limits, and its next completed turn archives it again. Accepted: a message queued behind the
 turn that starts the next one between that read and the archive is ended by the archive (the window is one Paseo call).
+Also accepted: a thread out of replies or past its 7 days can no longer be marked done, so its agent stays open until
+the owner archives it.
 
 ### Stage 3: agent schedules
 

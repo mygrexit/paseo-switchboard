@@ -73,7 +73,8 @@ the thread's limits, and its next completed turn archives it again.
 
 An agent gets back the same `404` for an unknown or ambiguous project name, a pair that is not allowed, a used-up
 or old thread and every other failed check; `413` for a body over 16 KB or a text over 4096 bytes; `400` for a
-body that is not a JSON object with a string `text`; `429` over the rate limit.
+body that is not a JSON object with a string `text` (or, for `/reply`, with a `done` other than `true` or `false`);
+`429` over the rate limit.
 
 ## A leftover "Message from" agent
 

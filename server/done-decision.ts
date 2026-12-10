@@ -53,10 +53,10 @@ const keep = (reason: DoneReason): DoneDecision => ({ archive: false, reason, qu
  * Archive when done, decided now: the turn completed; the agent, read again, open, idle and holding a thread
  * record that verifies for it and is marked done by a reply, placed in the record's target project; then the
  * settings: valid, stage 2 on, the record's pair allowed by its one rule, and that rule's switch on. An agent
- * whose snapshot in
- * the event holds no such record is left alone without a read. Premise: a message agent's thread record
- * is written before its message is sent, so before its first turn, and is only ever removed after that;
- * a snapshot taken at a turn's end has it. The snapshot only holds back, it never decides an archive.
+ * whose snapshot in the event holds no verifying record (done or not) is left alone without a read. Premise: a
+ * message agent's thread record is written before its message is sent, so before its first turn, and is only
+ * ever removed after that; a snapshot taken at a turn's end has it. The snapshot only holds back, it never
+ * decides an archive.
  */
 export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo: PaseoApi): Promise<DoneDecision> {
   if (event.outcome.kind !== "completed") return keep("outcome-not-completed");
