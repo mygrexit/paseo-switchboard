@@ -162,7 +162,7 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   `S/session.ts:6545`, `:6732-6803`. VM: open. Fake: `agents.list` sorts by `createdAt` when asked.
 - **An idle agent is closed after an hour.** By default (`agents.idleRuntimeCleanup`, on unless set false) Paseo
   closes the runtime of an agent idle for 60 minutes, and of every agent when the daemon stops. The agent is not
-  archived; it is listed with status `closed` and loaded again when a message reaches it. Paseo itself counts
+  archived; it is listed with status `closed`. Paseo itself counts
   `closed` like `idle` (`unreadAttentionReason`), and so does the thread overview. Source: 0.18.2
   `S/agent/idle-runtime-cleanup/index.ts:33`, `S/config.ts:688`, `S/agent/agent-manager.ts:514-515`, `:2400`,
   `S/agent/agent-projections.ts:99`, `:317`, `S/bootstrap.ts:2066`; 0.20.3 `S/config.ts:714`. VM: open. Fake: an
