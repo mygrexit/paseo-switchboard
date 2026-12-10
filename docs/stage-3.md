@@ -1,18 +1,24 @@
-# Stage 3: schedules created by agents
+# Schedules set by agents
 
-Stage 3 is off by default and needs [stage 2](stage-2.md) on.
+Off by default, and needs [messages between projects](stage-2.md) on.
 
 ## What you set
 
-**You set**, with stage 2 on, in each project's dialog under **Projects**: the switch **Schedules by agents**, the
-cap (3), the minimum interval between runs (30 minutes), the maximum expiry (30 days) and the approved providers
-and modes (none). Each new schedule sends you a push, titled with the project name, which opens the settings
-page.
+**You set**, with messages between projects on, in each project's dialog under **Projects**: the switch **Schedules set
+by agents**, the cap (**Schedules at a time**, 3), the minimum interval between runs (30 minutes), the maximum expiry
+(30 days) and the approved providers and modes (none). Each new schedule sends you a push, titled with the project name,
+which opens the settings page.
+
+## Asking an agent for a schedule
+
+The agent instructions do not mention schedules. When you ask an agent for one, point it to this page (or the README
+section **Schedules set by agents**): it then sends the request below to the address for agents, with the headers the
+instructions name.
 
 ## What an agent can send
 
 **An agent can**, with the same [headers](stage-2.md#headers), checks and
-[rate limit](stage-2.md#pairs-and-rate-limit) as in stage 2:
+[rate limit](stage-2.md#pairs-and-rate-limit) as for messages:
 
 - `POST /schedules` `{ "prompt", "cron", "timezone"?, "expiresIn", "provider", "mode", "name"? }` creates a
   schedule in its own project's root, whatever the body says. `cron` is Paseo's five-field cron, in `timezone` or
@@ -34,8 +40,8 @@ names the project and that Switchboard signed for it. A schedule without that si
 by hand, is never counted, listed, deleted or tidied up as an agent schedule, even with the same name, prompt and
 cadence.
 
-The runs of an agent schedule are tidied up like those of your enabled schedules ([stage 1](stage-1.md)), with
-push on, while stage 3 is on for the project.
+The runs of an agent schedule are tidied up like those of your enabled schedules ([tidy up scheduled runs](stage-1.md)),
+with push on, while the project allows schedules set by agents.
 
 ## The cap
 
@@ -45,12 +51,13 @@ Paseo carries out more than 60 seconds after it failed, and one under way while 
 
 ## In the project dialog
 
-Each project's dialog lists its agent schedules (name, cron, next run, expiry), switches push off per schedule
-and deletes one with **Delete**. Switching push off switches the schedule on under **Schedules** with push off:
-from then on, until you switch it off there, its silent runs are tidied up also while stage 3 is off for its
-project. Agent schedules of projects Paseo no longer lists appear under **Agent schedules of removed projects**. A
-project whose stage 3 is off still shows its agent schedules, marked "stage 3 off": their runs are left alone,
-except those of one whose push you switched off, and they can be deleted. Listing and **Delete** each end within
+Each project's dialog lists its agent schedules (name, rhythm, next run, end), switches push off per schedule and
+deletes one with **Delete**. Switching push off switches the schedule on under **Tidy up scheduled runs** with push
+off: from then on, until you switch it off there, its silent runs are tidied up also while its project does not allow
+schedules set by agents. Agent schedules of projects Paseo no longer lists appear under **Schedules set by agents of
+removed projects**. A project that does not allow them still shows its agent schedules, marked "keeps
+running, not tidied up": switching the project off does not stop them. Their runs are left alone, except those of one
+whose push you switched off, and they can be deleted. Listing and **Delete** each end within
 20 seconds, Paseo's schedule list read first included: when Paseo answers slower, for example on a busy machine,
 the page says it could not list or delete, and the plugin log says why.
 
@@ -59,5 +66,6 @@ the page says it could not list or delete, and the plugin log says why.
 A project Paseo no longer lists that still has settings appears under **Removed projects**. Its **Remove**
 deletes those settings in one save, but no schedule in Paseo. It waits until the project's agent schedules are
 deleted, and while Paseo's schedule list cannot be read; while Paseo's project list cannot be read, the page
-offers no **Remove**. **Projects** and **Removed projects** stay on the page while stage 2 is off, so agent
+offers no **Remove**. **Projects** and **Removed projects** stay on the page while messages between projects are
+off, so agent
 schedules can always be deleted and old settings cleaned up.
