@@ -39,10 +39,10 @@ The GLOSSARY is normative, so it stays true at every link, not only after the re
 
 At most about five lines. It holds facts a later implementer needs that the code, the GLOSSARY and the pull
 request text do not say, and the checks still open on the VM. Test counts, file lists and summaries of the change
-are left out: the pull request text has them.
+are left out.
 
 ## Pull request text
 
-The texts of pull requests #20 (a link) and #28 (the review fixes) are the model. The first lines are `Closes #<n>` and
-`Chain #<first> → #<last>: builds on #<previous PR> (contains its commits). Merge after #<previous PR>.`, then
-Summary, Evidence (test counts) and Merge Danger.
+The first lines are `Closes #<n>` and
+`Chain #<first> → #<last>: builds on #<previous PR> (contains its commits). Merge after #<previous PR>.`, then the
+text as for any pull request here, without headings: why, what (a short list), one line with the checks run.
