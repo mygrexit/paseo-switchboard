@@ -55,7 +55,7 @@ Switchboard runs inside the Paseo daemon, as the daemon's user.
 
 Through Paseo's plugin interface it:
 
-- reads agents (status, labels, placement; archived ones too for the thread overview), the last turn of a run of
+- reads agents (status, labels, placement; archived ones too for the threads screen), the last turn of a run of
   an enabled schedule, Paseo's project list and its provider list;
 - archives silent runs and their workspaces (stage 1), and archives an agent it started for a message that could
   not be delivered (stage 2);

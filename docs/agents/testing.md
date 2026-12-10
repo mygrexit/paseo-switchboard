@@ -1,8 +1,8 @@
 # Testing: helpers and gotchas
 
-Tests reach the plugin through `server/plugin` only, and the settings page through its pure draft module
-`client/draft` only (`npm run check:rules`). The helpers below do the setup;
-read their doc comments for the knobs. This file holds what the code does not say.
+Tests reach the plugin through `server/plugin` only, and the client through its pure module (the settings page's draft,
+the threads screen's rows and texts) `client/draft` only (`npm run check:rules`). The helpers below do the setup; read
+their doc comments for the knobs. This file holds what the code does not say.
 
 The fakes stand in for Paseo 0.18.2. What they copy of it, with sources and what is still to be checked on the
 VM, is in `docs/agents/paseo-facts.md`. A fake behaviour that a blocker test relies on names its Paseo source in

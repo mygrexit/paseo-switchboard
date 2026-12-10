@@ -2,7 +2,7 @@
 // Usage: node scripts/check-rules.mjs [root]; root defaults to the repository root.
 //
 // 1. Tests reach the plugin through server/plugin only: in a file under test/, a relative import resolves to a
-//    file under test/, to server/plugin or to client/draft (the settings page's pure draft module); a bare import is a node: built-in or a package (for @scope/name/sub,
+//    file under test/, to server/plugin or to client/draft (the client's pure module); a bare import is a node: built-in or a package (for @scope/name/sub,
 //    @scope/name) listed in package.json dependencies or devDependencies. Anything else is refused.
 // 2. Every log line is built in server/texts.ts and every error is built there, and none carries an error's own
 //    text: elsewhere in server/ and shared/, no call of log() starts with a string or template literal, on the same

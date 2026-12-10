@@ -1,4 +1,4 @@
-// The thread overview (GLOSSARY "Thread overview"): the threads of the last 7 days as the settings page
+// The threads screen's read (GLOSSARY "Threads screen"): the threads of the last 7 days as the screen
 // lists them. It only reads; a row carries no message or reply text, the plugin never reads one.
 import type { ThreadRow } from "../shared/rpc";
 import type { Reads } from "./reads";
@@ -54,6 +54,7 @@ export async function readThreads(reads: Reads, secret: Buffer, now: Date): Prom
       created,
       row: {
         agentId: agent.id,
+        title: agent.title ?? null,
         fromProject: { id: record.fromProject, name: nameOf(record.fromProject) },
         toProject: { id: record.toProject, name: nameOf(record.toProject) },
         fromAgent: record.fromAgent,
