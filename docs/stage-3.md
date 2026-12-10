@@ -11,9 +11,10 @@ which opens the settings page.
 
 ## Asking an agent for a schedule
 
-The agent instructions do not mention schedules. When you ask an agent for one, point it to this page (or the README
-section **Schedules set by agents**): it then sends the request below to the address for agents, with the headers the
-instructions name.
+While a project allows schedules set by agents, its agents learn at start, in one line of the [agent
+instructions](stage-2.md#what-agents-are-told), how to set one up: only when you ask, the three requests below, the
+body's fields and the project's limits. Ask an agent there for a schedule in your own words; an agent opened before you
+switched the project on learns it once Paseo opens it again.
 
 ## What an agent can send
 

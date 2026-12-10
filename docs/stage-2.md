@@ -12,14 +12,15 @@ the address (the IP address of one interface) and port set there; if it cannot, 
 
 ## What agents are told
 
-While messages between projects are on, an agent in a project that an allowed pair rule starts or ends in gets a short
-text at the end of its system prompt when Paseo opens it: which projects it may message (only when you ask), that a
-message may start it and how it replies with `"done": true`, the address, the headers by their variable names (never the
-badge or a token) and what the answers mean. The address is **Address for agents** under **Messages between projects**,
-or the listen address and port while that is empty. Each project's dialog shows the text under **What agents here are
-told**, folded. The text is read when Paseo opens the agent, so an agent already open sees a changed pair rule only once
-Paseo opens it again; every request is checked on its own either way. Reading it may make an agent's start wait up to 2
-seconds; if the reads fail, the agent starts without it.
+While messages between projects are on, an agent in a project that an allowed pair rule starts or ends in, or that
+allows [schedules set by agents](stage-3.md), gets a short text at the end of its system prompt when Paseo opens it:
+which projects it may message (only when you ask), that a message may start it and how it replies with `"done": true`,
+how it sets up a schedule (only when you ask, with the project's limits), the address, the headers by their variable
+names (never the badge or a token) and what the answers mean. The address is **Address for agents** under **Messages
+between projects**, or the listen address and port while that is empty. Each project's dialog shows the text under
+**What agents here are told**, folded. The text is read when Paseo opens the agent, so an agent already open sees a
+changed pair rule only once Paseo opens it again; every request is checked on its own either way. Reading it may make an
+agent's start wait up to 2 seconds; if the reads fail, the agent starts without it.
 
 Codex agents need Codex 0.121.0 or later: with an older Codex, Paseo refuses to start a new Codex agent that gets such a
 text.
