@@ -6,8 +6,9 @@ Off by default, and needs [messages between projects](stage-2.md) on.
 
 **You set**, with messages between projects on, in each project's dialog under **Projects** on the **Advanced** tab: the
 switch **Schedules set by agents**, the cap (**Schedules at a time**, 3), the minimum interval between runs (30
-minutes), the maximum expiry (30 days) and the approved providers and modes (none). Each new schedule sends you a push,
-titled with the project name, which opens the **Schedules** tab of the settings.
+minutes), the maximum expiry (30 days) and the approved providers and modes (none); the limits and approved providers
+show once the switch is on. Each new schedule sends you a push, titled with the project name, which opens the
+**Schedules** tab of the settings.
 
 ## Asking an agent for a schedule
 

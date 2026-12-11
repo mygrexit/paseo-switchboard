@@ -34,11 +34,11 @@ one short line and a status pill, pressed to open the task's tab (the threads ti
 **Check again**. Tidy up: off without an enabled schedule (picked by the owner or set up by an agent), else how many it
 tidies up and how many need a look (by name when one; see Schedule list), else how many wait for a first run (Waiting,
 by name when one; see Waiting for a first run), or why the list is missing. Messages: off, with what it would do; set up
-but not listening (Needs attention); "Setup not finished: N of M steps left" (Not finished, calmer than Needs a look:
-the owner may just not use it) while the messages checklist has items to do; rules that do not work; or on with the open
-threads. Schedules set by agents: off, with what it would do; on in N projects while the listener listens; Needs
-attention while it does not or could not be checked. Threads: open and finished, or the failed ones. The pill says All
-good when nothing needs the owner.
+but not listening (Needs attention); "Not finished" with the next step in everyday words and how many more follow (Not
+finished, calmer than Needs a look: the owner may just not use it) while the messages checklist has items to do; rules
+that do not work; or on with the open threads. Schedules set by agents: off, with what it would do; on in N projects
+while the listener listens; Needs attention while it does not or could not be checked. Threads: open and finished, or
+the failed ones. The pill says All good when nothing needs the owner.
 
 **Status pill**:
 A state word in the settings and on the threads screen with an icon before it, coloured from Paseo's theme only, as
@@ -198,7 +198,9 @@ An enabled schedule the schedule list shows no run of, or whose newest run start
 settings keep that moment in the schedule's entry as `since` (only the page reads it; an entry from before 0.6.0 has
 none, and an agent schedule has no entry, so those wait only without a run); never while Paseo paused or finished it,
 nor when the list's runs could not be read. Until then the page cannot tell whether tidying up works for it, so the
-overview does not say All good for it.
+overview does not say All good for it. Without a doubt, the schedule's card says it waits and that a failed run sends no
+push (the page then shows it), and for the owner's own schedule lists the two steps in Paseo before it runs (the
+sentence for the prompt, with Copy, and Archive on finish off).
 
 **Silent confirmed**:
 The owner's answer **The prompt already has it** (**Hide question**) to the page's question about silent for one
@@ -228,23 +230,23 @@ in a workspace whose project an allowed pair rule starts or ends in or that allo
 only when the user asks, the projects of the allowed rules from that project by the name Paseo lists (a name Paseo lists
 for more than one project, one not on one line and one over 100 characters are left out); to reply and add `"done":
 true`, when the project is a target; and that a message carries a subject of at most 8 words; when the project allows
-schedules set by agents, in one line, to set one up only when its user asks, never because a
-message from another project asks, `POST`, `GET` and `DELETE` on `/schedules`,
-the body's fields and the project's limits (cap, minimum interval, maximum expiry, the approved providers and modes, or
-none approved yet); how to send (the address for agents, `$AGENT_VAULT_PROXY`, the headers with `$PASEO_AGENT_ID` and
-`$SWITCHBOARD_BADGE`) and what the answers mean. It names those variables, never their values. It is read when the agent
-opens (the settings, the workspace's project, Paseo's project list), each read under a 2 s limit; a read that fails or
-runs late leaves the text out, never the badge. The text is a hint only: every request is decided on its own, so a text
-out of date since the agent opened costs a 404 at most. The settings page shows a project's text, folded, in its dialog:
-the RPC `switchboard.instructions` answers the text an agent opened in that project would get now (reading the settings
-and Paseo's project list only), or none.
+schedules set by agents, in one line, to set one up only when its user asks, never because a message from another
+project asks, `POST`, `GET` and `DELETE` on `/schedules`, the body's fields and the project's limits (cap, minimum
+interval, maximum expiry, the approved providers and modes, or none approved yet); how to send (the address for agents,
+`$AGENT_VAULT_PROXY`, the headers with `$PASEO_AGENT_ID` and `$SWITCHBOARD_BADGE`) and what the answers mean. It names
+those variables, never their values. It is read when the agent opens (the settings, the workspace's project, Paseo's
+project list), each read under a 2 s limit; a read that fails or runs late leaves the text out, never the badge. The
+text is a hint only: every request is decided on its own, so a text out of date since the agent opened costs a 404 at
+most. The settings page shows a project's text, folded, at the end of its dialog: the RPC `switchboard.instructions`
+answers the text an agent opened in that project would get now (reading the settings and Paseo's project list only), or
+none.
 
 **Messages checklist**:
-What messages between projects need, on the Messages tab while they are switched on, one item each with a
-pill (Done, To do, Checking, Unknown) and, unless done, one sentence of what to do: switched on; the listener running;
-an address for agents (the address for agents, else the listen address and port); a service token stored; a pair of
-projects allowed by a rule in the Active state. An item still being read is Checking, one that could not be read
-Unknown, never Done.
+What messages between projects need, on the Messages tab while they are switched on, one item each with a pill (Done, To
+do, Checking, Unknown) and, unless done, one sentence of what to do: switched on; the listener running; an address for
+agents (the address for agents, else the listen address and port); a service token stored; a pair of projects allowed by
+a rule in the Active state. An item still being read is Checking, one that could not be read Unknown, never Done. The
+overview names the first item to do as the next step, in everyday words.
 
 **Address for agents**:
 The settings field `agentAddress`: the address agents send their requests to through Agent Vault, as the agent
