@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
 import {
   deviceSettings,
+  doubtsFirst,
   overviewTiles,
   pageTexts,
   SCHEDULE_PUSH_TAB,
@@ -90,6 +91,13 @@ test("four tabs in this order; the overview keeps the old screen ID, so old link
   assert.equal(SCHEDULE_PUSH_TAB, "schedules");
 });
 
+test("schedules that need a look come first on the Schedules tab, otherwise in Paseo's order", () => {
+  const five = ["report", "report", "report", "report", "report"] as Row["recent"];
+  const rows = [ROW, { ...ROW, id: "x" }, { ...ROW, id: "b", recent: ["error"] as Row["recent"] }, { ...ROW, id: "y", recent: five }];
+  const values = { ...SETTINGS, schedules: [...SETTINGS.schedules, { scheduleId: "y", push: true }] };
+  assert.deepEqual(doubtsFirst(values, rows, NOW).map((r) => r.id), ["b", "y", "a", "x"]);
+});
+
 test("the pill words: All good when nothing needs the owner", () => {
   assert.deepEqual(
     (["off", "working", "doubt", "problem", "checking"] as const).map((s) => say(`pill.${s}`)),
@@ -99,12 +107,18 @@ test("the pill words: All good when nothing needs the owner", () => {
 
 test("tidy up: a tile that jumps to Schedules, with the number of schedules and those that need a look", () => {
   const [runs] = tiles(SETTINGS);
-  assert.deepEqual(runs, { id: "runs", title: "Tidy up scheduled runs", target: "schedules", status: "working", line: "2 schedules tidied" });
+  assert.deepEqual(runs, { id: "runs", title: "Tidy up scheduled runs", target: "schedules", status: "working", line: "Tidies up 2 schedules" });
   assert.deepEqual(tile({ ...SETTINGS, schedules: [] }, "runs"), { status: "off", line: "No schedule picked yet" });
-  const five = { ...ROW, id: "b", recent: ["report", "report", "report", "report", "report"] as Row["recent"] };
+  // One schedule that needs a look is named, so the owner knows which; more are counted.
+  const five = { ...ROW, id: "b", name: "morning report", recent: ["report", "report", "report", "report", "report"] as Row["recent"] };
   assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "read", value: { listed: true, runsRead: true, schedules: [ROW, five] } } }), {
     status: "doubt",
-    line: "2 schedules tidied · 1 needs a look",
+    line: 'Tidies up 2 schedules · "morning report" needs a look',
+  });
+  const both = [{ ...five, id: "a", name: null }, five];
+  assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "read", value: { listed: true, runsRead: true, schedules: both } } }), {
+    status: "doubt",
+    line: "Tidies up 2 schedules · 2 need a look",
   });
   assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "read", value: { listed: true, runsRead: true, schedules: [ROW] } } }), {
     status: "problem",
@@ -119,7 +133,8 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
   assert.deepEqual(tile(SETTINGS, "messages"), { status: "off", line: "Off" });
   assert.equal(tiles(SETTINGS).find((t) => t.id === "messages")?.target, "messages");
   const twoLeft = [DONE("on"), DONE("listener"), { label: "address", state: "todo" as const, hint: "" }, { label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
-  assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), { status: "problem", line: "2 setup steps left" });
+  // An unfinished setup is not broken: amber, with how far it is.
+  assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), { status: "doubt", line: "Setup not finished: 2 of 5 steps left. Not using it? Turn it off." });
   assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "checking", hint: "" }] }), {
     status: "checking",
     line: "Checking…",
@@ -139,8 +154,8 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
 test("schedules set by agents: off, or on in N projects while the listener listens; it jumps to Projects", () => {
   const rules = { enabled: true, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] };
   const on = { ...SETTINGS, stage2Enabled: true, agentSchedules: { p1: rules, p2: rules } };
-  assert.deepEqual(tile(SETTINGS, "agentSchedules"), { status: "off", line: "Off" });
-  assert.deepEqual(tile({ ...SETTINGS, stage2Enabled: true }, "agentSchedules"), { status: "off", line: "Off" });
+  assert.deepEqual(tile(SETTINGS, "agentSchedules"), { status: "off", line: "Off (optional)" });
+  assert.deepEqual(tile({ ...SETTINGS, stage2Enabled: true }, "agentSchedules"), { status: "off", line: "Off (optional)" });
   assert.deepEqual(tile(on, "agentSchedules"), { status: "working", line: "On in 2 projects" });
   assert.equal(tiles(on).find((t) => t.id === "agentSchedules")?.target, "projects");
   assert.deepEqual(tile(on, "agentSchedules", { listener: { state: "read", value: "not-listening" } }), {
@@ -149,12 +164,14 @@ test("schedules set by agents: off, or on in N projects while the listener liste
   });
 });
 
-test("threads, only while messages are on: open and finished, or the failed ones; it opens the threads screen", () => {
+test("threads, only while messages work: open and finished, or the failed ones; it opens the threads screen", () => {
   const on = { ...SETTINGS, stage2Enabled: true };
   assert.equal(tile(SETTINGS, "threads"), undefined);
+  assert.equal(tile(on, "threads", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "todo", hint: "" }] }), undefined);
+  assert.equal(tile(on, "threads", { brokenRules: { state: "read", value: 1 } }), undefined);
   assert.deepEqual(tiles(on).find((t) => t.id === "threads"), {
     id: "threads",
-    title: "Threads",
+    title: "Message threads",
     target: "threads",
     status: "working",
     line: "No threads in the last 7 days",

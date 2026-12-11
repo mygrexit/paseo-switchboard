@@ -16,6 +16,7 @@ import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../sh
 import {
   CONFIRM_FACTS,
   confirmSilent,
+  doubtsFirst,
   pageTexts,
   pushChange,
   pushOn,
@@ -108,7 +109,7 @@ function Schedules() {
           {rows !== null && rows.length === 0 ? <SettingsRow label={t("section.none")} /> : null}
           <SettingsAction label={t("section.readAgain")} actionLabel={t("section.refresh")} onPress={page.reads.refresh} />
         </SettingsCard>
-        {(rows ?? []).map((row) => {
+        {doubtsFirst(page.values, rows ?? [], now).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
           const doubt = scheduleDoubt(row, page.values, now, t);
@@ -119,11 +120,14 @@ function Schedules() {
               {doubt?.confirm === true ? (
                 <SettingsAction
                   label={t("doubt.confirmLabel")}
-                  hint={t(row.agent ? "doubt.confirmHintAgent" : "doubt.confirmHint", CONFIRM_FACTS)}
+                  hint={t("doubt.confirmHint", CONFIRM_FACTS)}
                   actionLabel={t("doubt.confirm")}
                   disabled={page.saving}
                   onPress={() => confirm(row)}
                 />
+              ) : null}
+              {doubt?.confirm === true ? (
+                <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
               ) : null}
               {row.agent ? null : (
                 <SettingsSwitch

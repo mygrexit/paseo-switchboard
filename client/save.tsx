@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { SettingsState } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsInput, SettingsRow } from "@getpaseo/plugin/client/ui";
+import { SettingsAction, SettingsInput, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type Settings } from "../shared/settings";
 import {
   afterDiscard,
@@ -123,12 +123,16 @@ export function SettingsPage({
     void reload();
   }, [saveError]);
 
+  // A save that worked says so briefly: a switch gives no other sign (a failed one shows in the save card).
+  const toast = useToast();
   const save = useCallback(
-    (change: (values: Settings) => Settings) => {
+    async (change: (values: Settings) => Settings) => {
       setError(null);
-      return settings.save(change(settings.values), settings.revision);
+      const saved = await settings.save(change(settings.values), settings.revision);
+      if (saved) toast.show("Saved");
+      return saved;
     },
-    [settings, setError],
+    [settings, setError, toast],
   );
 
   const changed = useMemo(() => changedFields(draft, values), [draft, values]);
