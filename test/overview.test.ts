@@ -1,0 +1,174 @@
+// The settings tabs and the overview (GLOSSARY "Settings tabs", "Overview"): four tabs in a fixed order, the first
+// keeping the old screen ID; the overview's tiles, one per task and one for threads while messages are on, each a
+// pill and one short line with numbers, "All good" when nothing needs the owner; the one-time intro per device.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
+import {
+  deviceSettings,
+  overviewTiles,
+  pageTexts,
+  SCHEDULE_PUSH_TAB,
+  SETTINGS_TABS,
+  type ChecklistItem,
+  type OverviewReads,
+  type PageSay,
+} from "../client/draft";
+
+const runtime = new PluginTranslationRuntime({ getLocale: () => "en", subscribe: () => () => {} });
+const say: PageSay = (key, ...args) => runtime.t(pageTexts, key, ...args);
+
+type Settings = Parameters<typeof overviewTiles>[0];
+type Row = Extract<OverviewReads["schedules"], { state: "read" }>["value"]["schedules"][number];
+type Thread = Extract<OverviewReads["threads"], { state: "read" }>["value"][number];
+
+const SETTINGS: Settings = {
+  schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }],
+  pushLanguage: "en",
+  stage2Enabled: false,
+  listenAddress: null,
+  listenPort: null,
+  agentAddress: null,
+  allowSameProject: {},
+  pairs: [],
+  rateLimitPerHour: 6,
+  agentSchedules: {},
+  silentConfirmed: {},
+};
+const ROW: Row = {
+  id: "a",
+  name: "check",
+  agent: false,
+  project: null,
+  cron: null,
+  timezone: null,
+  everyMs: null,
+  status: "active",
+  nextRunAt: null,
+  lastRun: { at: "2026-12-05T11:00:00.000Z", result: "report" },
+  recent: ["report"],
+  lastSilentAt: null,
+};
+const DONE = (label: string): ChecklistItem => ({ label, state: "done", hint: "" });
+const ALL_DONE = ["on", "listener", "address", "token", "pair"].map(DONE);
+const THREAD: Thread = {
+  agentId: "t1",
+  title: null,
+  fromProject: { id: "p1", name: "Alpha" },
+  toProject: { id: "p2", name: "Beta" },
+  fromAgent: "a1",
+  created: "2026-12-05T10:00:00.000Z",
+  repliesLeft: 5,
+  done: false,
+  state: "working",
+  origin: "open",
+};
+const READS: OverviewReads = {
+  schedules: { state: "read", value: { listed: true, runsRead: true, schedules: [ROW, { ...ROW, id: "b" }] } },
+  checklist: ALL_DONE,
+  brokenRules: { state: "read", value: 0 },
+  listener: { state: "read", value: "listening" },
+  threads: { state: "read", value: [] },
+};
+const NOW = new Date("2026-12-05T13:00:00.000Z");
+const tiles = (values: Settings, reads: Partial<OverviewReads> = {}) => overviewTiles(values, { ...READS, ...reads }, NOW, say);
+const tile = (values: Settings, id: string, reads: Partial<OverviewReads> = {}) => {
+  const found = tiles(values, reads).find((t) => t.id === id);
+  return found === undefined ? undefined : { status: found.status, line: found.line };
+};
+
+test("four tabs in this order; the overview keeps the old screen ID, so old links and the cog still open it", () => {
+  assert.deepEqual(
+    SETTINGS_TABS.map((tab) => [tab.id, say(tab.title), tab.icon]),
+    [
+      ["settings", "Overview", "LayoutDashboard"],
+      ["schedules", "Schedules", "CalendarClock"],
+      ["messages", "Messages", "MessagesSquare"],
+      ["projects", "Projects", "FolderKanban"],
+    ],
+  );
+  assert.equal(SCHEDULE_PUSH_TAB, "schedules");
+});
+
+test("the pill words: All good when nothing needs the owner", () => {
+  assert.deepEqual(
+    (["off", "working", "doubt", "problem", "checking"] as const).map((s) => say(`pill.${s}`)),
+    ["Off", "All good", "Needs a look", "Needs attention", "Checking"],
+  );
+});
+
+test("tidy up: a tile that jumps to Schedules, with the number of schedules and those that need a look", () => {
+  const [runs] = tiles(SETTINGS);
+  assert.deepEqual(runs, { id: "runs", title: "Tidy up scheduled runs", target: "schedules", status: "working", line: "2 schedules tidied" });
+  assert.deepEqual(tile({ ...SETTINGS, schedules: [] }, "runs"), { status: "off", line: "No schedule picked yet" });
+  const five = { ...ROW, id: "b", recent: ["report", "report", "report", "report", "report"] as Row["recent"] };
+  assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "read", value: { listed: true, runsRead: true, schedules: [ROW, five] } } }), {
+    status: "doubt",
+    line: "2 schedules tidied · 1 needs a look",
+  });
+  assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "read", value: { listed: true, runsRead: true, schedules: [ROW] } } }), {
+    status: "problem",
+    line: "1 picked schedule is gone from Paseo",
+  });
+  assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "failed" } }), { status: "problem", line: "Could not read Paseo's schedules" });
+  assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "reading" } }), { status: "checking", line: "Checking…" });
+});
+
+test("messages: off, steps left, rules that do not work, or on with the open threads", () => {
+  const on = { ...SETTINGS, stage2Enabled: true };
+  assert.deepEqual(tile(SETTINGS, "messages"), { status: "off", line: "Off" });
+  assert.equal(tiles(SETTINGS).find((t) => t.id === "messages")?.target, "messages");
+  const twoLeft = [DONE("on"), DONE("listener"), { label: "address", state: "todo" as const, hint: "" }, { label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
+  assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), { status: "problem", line: "2 setup steps left" });
+  assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "checking", hint: "" }] }), {
+    status: "checking",
+    line: "Checking…",
+  });
+  assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "unknown", hint: "" }] }), {
+    status: "problem",
+    line: "Could not check everything",
+  });
+  assert.deepEqual(tile(on, "messages", { brokenRules: { state: "read", value: 1 } }), { status: "problem", line: "1 project rule does not work" });
+  assert.deepEqual(tile(on, "messages", { threads: { state: "read", value: [THREAD, { ...THREAD, agentId: "t2", state: "archived" }] } }), {
+    status: "working",
+    line: "On · 1 open thread",
+  });
+  assert.deepEqual(tile(on, "messages", { threads: { state: "failed" } }), { status: "working", line: "On" });
+});
+
+test("schedules set by agents: off, or on in N projects while the listener listens; it jumps to Projects", () => {
+  const rules = { enabled: true, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] };
+  const on = { ...SETTINGS, stage2Enabled: true, agentSchedules: { p1: rules, p2: rules } };
+  assert.deepEqual(tile(SETTINGS, "agentSchedules"), { status: "off", line: "Off" });
+  assert.deepEqual(tile({ ...SETTINGS, stage2Enabled: true }, "agentSchedules"), { status: "off", line: "Off" });
+  assert.deepEqual(tile(on, "agentSchedules"), { status: "working", line: "On in 2 projects" });
+  assert.equal(tiles(on).find((t) => t.id === "agentSchedules")?.target, "projects");
+  assert.deepEqual(tile(on, "agentSchedules", { listener: { state: "read", value: "not-listening" } }), {
+    status: "problem",
+    line: "Messages are not reachable, so agents cannot set one up",
+  });
+});
+
+test("threads, only while messages are on: open and finished, or the failed ones; it opens the threads screen", () => {
+  const on = { ...SETTINGS, stage2Enabled: true };
+  assert.equal(tile(SETTINGS, "threads"), undefined);
+  assert.deepEqual(tiles(on).find((t) => t.id === "threads"), {
+    id: "threads",
+    title: "Threads",
+    target: "threads",
+    status: "working",
+    line: "No threads in the last 7 days",
+  });
+  const some = [THREAD, { ...THREAD, agentId: "t2", state: "done" as const, done: true }];
+  assert.deepEqual(tile(on, "threads", { threads: { state: "read", value: some } }), { status: "working", line: "1 open · 1 finished" });
+  const failed = [{ ...THREAD, state: "error" as const }, THREAD];
+  assert.deepEqual(tile(on, "threads", { threads: { state: "read", value: failed } }), { status: "doubt", line: "1 thread failed" });
+  assert.deepEqual(tile(on, "threads", { threads: { state: "failed" } }), { status: "problem", line: "Could not read the threads" });
+});
+
+test("the intro shows once per device: not done by default, and a value that does not parse counts as not done", () => {
+  assert.equal(deviceSettings.scope, "device");
+  assert.equal(deviceSettings.schema.parse({}).introDone, false);
+  assert.equal(deviceSettings.schema.parse({ introDone: true }).introDone, true);
+  assert.equal(deviceSettings.schema.parse({ introDone: "yes" }).introDone, false);
+});
