@@ -5,11 +5,10 @@ import { agentSchedulesRpc, deleteAgentScheduleRpc, type AgentScheduleRow, type 
 import {
   AGENT_SCHEDULE_DEFAULTS,
   agentScheduleRules,
-  enabledSchedule,
   type AgentScheduleRules,
   type ApprovedProviderMode,
 } from "../shared/settings";
-import { cadenceInWords, limitField, pushChange, limitFields, pageTexts, rulesOf, scheduleTexts, type PageSay, type ScheduleSay } from "./draft";
+import { cadenceInWords, limitField, limitFields, pushChange, pushOn, pageTexts, rulesOf, scheduleTexts, type PageSay, type ScheduleSay } from "./draft";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const NONE = "";
@@ -228,7 +227,7 @@ export function AgentScheduleList({
               <SettingsSwitch
                 label={t("row.push")}
                 hint={say("rules.pushHint")}
-                value={enabledSchedule(values, row.id)?.push ?? true}
+                value={pushOn(values, row.id)}
                 disabled={page.saving}
                 onValueChange={(push) => setPush(row.id, push)}
               />

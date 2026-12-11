@@ -218,3 +218,7 @@ test("switching a schedule's push changes the push and nothing else", () => {
   assert.deepEqual(pushChange(off, agent, true), list);
   assert.deepEqual(pushChange([{ scheduleId: "agent1", push: true }], agent, true), []);
 });
+
+test("the tidy-up section's info says agent schedules are tidied up as long as Paseo lists them", () => {
+  assert.match(say("section.info"), /Schedules set by agents are tidied up as long as Paseo lists them/);
+});

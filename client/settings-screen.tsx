@@ -13,7 +13,7 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
-import { THREAD_FACTS, pageTexts, pushChange, scheduleDoubt, scheduleEnabled, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
+import { THREAD_FACTS, pageTexts, pushChange, pushOn, scheduleDoubt, scheduleEnabled, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
 import { latest } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
@@ -116,7 +116,7 @@ function Schedules() {
                 <SettingsSwitch
                   label={t("row.push")}
                   hint={t("row.pushHint")}
-                  value={entry?.push ?? true}
+                  value={pushOn(page.values, row.id)}
                   disabled={page.saving}
                   onValueChange={(push) => setPush(row, push)}
                 />
