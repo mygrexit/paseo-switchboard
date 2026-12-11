@@ -71,10 +71,10 @@ test("each open item says what to do", () => {
   );
   assert.deepEqual(list.map((item) => [item.state, item.hint]), [
     ["todo", "Switch it on above; the setup then appears below."],
-    ["todo", "Enter the listen address and port in the setup below and save."],
+    ["todo", "Enter the listen address and port below, then press Save."],
     ["todo", "Enter the listen address and port, or an address for agents, in the setup below."],
-    ["todo", "Store the service token below, the same secret Agent Vault adds to each request to Switchboard."],
-    ["todo", "Open a project under Projects and allow it to message another project."],
+    ["todo", "Make up a long secret, store it below, and give Agent Vault the same secret for Switchboard."],
+    ["todo", "In the Projects tab, open a project and allow it to message another one."],
   ]);
 });
 

@@ -91,7 +91,7 @@ export function ProjectsSettings() {
               </Fragment>
             ))
           )}
-          {lists !== null ? <SettingsAction label="Read Paseo's projects again" actionLabel="Refresh" onPress={refresh} /> : null}
+          {lists !== null ? <SettingsAction label="Check again" actionLabel="Refresh" onPress={refresh} /> : null}
         </SettingsCard>
       </SettingsSection>
       {lists !== null && project !== undefined ? (
