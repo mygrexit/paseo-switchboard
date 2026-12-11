@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { Text } from "react-native";
 import { useSettings, useTranslation, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
@@ -15,8 +15,8 @@ import {
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
 import {
   CONFIRM_FACTS,
-  THREAD_FACTS,
   confirmSilent,
+  doubtsFirst,
   pageTexts,
   pushChange,
   pushOn,
@@ -24,15 +24,15 @@ import {
   scheduleTexts,
   scheduleView,
   switchSchedule,
-  threadTexts,
   unlistedIds,
 } from "./draft";
 import type { ScheduleListRow } from "../shared/rpc";
-import { latest } from "./reads";
-import { SettingsPage, usePage } from "./save";
-import { StatusSection } from "./status-section";
+import { Overview } from "./overview";
+import { AgentSchedulesPart, ProjectsSettings } from "./projects-settings";
+import { latest, type ReadName } from "./reads";
+import { SaveCard, SettingsPage, usePage } from "./save";
 import { Stage2Settings } from "./stage2-settings";
-import { Example, Notice, Prose } from "./visuals";
+import { Example, LearnMore, Notice, Prose } from "./visuals";
 
 const LANGUAGES: readonly { label: string; value: PushLanguage }[] = [
   { label: "English", value: "en" },
@@ -93,11 +93,14 @@ function Schedules() {
       <SettingsSection title={say("task.runs")} info={t("section.info")}>
         <SettingsCard>
           <Prose lines={[t("section.what")]} theme={page.theme} />
-          <Prose title={t("section.silentLabel")} lines={[t("section.silentNote")]} theme={page.theme}>
-            <Example text={example} theme={page.theme} />
-          </Prose>
-          <SettingsAction label={t("section.copyLabel")} actionLabel={t("section.copy")} onPress={copyExample} />
-          <Prose title={t("section.archiveLabel")} lines={[t("section.archiveNote")]} theme={page.theme} />
+          <LearnMore theme={page.theme} more={t("section.howTo")} less={t("section.howToHide")} open={schedules.length === 0}>
+            <Prose key="step1" title={t("section.step1")} lines={[t("section.silentNote")]} theme={page.theme}>
+              <Example text={example} theme={page.theme} />
+            </Prose>
+            <SettingsAction key="copy" label={t("section.copyLabel")} actionLabel={t("section.copy")} onPress={copyExample} />
+            <Prose key="step2" title={t("section.step2")} lines={[t("section.archiveNote")]} theme={page.theme} />
+            <Prose key="step3" title={t("section.step3")} lines={[t("section.step3Note")]} theme={page.theme} />
+          </LearnMore>
         </SettingsCard>
         <SettingsCard>
           <SettingsRow label={t("section.listTitle")} />
@@ -106,7 +109,7 @@ function Schedules() {
           {rows !== null && rows.length === 0 ? <SettingsRow label={t("section.none")} /> : null}
           <SettingsAction label={t("section.readAgain")} actionLabel={t("section.refresh")} onPress={page.reads.refresh} />
         </SettingsCard>
-        {(rows ?? []).map((row) => {
+        {doubtsFirst(page.values, rows ?? [], now).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
           const doubt = scheduleDoubt(row, page.values, now, t);
@@ -117,11 +120,14 @@ function Schedules() {
               {doubt?.confirm === true ? (
                 <SettingsAction
                   label={t("doubt.confirmLabel")}
-                  hint={t(row.agent ? "doubt.confirmHintAgent" : "doubt.confirmHint", CONFIRM_FACTS)}
+                  hint={t("doubt.confirmHint", CONFIRM_FACTS)}
                   actionLabel={t("doubt.confirm")}
                   disabled={page.saving}
                   onPress={() => confirm(row)}
                 />
+              ) : null}
+              {doubt?.confirm === true ? (
+                <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
               ) : null}
               {row.agent ? null : (
                 <SettingsSwitch
@@ -162,6 +168,9 @@ function Schedules() {
       <SettingsSection title={t("section.pushTitle")}>
         <SettingsCard>
           <Prose lines={[t("section.pushNote")]} theme={page.theme} />
+          <LearnMore theme={page.theme} more={t("section.pushMore")} less={t("section.pushLess")}>
+            <Prose key="detail" lines={[t("section.pushDetail")]} theme={page.theme} />
+          </LearnMore>
           <SettingsSelect
             label={t("section.pushLanguage")}
             value={page.values.pushLanguage}
@@ -176,23 +185,12 @@ function Schedules() {
 }
 
 /**
- * Where the threads are, while stage 2 is on: the settings page cannot open their screen (GLOSSARY "Threads screen").
+ * One settings tab (GLOSSARY "Settings tabs"): the settings document, or why it cannot be shown with Reload and Reset;
+ * else the page with the status reads `reads`, the save card while something is unsaved or a save failed, and
+ * `children`.
  */
-function ThreadsNote() {
-  const page = usePage();
-  const { t } = useTranslation(threadTexts);
-  if (!page.values.stage2Enabled) return null;
-  const title = t("screen.title");
-  return (
-    <SettingsSection title={t("screen.notePart")}>
-      <SettingsCard>
-        <SettingsRow label={title} hint={t("screen.where", { title, ...THREAD_FACTS })} />
-      </SettingsCard>
-    </SettingsSection>
-  );
-}
-
-export function SettingsScreen({ theme }: PluginSurfaceProps) {
+function TabShell({ props, reads, children }: { props: PluginSurfaceProps; reads: ReadonlySet<ReadName>; children: ReactNode }) {
+  const { theme, host } = props;
   const settings = useSettings(settingsDefinition);
   const textStyle = useMemo(() => ({ color: theme.colors.foreground }), [theme]);
   if (settings.status === "loading") return <Loading />;
@@ -208,11 +206,44 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     );
   }
   return (
-    <SettingsPage settings={settings} theme={theme}>
-      <StatusSection />
-      <Schedules />
-      <Stage2Settings />
-      <ThreadsNote />
+    <SettingsPage settings={settings} theme={theme} hostId={host.id} reads={reads}>
+      <UnsavedCard />
+      {children}
     </SettingsPage>
   );
 }
+
+/** The save card, only while something is unsaved or the last save failed. */
+function UnsavedCard() {
+  const page = usePage();
+  return page.changed.length > 0 || page.error !== null ? <SaveCard /> : null;
+}
+
+// Every tab reads `lists`: the save card names a project's unsaved field by the project's name.
+const OVERVIEW_READS: ReadonlySet<ReadName> = new Set(["schedules", "listener", "pairNotes", "token", "threads", "lists"]);
+const SCHEDULES_READS: ReadonlySet<ReadName> = new Set(["schedules", "lists"]);
+const MESSAGES_READS: ReadonlySet<ReadName> = new Set(["listener", "pairNotes", "token", "lists"]);
+const PROJECTS_READS: ReadonlySet<ReadName> = new Set(["listener", "pairNotes", "lists"]);
+
+/** The tabs, in `SETTINGS_TABS` order. */
+export const OverviewTab = (props: PluginSurfaceProps) => (
+  <TabShell props={props} reads={OVERVIEW_READS}>
+    <Overview />
+  </TabShell>
+);
+export const SchedulesTab = (props: PluginSurfaceProps) => (
+  <TabShell props={props} reads={SCHEDULES_READS}>
+    <Schedules />
+  </TabShell>
+);
+export const MessagesTab = (props: PluginSurfaceProps) => (
+  <TabShell props={props} reads={MESSAGES_READS}>
+    <Stage2Settings />
+  </TabShell>
+);
+export const ProjectsTab = (props: PluginSurfaceProps) => (
+  <TabShell props={props} reads={PROJECTS_READS}>
+    <AgentSchedulesPart />
+    <ProjectsSettings />
+  </TabShell>
+);

@@ -16,7 +16,7 @@ export function ListenerStatus() {
       ) : (
         <SettingsRow label="Listener" hint={latest(listener)?.text ?? "…"} />
       )}
-      <SettingsAction label="Read every status again" actionLabel="Refresh" onPress={reads.refresh} />
+      <SettingsAction label="Check again" actionLabel="Refresh" onPress={reads.refresh} />
     </SettingsCard>
   );
 }

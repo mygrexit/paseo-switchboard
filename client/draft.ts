@@ -14,9 +14,20 @@ import {
   type ScheduleEntry,
   type Settings,
 } from "../shared/settings";
-import type { PluginTheme } from "@getpaseo/plugin";
+import { defineSettings, type PluginTheme } from "@getpaseo/plugin";
 import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
-import { RECENT_RUNS, REPLY_LIMIT, RUNS_BACK_DAYS, RUNS_BACK_MS, THREAD_DAYS, type PairNotes, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
+import { z } from "zod";
+import {
+  RECENT_RUNS,
+  REPLY_LIMIT,
+  RUNS_BACK_DAYS,
+  RUNS_BACK_MS,
+  THREAD_DAYS,
+  type PairNotes,
+  type ScheduleListRow,
+  type schedulesRpc,
+  type ThreadRow,
+} from "../shared/rpc";
 import type { Tone } from "./visuals";
 
 /**
@@ -344,9 +355,8 @@ export const threadTexts = defineTranslations({
       screen: {
         title: "Switchboard threads",
         notePart: "Threads",
-        where:
-          'Each message between projects starts a thread. "{{title}}", at the foot of the sidebar or in the command ' +
-          "center, lists those of the last {{days}} days and opens their agents.",
+        where: "Each message between projects starts a thread. The threads screen lists those of the last {{days}} days.",
+        openAction: "Open",
         open: "Open threads",
         noneOpen: "No open threads in the last {{days}} days.",
         finished_one: "{{count}} finished thread",
@@ -471,33 +481,31 @@ export const scheduleTexts = defineTranslations({
   resources: {
     en: {
       section: {
-        what:
-          "Switchboard reads the first answer of each run of the schedules you switch on below. A run with nothing new " +
-          "is archived, as if you archived it yourself, and stays readable in Paseo's archive; a run with a report " +
-          "stays open, and you get a push for it.",
+        what: "Runs with nothing new go to the archive. For runs with news, you get a push.",
+        howTo: "How to set up a schedule (3 steps)",
+        howToHide: "Hide the steps",
+        step1: "1. Add this sentence to the schedule's prompt",
+        step2: '2. In Paseo, open the schedule and turn off "Archive on finish"',
+        step3: '3. Turn on "Tidy up" for the schedule below',
+        step3Note: "Switchboard then handles its next runs.",
+        pushMore: "What the push says",
+        pushLess: "Hide",
         info:
           "A run with nothing new is archived together with its workspace when no other agent works there. A worktree " +
           "Paseo made for the run goes with it, as when you archive it yourself; your project's files stay as they are. " +
           "Schedules set by agents are tidied up as long as Paseo lists them, also once their project no longer allows " +
           "new ones.",
-        silentLabel: "The word silent",
-        silentNote:
-          "A run counts as nothing new only when the first line of its first answer is just the word silent; anything " +
-          "else is a report. Paseo does not ask for this on its own: add a sentence like this to the prompt of each " +
-          "schedule you switch on.",
+        silentNote: "Switchboard archives a run only when its answer starts with the word silent.",
         silentExample: "If there is nothing new since the last run, reply with only the word silent.",
         copyLabel: "Copy the sentence",
         copy: "Copy",
         copied: "Copied",
         notCopied: "Could not copy; select the sentence instead.",
-        archiveLabel: "Archive on finish",
-        archiveNote:
-          'In Paseo, turn "Archive on finish" off for each schedule you switch on here. If it is on, Paseo archives every ' +
-          "run itself, also those with a report, and you get no push. Switchboard cannot read that setting; you notice it " +
-          "when every run disappears right away.",
+        archiveNote: "Otherwise Paseo archives every run itself, also those with news, and you get no push.",
         listTitle: "Schedules in Paseo",
         pushTitle: "Push",
-        pushNote:
+        pushNote: "You get a push for each run with news. It never shows what the run wrote.",
+        pushDetail:
           'Optional: when a report\'s first line is a count with tags, for example "2 deadline reply", the push says "2 ' +
           'new suggestions · Deadline · Reply possible"; the tags are deadline, reply and info. Otherwise it says "New ' +
           'report from a scheduled run". It never shows other text from the answer.',
@@ -506,16 +514,14 @@ export const scheduleTexts = defineTranslations({
         unread: "Paseo's schedule list could not be read; see the plugin log.",
         runsUnread: "The runs could not be read, so projects and results are missing; see the plugin log.",
         enabled: "Switched on here",
-        unlisted: "Switched on here, but Paseo does not list it.",
+        unlisted: "Set to tidy up here, but Paseo no longer has it. Remove only clears it here.",
         remove: "Remove",
-        readAgain: "Read the schedules again",
+        readAgain: "Check again",
         refresh: "Refresh",
       },
       row: {
-        tidy: "Switchboard tidies up",
-        tidyHint:
-          "Archives this schedule's runs with nothing new. Needs the silent sentence in its prompt and Archive on finish " +
-          "off in Paseo, both above.",
+        tidy: "Tidy up",
+        tidyHint: "Archives this schedule's runs with nothing new.",
         push: "Push for reports",
         pushHint: "On by default.",
         byAgent: "set up by an agent",
@@ -545,12 +551,12 @@ export const scheduleTexts = defineTranslations({
       },
       doubt: {
         error: "The last run failed. Open it in Paseo to see why.",
-        silent: "The last {{count}} runs all reported. Does the prompt ask for silent when there is nothing new?",
-        confirmLabel: "The prompt asks for silent",
-        confirmHint:
-          "Switchboard asks again once a later run is silent, after {{days}} days at the latest, or once you switch the " +
-          "schedule off and on.",
-        confirmHintAgent: "Switchboard asks again once a later run is silent, after {{days}} days at the latest.",
+        silent:
+          "The last {{count}} runs all had news. Switchboard archives a run only when it answers silent: does the " +
+          "prompt ask for that when there is nothing new?",
+        confirmLabel: "The prompt has the sentence; there was just news each time",
+        confirmHint: "Hides this question until a later run is silent, for {{days}} days at most.",
+        copyLabel: "The sentence for the prompt",
         confirm: "Yes, it does",
         archive:
           'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule ' +
@@ -741,31 +747,55 @@ export const pageTexts = defineTranslations({
   resources: {
     en: {
       task: { runs: "Tidy up scheduled runs", messages: "Messages between projects", agentSchedules: "Schedules set by agents" },
+      tabs: { overview: "Overview", schedules: "Schedules", messages: "Messages", projects: "Projects" },
       overview: {
-        title: "Switchboard",
-        intro:
-          "Switchboard does three jobs for your Paseo agents; each has its part below. The first, tidying up scheduled " +
-          "runs, handles only the schedules you switch on for it; the other two jobs are off until you turn them on.",
-        readAgain: "Read every status again",
+        title: "At a glance",
+        readAgain: "Check again",
         refresh: "Refresh",
       },
-      pill: { off: "Off", working: "On", doubt: "Needs a look", problem: "Needs attention", checking: "Checking" },
-      status: {
-        off: "Switched off.",
-        noSchedule: "No schedule is switched on yet.",
-        listUnread: "Paseo's schedule list could not be read; see the plugin log.",
-        unlisted_one: "Paseo does not list {{count}} switched-on schedule.",
-        unlisted_other: "Paseo does not list {{count}} switched-on schedules.",
-        doubted_one: "{{count}} schedule needs a look below.",
-        doubted_other: "{{count}} schedules need a look below.",
-        tidies_one: "Tidies up {{count}} schedule.",
-        tidies_other: "Tidies up {{count}} schedules.",
-        notApplied: "Not listening yet: the saved settings are not applied. Press Refresh in a moment; if it stays, see the plugin log.",
-        pairsUnchecked: "The pair rules could not be checked.",
-        pairsBroken_one: "{{count}} pair rule cannot work; see Projects.",
-        pairsBroken_other: "{{count}} pair rules cannot work; see Projects.",
-        notListening: "{{where}}, but the listener is not listening.",
+      intro: {
+        title: "Welcome to Switchboard",
+        text:
+          "Switchboard does three jobs. Each has its own tab above. Start with Schedules: pick the scheduled runs " +
+          "Switchboard should tidy up. Messages and Projects stay off until you need them.",
+        label: "Hide this welcome",
+        done: "Got it",
       },
+      tile: {
+        threads: "Message threads",
+        checking: "Checking…",
+        noSchedule: "No schedule picked yet",
+        listUnread: "Could not read Paseo's schedules",
+        unlisted_one: "{{count}} picked schedule is gone from Paseo",
+        unlisted_other: "{{count}} picked schedules are gone from Paseo",
+        tidied_one: "Tidies up {{count}} schedule",
+        tidied_other: "Tidies up {{count}} schedules",
+        oneNeedsLook: '{{tidied}} · "{{name}}" needs a look',
+        needsLook_one: "{{tidied}} · {{count}} needs a look",
+        needsLook_other: "{{tidied}} · {{count}} need a look",
+        off: "Optional: lets projects that run apart message each other",
+        notListening: "Set up, but Switchboard is not listening",
+        stepsLeft_one: "Setup not finished: {{count}} of {{total}} steps left. Not using it? Turn it off.",
+        stepsLeft_other: "Setup not finished: {{count}} of {{total}} steps left. Not using it? Turn it off.",
+        unknown: "Could not check everything",
+        rulesBroken_one: "{{count}} project rule does not work",
+        rulesBroken_other: "{{count}} project rules do not work",
+        on: "On",
+        onThreads_one: "On · {{count}} open thread",
+        onThreads_other: "On · {{count}} open threads",
+        agentsOff: "Optional: agents set up schedules for their own project",
+        agentsOn_one: "On in {{count}} project",
+        agentsOn_other: "On in {{count}} projects",
+        notReachable: "Messages are not reachable, so agents cannot set one up",
+        noThreads: "No threads in the last {{days}} days",
+        threadCounts: "{{open}} open · {{finished}} finished",
+        threadsFailed_one: "{{count}} thread failed",
+        threadsFailed_other: "{{count}} threads failed",
+        threadsUnread: "Could not read the threads",
+        opensTab: "Opens the {{tab}} tab",
+        opensThreads: "Opens the threads screen",
+      },
+      pill: { off: "Off", working: "All good", doubt: "Needs a look", problem: "Needs attention", checking: "Checking" },
       agentSchedules: {
         offMessages: "Off: messages between projects are off.",
         offProjects: "Off: no project allows it.",
@@ -773,6 +803,12 @@ export const pageTexts = defineTranslations({
         on_other: "On in {{count}} projects.",
       },
       messages: {
+        short: "Optional: lets agents in projects that run apart message each other, through Agent Vault.",
+        guide: "How to set it up",
+        guideHint: "Step by step in the README, Agent Vault included.",
+        guideLink: "Open the guide",
+        more: "What it is for and what it needs",
+        less: "Hide",
         what:
           "An agent in one project can send a message to another project and get replies, only between the pairs of " +
           "projects you allow. Switchboard starts a new agent in the receiving project for each message.",
@@ -786,8 +822,10 @@ export const pageTexts = defineTranslations({
           "While on, every agent Paseo starts gets a badge, a secret that proves which agent is asking, and Switchboard " +
           "listens on the address and port below for requests that come through Agent Vault. Agents already open get " +
           "their badge only when Paseo opens them again. The README explains the network path.",
-        switchLabel: "Switched on",
-        switchHint: "Off by default.",
+        switchLabel: "Messages between projects",
+        switchHint:
+          "Without Agent Vault, a separate program, leave this off: your settings stay for later and tidying up runs " +
+          "works either way.",
         checklistTitle: "What it needs",
         setup: "Listener setup",
         setupHint: "Listen address, listen port, address for agents and requests per hour.",
@@ -816,6 +854,9 @@ export const pageTexts = defineTranslations({
         tokenSet: "Stored",
         tokenNotSet: "Not stored yet",
         tokenUnusable: "The plugin's private folder cannot be used; see the plugin log.",
+        tokenHelp:
+          "Any long random text works, for example 32 characters from a password manager. Enter the same text in Agent " +
+          "Vault for Switchboard; the guide above shows where.",
         tokenInput: "Token",
         tokenReplaceInput: "New token",
         tokenStore: "Store the token",
@@ -825,6 +866,9 @@ export const pageTexts = defineTranslations({
         tokenNotStored: "Not stored",
       },
       agentSchedulesPart: {
+        short: "Agents may set up schedules for their own project",
+        more: "What it does and needs",
+        less: "Hide",
         what:
           "An agent can set up a schedule for its own project, for example a daily check, within the limits you set per " +
           "project. Each new schedule sends you a push, and its runs are tidied up like your own.",
@@ -833,11 +877,12 @@ export const pageTexts = defineTranslations({
           "through Paseo's own tools. It needs Messages between projects, and you switch it on per project under " +
           "Projects. Agents there learn at start how to set one up, only when you ask: ask one in your own words. " +
           "An agent already open learns it once Paseo opens it again.",
-        state: "State",
       },
       projects: {
         title: "Projects",
-        what: "Per project: which projects its agents may message, and whether they may set up schedules. Open a project with Edit.",
+        what:
+          "Optional: only needed for messages between projects and schedules set by agents; everything here starts off. " +
+          "Per project: which projects its agents may message, and whether they may set up schedules. Open one with Edit.",
         ruleBroken: "A rule of this project cannot work; open it with Edit to see why.",
         info:
           "Rules are stored by project ID: a project removed from Paseo and added again needs its rules again. Rules for " +
@@ -868,8 +913,8 @@ export const pageTexts = defineTranslations({
           "plan but not change files.",
         instructions: "What agents here are told",
         instructionsHint:
-          "Agents opened in this project get this text at the end of their instructions. It holds no secrets, only the " +
-          "names of the variables that hold them.",
+          "Agents in this project get this text with their instructions; it is for them, you need not do anything with " +
+          "it. It holds no secrets, only the names of the variables that hold them.",
         instructionsNone:
           "Agents here get no text: messages between projects are off, no address for agents is set, or no allowed rule " +
           "starts or ends here and the project does not allow schedules set by agents.",
@@ -911,18 +956,18 @@ export const pageTexts = defineTranslations({
         on: "Switched on",
         onTodo: "Switch it on above; the setup then appears below.",
         listener: "Listener running",
-        listenerTodo: "Enter the listen address and port in the setup below and save.",
+        listenerTodo: "Enter the listen address and port below, then press Save.",
         listenerFails: "The saved address is not listening, for example because the port is in use; see the plugin log.",
         address: "Address for agents",
         addressDone: "Agents send to {{url}}.",
         addressTodo: "Enter the listen address and port, or an address for agents, in the setup below.",
         token: "Service token stored",
-        tokenTodo: "Store the service token below, the same secret Agent Vault adds to each request to Switchboard.",
+        tokenTodo: "Make up a long secret, store it below, and give Agent Vault the same secret for Switchboard.",
         tokenUnread: "Whether a token is stored could not be read.",
         pair: "A pair of projects allowed",
         pairDone_one: "{{count}} pair active.",
         pairDone_other: "{{count}} pairs active.",
-        pairTodo: "Open a project under Projects and allow it to message another project.",
+        pairTodo: "In the Projects tab, open a project and allow it to message another one.",
         pairUnknown: "The pair rules could not be checked.",
         checking: "Checking…",
       },
@@ -932,6 +977,9 @@ export const pageTexts = defineTranslations({
 
 /** The page's texts resolved in the app's language: the `t` of `useTranslation(pageTexts)`. */
 export type PageSay = ReturnType<typeof useTranslation<(typeof pageTexts.resources)["en"]>>["t"];
+
+/** The IDs of the schedules the owner picked, blank ones left out. */
+export const pickedIds = (values: Settings): string[] => values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
 
 /**
  * Whether the schedule of `row` is an enabled schedule (GLOSSARY "Enabled schedule"): the owner switched it on, or it is
@@ -1028,6 +1076,149 @@ function doubtOf(row: ScheduleListRow, values: Settings, now: Date): "archive" |
   if (recent[0] === "error") return "error";
   if (recent.length < RECENT_RUNS || recent.some((result) => result !== "report")) return null;
   return silentConfirmed(values, row, now) ? null : "silent";
+}
+
+/**
+ * The settings tabs in Paseo's order (GLOSSARY "Settings tabs"): one settings screen each. The overview keeps the ID of
+ * the one screen before, so a route or link to it still opens. `title` is a key of `pageTexts`.
+ */
+export const SETTINGS_TABS = [
+  { id: "settings", title: "tabs.overview", icon: "LayoutDashboard" },
+  { id: "schedules", title: "tabs.schedules", icon: "CalendarClock" },
+  { id: "messages", title: "tabs.messages", icon: "MessagesSquare" },
+  { id: "projects", title: "tabs.projects", icon: "FolderKanban" },
+] as const;
+export type TabId = (typeof SETTINGS_TABS)[number]["id"];
+
+/** The tab the push about a schedule an agent set up opens: the schedule list shows it. */
+export const SCHEDULE_PUSH_TAB: TabId = "schedules";
+
+/** This device's own settings for the page (GLOSSARY "Overview"): whether the welcome was hidden. Never on the host. */
+export const deviceSettings = defineSettings({
+  id: "device",
+  scope: "device",
+  version: 1,
+  schema: z.object({ introDone: z.boolean().catch(false).default(false) }),
+});
+
+/** A task's state on the overview; the pill's word says it (`pill.*`). */
+export type TaskState = "off" | "working" | "doubt" | "problem" | "checking";
+
+/** One tile of the overview: a task, or the threads; where pressing it goes, its state and one short line. */
+export interface OverviewTile {
+  id: "runs" | "messages" | "agentSchedules" | "threads";
+  title: string;
+  target: TabId | "threads";
+  status: TaskState;
+  line: string;
+}
+
+/** What the overview reads besides the settings: each as the page read it. */
+export interface OverviewReads {
+  schedules: Known<z.output<typeof schedulesRpc.output>>;
+  /** The messages checklist while messages are on (`messagesChecklist`); not looked at while they are off. */
+  checklist: readonly ChecklistItem[];
+  /** How many pair rules have a note, so cannot work. */
+  brokenRules: Known<number>;
+  listener: Known<"listening" | "not-listening" | "off">;
+  threads: Known<readonly ThreadRow[]>;
+}
+
+/** The overview's tiles (GLOSSARY "Overview"): one per task, and the threads while messages are on. */
+export function overviewTiles(values: Settings, reads: OverviewReads, now: Date, say: PageSay): OverviewTile[] {
+  const checking = say("tile.checking");
+  const tile = (id: OverviewTile["id"], title: string, target: OverviewTile["target"]) => (status: TaskState, line: string): OverviewTile => ({
+    id,
+    title,
+    target,
+    status,
+    line,
+  });
+
+  const runs = tile("runs", say("task.runs"), "schedules");
+  const picked = pickedIds(values);
+  const list = reads.schedules;
+  // Without the list it is not known whether agents set up schedules, so Off needs it read too.
+  const runsTile =
+    list.state === "reading"
+      ? runs("checking", checking)
+      : list.state === "failed" || !list.value.listed
+        ? runs("problem", say("tile.listUnread"))
+        : (() => {
+              const gone = unlistedIds(picked, list.value.schedules).length;
+              if (gone > 0) return runs("problem", say("tile.unlisted", { count: gone }));
+              // Enabled schedules (GLOSSARY "Enabled schedule"): those the owner picked and those agents set up.
+              const enabled = list.value.schedules.filter((row) => scheduleEnabled(values, row)).length;
+              if (enabled === 0) return runs("off", say("tile.noSchedule"));
+              const tidied = say("tile.tidied", { count: enabled });
+              const doubted = doubtedSchedules(values, list.value.schedules, now);
+              if (doubted === 0) return runs("working", tidied);
+              const [only] = doubtsFirst(values, list.value.schedules, now);
+              return runs(
+                "doubt",
+                doubted === 1 && only !== undefined
+                  ? say("tile.oneNeedsLook", { tidied, name: only.name ?? only.id })
+                  : say("tile.needsLook", { count: doubted, tidied }),
+              );
+            })();
+
+  const messages = tile("messages", say("task.messages"), "messages");
+  const open = reads.threads.state === "read" ? threadGroups(reads.threads.value).open.length : null;
+  const broken = reads.brokenRules;
+  const left = reads.checklist.filter((item) => item.state === "todo").length;
+  // A listener with its address and port saved that does not listen was set up and stopped: broken, not unfinished.
+  const stopped =
+    values.listenAddress !== null && values.listenPort !== null && reads.listener.state === "read" && reads.listener.value === "not-listening";
+  const messagesTile = !values.stage2Enabled
+    ? messages("off", say("tile.off"))
+    : stopped
+      ? messages("problem", say("tile.notListening"))
+      : left > 0
+      ? messages("doubt", say("tile.stepsLeft", { count: left, total: reads.checklist.length }))
+      : reads.checklist.some((item) => item.state === "checking") || broken.state === "reading"
+        ? messages("checking", checking)
+        : reads.checklist.some((item) => item.state === "unknown") || broken.state === "failed"
+          ? messages("problem", say("tile.unknown"))
+          : broken.value > 0
+            ? messages("problem", say("tile.rulesBroken", { count: broken.value }))
+            : messages("working", open === null ? say("tile.on") : say("tile.onThreads", { count: open }));
+
+  const agents = tile("agentSchedules", say("task.agentSchedules"), "projects");
+  const allowing = stage3Projects(values).length;
+  const agentsTile =
+    !values.stage2Enabled || allowing === 0
+      ? agents("off", say("tile.agentsOff"))
+      : reads.listener.state === "reading"
+        ? agents("checking", checking)
+        : reads.listener.state === "failed"
+          ? agents("problem", say("tile.unknown"))
+          : reads.listener.value === "listening"
+            ? agents("working", say("tile.agentsOn", { count: allowing }))
+            : agents("problem", say("tile.notReachable"));
+
+  // Threads only while messages work: next to an unfinished setup they would read as if it worked.
+  if (messagesTile.status !== "working") return [runsTile, messagesTile, agentsTile];
+  const threads = tile("threads", say("tile.threads"), "threads");
+  const read = reads.threads;
+  const threadsTile =
+    read.state === "reading"
+      ? threads("checking", checking)
+      : read.state === "failed"
+        ? threads("problem", say("tile.threadsUnread"))
+        : (() => {
+            const groups = threadGroups(read.value);
+            const failed = groups.open.filter((row) => row.state === "error").length;
+            if (failed > 0) return threads("doubt", say("tile.threadsFailed", { count: failed }));
+            if (read.value.length === 0) return threads("working", say("tile.noThreads", { days: THREAD_DAYS }));
+            return threads("working", say("tile.threadCounts", { open: groups.open.length, finished: groups.finished.length }));
+          })();
+  return [runsTile, messagesTile, agentsTile, threadsTile];
+}
+
+/** Paseo's schedules with those the page has a doubt about at `now` first, otherwise in Paseo's order. */
+export function doubtsFirst<Row extends ScheduleListRow>(values: Settings, rows: readonly Row[], now: Date): Row[] {
+  const doubted = (row: Row) => doubtOf(row, values, now) !== null;
+  return [...rows.filter(doubted), ...rows.filter((row) => !doubted(row))];
 }
 
 /** How many of Paseo's schedules (`rows`) are enabled under `values` and have a doubt at `now`: the overview names them. */

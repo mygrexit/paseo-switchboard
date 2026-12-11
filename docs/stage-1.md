@@ -5,7 +5,7 @@ On by default. How to enable a schedule is in the README, [Set up](../README.md#
 ## The word silent
 
 Paseo does not ask a run for `silent`; the schedule's prompt has to. A sentence like this does it: "If there is nothing
-new since the last run, reply with only the word silent." Without it every run is a report. The settings page asks
+new since the last run, reply with only the word silent." Without it every run is a report. The **Schedules** tab asks
 whether a prompt has it once the five newest runs of an enabled schedule all reported (**Yes, it does** stops the
 question until a later run of the schedule is silent, for 35 days at most, or until you switch the schedule off and on
 again), says when its last run failed, and asks whether **Archive on finish** is still on once Paseo archived the last

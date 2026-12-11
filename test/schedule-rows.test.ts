@@ -62,7 +62,10 @@ const OFF: Settings = { ...VALUES, schedules: [] };
 /** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
-const SILENT_DOUBT = { text: "The last 5 runs all reported. Does the prompt ask for silent when there is nothing new?", confirm: true };
+const SILENT_DOUBT = {
+  text: "The last 5 runs all had news. Switchboard archives a run only when it answers silent: does the prompt ask for that when there is nothing new?",
+  confirm: true,
+};
 
 /** The words for cron `cron` in the schedule's zone `timezone`, on a device in `device`. */
 const cronWords = (cron: string, timezone: string | null = BERLIN, device = BERLIN) =>
@@ -201,8 +204,8 @@ test("after Yes, it does, no doubt about silent until a run that started later w
   assert.deepEqual(scheduleDoubt(FIVE_REPORTS, confirmed, new Date(edge.getTime() + 1), say), SILENT_DOUBT);
   assert.deepEqual(scheduleDoubt(FIVE_REPORTS, confirmed, later(36), say), SILENT_DOUBT);
   assert.equal(
-    say("doubt.confirmHintAgent", CONFIRM_FACTS),
-    "Switchboard asks again once a later run is silent, after 35 days at the latest.",
+    say("doubt.confirmHint", CONFIRM_FACTS),
+    "Hides this question until a later run is silent, for 35 days at most.",
   );
   // It answers the question about silent only.
   assert.deepEqual(scheduleDoubt(runs("error", "report"), confirmed, NOW, say), { text: "The last run failed. Open it in Paseo to see why.", confirm: false });
