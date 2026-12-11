@@ -1,15 +1,12 @@
 // The schedule list's read (GLOSSARY "Schedule list"): every schedule Paseo's list shows, with its project and its
 // last run. It only reads: one `paseo schedule ls --json`, the agent list back to 35 days, and the project list. No
 // prompt reaches the answer: the plugin reads none.
-import { RECENT_RUNS, type ScheduleListRow, type ScheduleRun } from "../shared/rpc";
+import { RECENT_RUNS, RUNS_BACK_MS, type ScheduleListRow, type ScheduleRun } from "../shared/rpc";
 import { agentScheduleOf, withoutMark } from "./agent-schedules";
 import type { CliFailure } from "./cli";
 import type { Reads } from "./reads";
 import { RUN_RECORD_KEY, runScheduleOf } from "./run-decision";
 import { working } from "./threads";
-
-/** How far back the newest run of a schedule is looked for. */
-export const RUNS_BACK_MS = 35 * 24 * 60 * 60 * 1000;
 
 type Entry = Extract<Awaited<ReturnType<Reads["recentAgents"]>>, { ok: true }>["value"][number];
 
@@ -52,13 +49,13 @@ export async function readScheduleList(
   const nameOf = (id: string) => (projects.ok ? (projects.value.find((p) => p.projectId === id)?.projectDisplayName ?? null) : null);
   // The newest runs of each schedule, at most `RECENT_RUNS` of them, and its newest silent run: the list comes newest first.
   const runs = new Map<string, Entry[]>();
-  const silent = new Map<string, string>();
+  const lastSilentAt = new Map<string, string>();
   for (const entry of agents.ok ? agents.value : []) {
     const id = runScheduleOf(entry.agent);
     if (id === null) continue;
     const of = runs.get(id) ?? [];
     if (of.length < RECENT_RUNS) runs.set(id, [...of, entry]);
-    if (!silent.has(id) && resultOf(entry.agent) === "nothing") silent.set(id, entry.agent.createdAt);
+    if (!lastSilentAt.has(id) && resultOf(entry.agent) === "nothing") lastSilentAt.set(id, entry.agent.createdAt);
   }
   const runsError = agents.ok ? null : agents.error;
   if (!listed.ok) return { listed: false, runsRead: agents.ok, schedules: [], lsFailed: listed.why, runsError };
@@ -78,7 +75,7 @@ export async function readScheduleList(
       status: row.status,
       nextRunAt: row.nextRunAt,
       recent: recent.map((entry) => resultOf(entry.agent)),
-      lastSilentAt: silent.get(row.id) ?? null,
+      lastSilentAt: lastSilentAt.get(row.id) ?? null,
       lastRun:
         run !== undefined
           ? { at: run.agent.createdAt, result: resultOf(run.agent) }

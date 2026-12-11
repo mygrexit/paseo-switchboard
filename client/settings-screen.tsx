@@ -108,7 +108,7 @@ function Schedules() {
         {(rows ?? []).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
-          const doubt = scheduleDoubt(row, page.values, t);
+          const doubt = scheduleDoubt(row, page.values, now, t);
           return (
             <SettingsCard key={row.id}>
               <SettingsRow label={view.heading} hint={view.hint} />
@@ -116,7 +116,7 @@ function Schedules() {
               {doubt?.confirm === true ? (
                 <SettingsAction
                   label={t("doubt.confirmLabel")}
-                  hint={t("doubt.confirmHint")}
+                  hint={t(row.agent ? "doubt.confirmHintAgent" : "doubt.confirmHint")}
                   actionLabel={t("doubt.confirm")}
                   disabled={page.saving}
                   onPress={() => confirm(row)}
