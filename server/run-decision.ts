@@ -94,8 +94,7 @@ function hasRunRecord(metadata: Readonly<Record<string, unknown>> | undefined): 
 /**
  * Rows 1 to 6 for the run as it is now: every call reads the agent, the settings and (but for an
  * archived run, see `RunStage`) the timeline again, one after the other; for a schedule the owner did
- * not list, while stage 3 is on for the run's project, Paseo's schedule list as well, after the
- * settings. An agent Paseo answers for with another ID counts as gone.
+ * not list in a project with settings for schedules set by agents, Paseo's schedule list as well, after the settings. An agent Paseo answers for with another ID counts as gone.
  */
 export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: PaseoApi, stage: RunStage): Promise<RunDecision> {
   const reads = deps.reads(paseo);
@@ -115,12 +114,15 @@ export async function decideRun(deps: RunDecisionDeps, event: TurnAfter, paseo: 
   if (settings.state === "unread") return { row: "unread", reason: "settings-unreadable", error: settings.error };
   if (settings.state === "invalid") return nothing("settings-invalid");
   // A schedule the owner did not list is enabled as an agent schedule of the run's project while Paseo's list, read
-  // for this case only, shows it with its mark, whatever the project allows now: tidying up gives no new rights.
+  // for this case only, shows it with its mark, whatever the project allows now: tidying up gives no new rights. Only a
+  // project with settings for schedules set by agents can have one (they are created only while it allows them, and its
+  // settings are removed only once it has none), so no other run costs a list read.
   const projectId = now.project?.id;
   const secret = deps.secret;
   const agentSchedule =
     enabledSchedule(settings.values, scheduleId) === null &&
     projectId !== undefined &&
+    Object.hasOwn(settings.values.agentSchedules, projectId) &&
     secret !== null &&
     (await agentScheduleListed(reads, secret, scheduleId, projectId));
   const schedule = enabledSchedule(settings.values, scheduleId, agentSchedule ? new Set([scheduleId]) : undefined);
