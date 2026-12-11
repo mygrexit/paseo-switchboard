@@ -12,8 +12,9 @@ switch the schedule off and on again), says when its last run failed, and asks w
 once Paseo archived the last run before Switchboard read it (Paseo does not show that setting without the prompt, so
 Switchboard cannot read it).
 
-**Rollback to 0.5.0**: the settings stay valid there; 0.5.0 ignores the answers **Hide question** and when a schedule
-was switched on, and asks again once the last three runs reported. A change saved under 0.5.0 drops both.
+**Rollback to 0.5.0**: the settings stay valid there; 0.5.0 ignores the answers that a prompt already has the sentence
+and when a schedule was switched on, and asks again once the last three runs reported. A change saved under 0.5.0 drops
+both.
 
 ## Answer protocol for scheduled runs
 

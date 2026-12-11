@@ -21,12 +21,11 @@ Switchboard's settings in Paseo, four settings screens that Paseo shows as tabs,
 `settings`, the ID of the one screen before, so old links still open it), **Schedules** (tidying up, the schedule list
 and the push language), **Messages** (messages between projects, its checklist and setup, a link to the threads screen)
 and **Advanced** (screen ID `projects`; schedules set by agents, the projects and their dialogs, removed projects; named
-so a first-time user sees it can be skipped). Paseo draws only the open
-tab, so the typed values not saved yet are kept per host outside the tabs while the app runs and survive a change of
-tab; every tab starts with the save card while something is unsaved or a save failed, and a save that worked shows
-"Saved" briefly. Paseo gives settings screens no navigation of their own; the overview opens a tab as a new page (Back
-returns) and the threads screen through the client's own `openSettings` and `openScreen`. The push about a schedule an
-agent set up opens **Schedules**.
+so a first-time user sees it can be skipped). Paseo draws only the open tab, so the typed values not saved yet are kept
+per host outside the tabs while the app runs and survive a change of tab; every tab starts with the save card while
+something is unsaved or a save failed, and a save that worked shows "Saved" briefly. Paseo gives settings screens no
+navigation of their own; the overview opens a tab as a new page (Back returns) and the threads screen through the
+client's own `openSettings` and `openScreen`. The push about a schedule an agent set up opens **Schedules**.
 
 **Overview**:
 The first settings tab: a welcome card until hidden on that device (a device settings document, never on the host), then
@@ -48,12 +47,11 @@ Needs a look in the warning colour with an exclamation mark; Needs attention and
 cross, each on a tint of its colour (alpha 1f in a light theme, 29 in a dark one, told by the theme's base surface); a
 thread's Working in the text colour with an activity line, Not finished in the warning colour with a dotted circle, and
 Off, Waiting, Checking, Unknown and Archived in the muted text colour with a dashed circle, all three on the raised
-surface with a border (Paseo's accent is too dark for text in its dark
-theme). A colour the theme does not give as a six-digit hex colour gets the raised surface instead of a tint. The word
-and the icon carry the state, so colour is never the only signal. A doubt about a schedule (see Schedule list) is a line
-in the warning colour with an exclamation mark, not an error, and the overview's tile for tidying up then shows Needs a
-look unless a problem shows there first; a project a pair rule with a note starts in has such a line under its row in
-the project list.
+surface with a border (Paseo's accent is too dark for text in its dark theme). A colour the theme does not give as a
+six-digit hex colour gets the raised surface instead of a tint. The word and the icon carry the state, so colour is
+never the only signal. A doubt about a schedule (see Schedule list) is a line in the warning colour with an exclamation
+mark, not an error, and the overview's tile for tidying up then shows Needs a look unless a problem shows there first; a
+project a pair rule with a note starts in has such a line under its row in the project list.
 
 **Agent**:
 An agent in Paseo, of any kind. The owner sees it as a chat; "chat" is used only in texts the owner or an agent
@@ -198,17 +196,17 @@ such a doubt, the schedule itself when one (see Overview).
 **Waiting for a first run**:
 An enabled schedule the schedule list shows no run of, or whose newest run started before the owner switched it on: the
 settings keep that moment in the schedule's entry as `since` (only the page reads it; an entry from before 0.6.0 has
-none, and an agent schedule has no entry, so those wait only without a run). Until then the page cannot tell whether
-tidying up works for it, so the overview does not say All good for it.
+none, and an agent schedule has no entry, so those wait only without a run); never while Paseo paused or finished it,
+nor when the list's runs could not be read. Until then the page cannot tell whether tidying up works for it, so the
+overview does not say All good for it.
 
 **Silent confirmed**:
 The owner's answer **The prompt already has it** (**Hide question**) to the page's question about silent for one
-schedule, kept in the settings'
-`silentConfirmed` under the schedule ID as the start of its newest run then. While it holds, the page does not ask about
-silent for that schedule and the overview does not count it: until a run of it that started later is silent, until the
-answer is older than the 35 days of runs the schedule list reads (whether a run since was silent cannot be told then),
-or until the owner switches the schedule off or on (Remove too). Answering drops those of schedules Paseo no longer
-lists. Only the page reads it; the doubts about Archive on finish and a failed run stay.
+schedule, kept in the settings' `silentConfirmed` under the schedule ID as the start of its newest run then. While it
+holds, the page does not ask about silent for that schedule and the overview does not count it: until a run of it that
+started later is silent, until the answer is older than the 35 days of runs the schedule list reads (whether a run since
+was silent cannot be told then), or until the owner switches the schedule off or on (Remove too). Answering drops those
+of schedules Paseo no longer lists. Only the page reads it; the doubts about Archive on finish and a failed run stay.
 
 **Cadence in words**:
 A schedule's rhythm as the schedule list says it, for the common cron shapes of fixed minutes and hours: "daily at 9:00,

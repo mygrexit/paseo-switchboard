@@ -73,7 +73,7 @@ test("settings: a schedule keeps when it was switched on; a since that does not 
   }
 });
 
-// GLOSSARY "Silent confirmed": per schedule ID the start of its newest run when the owner answered "Yes, it does".
+// GLOSSARY "Silent confirmed": per schedule ID the start of its newest run when the owner answered "The prompt already has it".
 test("settings: silentConfirmed is empty by default; a value that does not parse counts as nothing confirmed and keeps the document valid", (t) => {
   const host = start(t);
   const schema = host.settingsDefinition().schema;
