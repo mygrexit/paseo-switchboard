@@ -61,7 +61,7 @@ messages within it on (off by default).
 **Requests per hour** (6 by default) limits each project's agents, counting every request, messages and schedules alike,
 refused ones included; a restart of the plugin starts the count anew.
 
-![A project's dialog with one pair](../assets/screenshot-project.png)
+![A project's dialog, before any pair is allowed](../assets/screenshot-project.png)
 
 ## What an agent can send
 

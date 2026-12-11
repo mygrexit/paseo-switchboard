@@ -80,9 +80,7 @@ Paseo's own schedule list, with the schedules the overview above counts:
 
 ![Paseo's schedule list with six schedules](assets/screenshot-schedules.png)
 
-The screenshot below still shows the settings before the tabs (now on the **Advanced** tab):
-
-![Settings page: messages between projects, one row per project](assets/screenshot-projects.png)
+![Settings, Advanced tab: schedules set by agents and one row per project](assets/screenshot-projects.png)
 
 Paseo keeps one source per plugin ID: to move Switchboard to another source (for example from a local checkout to
 the npm package), you remove the plugin and install it again, and its settings are lost on the way. Note your
