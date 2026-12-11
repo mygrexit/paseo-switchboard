@@ -31,14 +31,15 @@ What Switchboard uses from Paseo. `collect.sh` diffs these paths and writes the 
 to `hits.txt`; its `surface` pattern follows this list.
 
 - **Plugin API** (`@getpaseo/plugin`, `/server`, `/client`, `/client/ui`): hooks `agent.turn.after` and
-  `agent.open.before` (the env and `appendSystemPrompt` it may add, and how providers apply the latter);
+  `agent.open.before` (the env and `appendSystemPrompt` it may add, and how providers apply the latter; the
+  result's allowed keys and the read-only `capabilities` it hands back);
   `paseo.agents.ref(…)` with `.refresh` (its `status` read after `agent.turn.after`), `.timeline.refetch`,
   `.setMetadata`, `.archive`, `.send`; `paseo.agents.list` (with `includeArchived`, the `created_at` sort, `createdAt`
   and `status`), `paseo.agents.create` (its title stays), `paseo.projects.list`, `paseo.workspaces.ref(…).refresh`
-  (its `projectId`), `paseo.providers.snapshot`, notifications, settings (`defineSettings`, `registerSettings`, the
-  `Settings*` components, the props of the settings screen, several `addSettingsScreen` as tabs (route by screen ID,
-  only the open tab mounted), `openSettings` and `openScreen` from the client context, device settings (`scope:
-  "device"`), `addScreen` with `navigation`, `addSidebarFooterItem` and
+  (its `projectId`), `paseo.providers.snapshot`, notifications (and the results `send` answers), settings
+  (`defineSettings`, `registerSettings`, the `Settings*` components, the props of the settings screen, several
+  `addSettingsScreen` as tabs (route by screen ID, only the open tab mounted), `openSettings` and `openScreen` from
+  the client context, device settings (`scope: "device"`), `addScreen` with `navigation`, `addSidebarFooterItem` and
   `SidebarRow`, `Loading`, `ScrollView`, `Icon`, `ExternalLink`, `copyText` and `useToast`, `addCommandCenterItem`,
   `defineTranslations` and `useTranslation` with the app languages), RPCs (`defineRpc`, `useRpc`); plugin start and
   stop. Files: `server/`, `client/`, `shared/`, `index.*`.
