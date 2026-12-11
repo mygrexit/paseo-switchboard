@@ -4,6 +4,7 @@ import {
   agentOrigin,
   agentUrl,
   agentScheduleRules,
+  enabledSchedule,
   pairRule,
   projectsWithSettings,
   RATE_LIMIT_MAX,
@@ -954,8 +955,7 @@ export function pushChange(
 }
 
 /** Whether the push of schedule `scheduleId` is on: as its entry says, else on (an agent schedule without one). */
-export const pushOn = (values: Settings, scheduleId: string): boolean =>
-  values.schedules.find((s) => s.scheduleId === scheduleId)?.push ?? true;
+export const pushOn = (values: Settings, scheduleId: string): boolean => enabledSchedule(values, scheduleId)?.push ?? true;
 
 /**
  * A doubt about an enabled schedule from the results of its newest runs (`recent`, newest first), or null: archived
