@@ -168,11 +168,11 @@ export function Stage2Settings() {
         trailing={<ExternalLink href={README_LINKS.stage2}>README</ExternalLink>}
       >
         <SettingsCard>
-          <Prose lines={[say("messages.short"), say("messages.needsShort")]} theme={page.theme} />
+          <Prose lines={[say("messages.short")]} theme={page.theme} />
           <SettingsRow label={say("messages.guide")} hint={say("messages.guideHint")}>
             <ExternalLink href={README_LINKS.stage2}>{say("messages.guideLink")}</ExternalLink>
           </SettingsRow>
-          <LearnMore theme={page.theme} more={say("messages.more")} less={say("messages.less")} open={!page.values.stage2Enabled}>
+          <LearnMore theme={page.theme} more={say("messages.more")} less={say("messages.less")}>
             <Prose key="what" lines={[say("messages.what"), say("messages.who"), say("messages.needs")]} theme={page.theme} />
           </LearnMore>
           <SettingsSwitch

@@ -21,21 +21,23 @@ Switchboard's settings in Paseo, four settings screens that Paseo shows as tabs,
 `settings`, the ID of the one screen before, so old links still open it), **Schedules** (tidying up, the schedule list
 and the push language), **Messages** (messages between projects, its checklist and setup, a link to the threads screen)
 and **Projects** (schedules set by agents, the projects and their dialogs, removed projects). Paseo draws only the open
-tab, so the typed values not saved yet are kept per host outside the tabs and survive a change of tab; every tab starts
-with the save card while something is unsaved or a save failed, and a save that worked shows "Saved" briefly. Paseo
-gives settings screens no navigation of their own; the overview opens a tab as a new page (Back returns) and the threads
-screen through the client's own `openSettings` and `openScreen`. The push about a schedule an agent set up opens
-**Schedules**.
+tab, so the typed values not saved yet are kept per host outside the tabs while the app runs and survive a change of
+tab; every tab starts with the save card while something is unsaved or a save failed, and a save that worked shows
+"Saved" briefly. Paseo gives settings screens no navigation of their own; the overview opens a tab as a new page (Back
+returns) and the threads screen through the client's own `openSettings` and `openScreen`. The push about a schedule an
+agent set up opens **Schedules**.
 
 **Overview**:
 The first settings tab: a welcome card until hidden on that device (a device settings document, never on the host), then
 one tile per task and, while messages between projects work, one for the threads; each tile an icon, the task's name,
 one short line and a status pill, pressed to open the task's tab (the threads tile opens the threads screen), and
-**Check again**. Tidy up: off without a schedule to tidy up, else how many it tidies up and how many need a look (by
-name when one; see Schedule list), or why the list is missing. Messages: off; "Setup not finished: N of M steps left"
-(Needs a look) while the messages checklist has items to do; rules that do not work; or on with the open threads.
-Schedules set by agents: "Off (optional)", or on in N projects while the listener listens. Threads: open and finished,
-or the failed ones. The pill says All good when nothing needs the owner.
+**Check again**. Tidy up: off without an enabled schedule (picked by the owner or set up by an agent), else how many it
+tidies up and how many need a look (by name when one; see Schedule list), or why the list is missing. Messages: off,
+with what it would do; set up but not listening (Needs attention); "Setup not finished: N of M steps left" (Needs a
+look) while the messages checklist has items to do; rules that do not work; or on with the open threads. Schedules set
+by agents: off, with what it would do; on in N projects while the listener listens; Needs attention while it does not
+or could not be checked. Threads: open and finished, or the failed ones. The pill says All good when nothing needs the
+owner.
 
 **Status pill**:
 A state word in the settings and on the threads screen with an icon before it, coloured from Paseo's theme only, as

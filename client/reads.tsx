@@ -13,7 +13,7 @@ import {
   type ThreadRow,
 } from "../shared/rpc";
 import type { Settings } from "../shared/settings";
-import { LISTENER_UNREAD } from "./draft";
+import { LISTENER_UNREAD, pickedIds } from "./draft";
 
 export type ListenerStatusResult = z.output<typeof listenerStatusRpc.output>;
 export type ScheduleList = z.output<typeof schedulesRpc.output>;
@@ -89,9 +89,6 @@ function useRead<T>(read: () => Promise<T>, key: string, active: boolean, unread
   }, [result, key]);
 }
 
-/** The enabled schedule IDs that are not blank; the schedule list is read again when they change. */
-const enabledIds = (values: Settings) => values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
-
 /** The page's status reads named in `needed`, for the saved `values` at `revision`; used once, by the page. */
 export function useReads(values: Settings, revision: string, needed: ReadonlySet<ReadName>): Reads {
   const [round, setRound] = useState(0);
@@ -108,7 +105,8 @@ export function useReads(values: Settings, revision: string, needed: ReadonlySet
   const readToken = useCallback(() => fetchToken({}), [fetchToken]);
   const readThreads = useCallback(() => fetchThreads({}).then((r) => r.threads), [fetchThreads]);
 
-  const ids = enabledIds(values);
+  // The schedule list is read again when the picked schedules change.
+  const ids = pickedIds(values);
   const on = values.stage2Enabled;
   const listener = useRead(readListener, `${revision}:${round}`, needed.has("listener"), () => LISTENER_UNREAD);
   const pairNotes = useRead(readPairNotes, `${JSON.stringify(values.pairs)}:${round}`, needed.has("pairNotes"), errorText(PAIRS_UNCHECKED));
