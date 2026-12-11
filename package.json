@@ -39,7 +39,7 @@
     "access": "public"
   },
   "devDependencies": {
-    "@getpaseo/plugin": "0.20.3",
+    "@getpaseo/plugin": "0.21.0",
     "@types/node": "^24.19.4",
     "@types/react": "~19.2.0",
     "fast-check": "^4.11.0",

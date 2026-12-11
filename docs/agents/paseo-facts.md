@@ -4,14 +4,17 @@ What Switchboard and its fakes (`test/harness.ts`, `test/fake-paseo.ts`) rely on
 and whether it was checked on the VM. Tests run only against the fakes, so a fact that is wrong here lets a bug
 pass every test (#82). The infrastructure agent's check on the VM works through the facts marked **open**.
 
-- **Version.** The plugin builds against `@getpaseo/plugin` 0.20.3 and still requires Paseo 0.18.2 or later
+- **Version.** The plugin builds against `@getpaseo/plugin` 0.21.0 and still requires Paseo 0.18.2 or later
   (`paseo-plugin.json`); the VM runs Paseo 0.18.2 until the owner's infrastructure raises it. Every source below
   is 0.18.2 unless it says otherwise. For the step to 0.20.3, each fact was read again in 0.20.3: it holds there
-  unless the fact names what 0.20.3 does differently. The sources are in the main checkout's `tmp/ref/`
-  (git-ignored, see its README): `paseo-0.18.2/` is tag `v0.18.2` of `getpaseo/paseo`, `paseo-0.20.3/` is tag
-  `v0.20.3`, and `paseo/` is 0.19.1.
+  unless the fact names what 0.20.3 does differently. For the step to 0.21.0, the upstream watch compared the
+  surface from 0.20.3 to 0.21.0 (#33): the facts hold there unless they name what 0.21.0 does differently. The
+  sources are in the main checkout's `tmp/ref/` (git-ignored, see its README): `paseo-0.18.2/` is tag `v0.18.2`
+  of `getpaseo/paseo`, `paseo-0.20.3/` is tag `v0.20.3`, `paseo-0.21.0/` is tag `v0.21.0`, and `paseo/` is
+  0.19.1.
 - **Paths.** `S/` = `packages/server/src/server/`, `CLI/` = `packages/cli/src/commands/schedule/`,
-  `P/` = `packages/protocol/src/`, `NM/` = `node_modules/@getpaseo/` (the installed 0.20.3 packages).
+  `P/` = `packages/protocol/src/`, `NM/` = `node_modules/@getpaseo/` (the installed packages; line numbers
+  were read in 0.20.3).
 - **VM.** "checked" says how and where. "open" is still to be checked. "not needed" means the plugin does not
   depend on the answer.
 - **A fake behaviour that a blocker test relies on** names its source in the fake's doc comment. Before you change
@@ -56,6 +59,14 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   `S/plugins/lifecycle/index.ts:111-131`, `:304-354`, `S/plugins/session-attachments.ts:84-103`,
   `S/agent/agent-manager.ts:811-826`. VM: checked (#12, badge only in project containers); open: agents already
   open when stage 2 is switched on get no badge until Paseo opens them again.
+
+  0.21.0 drops unknown keys of the result with a warning instead (`.strip()`); only an unknown key that names a
+  launch control still fails the open. The request also carries `capabilities` (`tools`, `disabledTools`,
+  `appendSystemPrompt`, `mcpServers`), read-only and frozen: a result that changes them fails the open, one
+  without them keeps them. Switchboard returns the request it got with the badge and its text added, so it passes
+  both versions. Source: 0.21.0 `S/plugins/lifecycle/index.ts:113-154`, `:198-238`, `:390-480`. Fake:
+  `checkOpenResult` in `test/harness.ts` checks a request without `capabilities` as 0.18.2 and one with them as
+  0.21.0.
 - **`appendSystemPrompt` from `agent.open.before`.** A list of texts; Paseo joins the daemon's text and every
   plugin's, in plugin order, after the agent's own prompt. It is used only for an interactive open, is not saved in
   the agent's config, and reaches the provider at each open: Claude as an appended system prompt, Codex as developer
@@ -63,7 +74,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   from 0.121.0 Paseo adds a snapshot of changed instructions to an existing thread. The ACP adapter drops them.
   Source: `S/agent/agent-manager.ts:6818-6854`, `:7032-7036`, `S/agent/system-prompt.ts`,
   `S/agent/providers/claude/agent.ts:4166-4172`, `S/agent/providers/codex-app-server-agent.ts:4076-4085`;
-  0.20.3 `S/plugins/lifecycle/index.ts:125`, `:353-360`, `public-docs/plugins/hooks.md:430-438`. VM: open (a Claude
+  0.20.3 `S/plugins/lifecycle/index.ts:125`, `:353-360`, `public-docs/plugins/hooks.md:430-438`; 0.21.0 still
+  applies it only for an interactive open (`S/agent/agent-manager.ts:9008-9052`, `:9111`). VM: open (a Claude
   agent in a project with a pair rule shows the text; Codex version on the host).
 - **A workspace read.** `paseo.workspaces.ref(id).refresh()` pages through `fetch_workspaces` with the ID as
   query and returns the entry with exactly that ID, or null. Its `projectId` is the project's ID, the one an
@@ -83,7 +95,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   fetch, refresh, timeline and send. An agent create on a host with `creationLifecycle` (0.18.2 has it) gets none.
   The plugin puts its own limit on every call. Source: `NM/client/dist/daemon-client-core.js:336`, `:633-638`, `:1451`.
   VM: not needed.
-- **Notifications.** `send` answers `sent`, `deduplicated` or `rate_limited`, or throws:
+- **Notifications.** `send` answers `sent`, `deduplicated` or `rate_limited` (from 0.21.0 on also `suppressed`),
+  or throws:
   - the same key from the same plugin within 60 s is deduplicated (at most 512 keys are kept);
   - each plugin has 10 sends, and one more comes back every 6 s;
   - `open` is `agent`, `workspace` or `screen`;
@@ -91,8 +104,14 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
 
   0.20.3 keeps these limits per scope instead: a send whose `open` targets an agent counts against that agent,
   any other against the plugin, and all agent scopes of a plugin share a ceiling of 60 sends with one more back
-  every second. A plugin can therefore send more in 0.20.3, never less. Source: `S/plugins/notifications.ts:12-17`,
-  `:292-311`; 0.20.3 `S/plugins/notifications.ts:14-35`. VM: open (the report push reaches the phone and opens the
+  every second. A plugin can therefore send more in 0.20.3, never less.
+
+  0.21.0 answers `{ status: "suppressed", reason: "focused" }` for a send whose `open` targets an agent while a
+  desktop or web app shows that agent and was used in the last three minutes: nothing is shown or pushed, the send
+  counts against the limits, the key stays free, and Paseo does not retry it. Switchboard logs it like a
+  deduplicated push and does not retry either. Source: `S/plugins/notifications.ts:12-17`, `:292-311`; 0.20.3
+  `S/plugins/notifications.ts:14-35`; 0.21.0 `S/plugins/notifications.ts:340-362`,
+  `public-docs/plugins/reference.md:1104-1111`. VM: open (the report push reaches the phone and opens the
   run in the app; `refresh().project.projectName` is the name the owner sees).
 - **Notification open in the app.** Once a plugin registers `onNotificationOpen`, the declarative `open` runs only
   if every handler throws. `openSettings(id)` exists. Source: `packages/app/src/plugins/notification-open.ts:183-282`,

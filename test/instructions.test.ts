@@ -117,6 +117,29 @@ test("other plugins' texts stay, in their order, before Switchboard's", async (t
   assert.ok(textOf(opened) !== null);
 });
 
+// Paseo 0.18.2 accepts only its own keys in the result; 0.21.0 adds read-only `capabilities` to the request
+// (docs/agents/paseo-facts.md "`agent.open.before`"). The fake checks both as Paseo does.
+const CAPABILITIES = { tools: false, disabledTools: [], appendSystemPrompt: true, mcpServers: false };
+
+test("Paseo 0.18.2: the open gets the badge and the text, and the result has no key 0.18.2 refuses", async (t) => {
+  const { host, open } = await ready(t);
+  const opened = await open("agent-1", ALPHA);
+  assert.equal(opened.env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
+  assert.ok(textOf(opened) !== null);
+  assert.equal("capabilities" in opened, false);
+});
+
+test("Paseo 0.21.0: the open gets the badge and the text, and its read-only capabilities come back unchanged", async (t) => {
+  const { host, open } = await ready(t);
+  for (const [agentId, p] of [["agent-1", ALPHA], ["agent-4", DELTA]] as const) {
+    const opened = await open(agentId, p, { capabilities: CAPABILITIES });
+    assert.equal(opened.env[BADGE_VARIABLE], badgeOf(host, agentId));
+    assert.deepEqual(opened.capabilities, CAPABILITIES);
+  }
+  assert.ok(textOf(await open("agent-1", ALPHA, { capabilities: CAPABILITIES })) !== null);
+  assert.equal(textOf(await open("agent-4", DELTA, { capabilities: CAPABILITIES })), null);
+});
+
 test("a history open, or one without a workspace, reads nothing and gets no text", async (t) => {
   const { host, open } = await ready(t);
   const before = host.calls.length;

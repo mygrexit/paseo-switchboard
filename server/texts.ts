@@ -71,6 +71,8 @@ export type PushResult =
   | { kind: "sent" }
   | { kind: "deduplicated" }
   | { kind: "rate_limited" }
+  /** From Paseo 0.21.0 on: no push, as the owner's desktop or web app shows the agent it opens. */
+  | { kind: "suppressed" }
   /** A report run decided again after its run record is no longer a report of the same schedule. */
   | { kind: "not-sent"; reason: KeptReason }
   | { kind: "failed"; error: unknown };
@@ -85,6 +87,8 @@ function pushResultText(result: PushResult): string {
       return "push deduplicated by Paseo, not retried";
     case "rate_limited":
       return "push rate limited by Paseo, not retried";
+    case "suppressed":
+      return "push suppressed by Paseo while the owner views its agent, not retried";
     case "not-sent":
       return `push not sent, the run decided again (${result.reason})`;
     case "failed":

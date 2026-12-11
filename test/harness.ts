@@ -5,12 +5,13 @@
 // asked), where a created agent lands, and workspace archive that archives its agents. Where a
 // blocker test relies on a behaviour, its doc comment names the Paseo 0.18.2 source (paths under
 // `packages/server/src/server/` unless said otherwise); the facts are in `docs/agents/paseo-facts.md`.
-// Notifications are recorded and answer as `notify.result` says (sent, deduplicated, rate_limited
-// or a thrown error).
+// Notifications are recorded and answer as `notify.result` says (sent, deduplicated, rate_limited,
+// suppressed from Paseo 0.21.0 on, or a thrown error).
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -130,6 +131,44 @@ function continues(previous: TimelineEntry, next: TimelineEntry): boolean {
 
 const ORIGINAL_CONSOLE = { log: console.log, info: console.info, warn: console.warn, error: console.error };
 
+/** The keys an `agent.open.before` result may have in Paseo 0.18.2 (`.strict()`). */
+const OPEN_KEYS = new Set([
+  "agentId", "workspaceId", "provider", "cwd", "reason", "purpose", "title", "background", "labels", "metadata",
+  "appendSystemPrompt", "tools", "env", "mcpServers", "wrap",
+]);
+/** What a hook may not change; `background` and `metadata` count only when the result has them. */
+const OPEN_TARGET = ["agentId", "workspaceId", "provider", "cwd", "reason", "purpose", "title", "labels"];
+
+/**
+ * Checks one `agent.open.before` result as Paseo does and returns the request the next hook gets.
+ * 0.18.2: a key outside `OPEN_KEYS` fails the open; a changed target fails it
+ * (0.18.2 `S/plugins/lifecycle/index.ts:111-131`, `:304-362`). 0.21.0 (the request has
+ * `capabilities`): unknown keys are dropped with a warning instead, `capabilities` is read-only (a
+ * changed value fails the open, an omitted one means unchanged) (0.21.0 `S/plugins/lifecycle/index.ts`,
+ * `capabilitiesChanged`, `validateBeforeResult`).
+ */
+function checkOpenResult(previous: Record<string, any>, result: Record<string, any>): Record<string, any> {
+  const v21 = previous.capabilities !== undefined;
+  const unknown = Object.keys(result).filter((key) => !OPEN_KEYS.has(key) && !(v21 && key === "capabilities"));
+  if (unknown.length > 0 && !v21) throw new Error(`agent.open.before result has unknown keys: ${unknown.join(", ")}`);
+  const changed =
+    OPEN_TARGET.some((key) => !isDeepStrictEqual(previous[key], result[key])) ||
+    (result.background !== undefined && result.background !== previous.background) ||
+    (result.metadata !== undefined && !isDeepStrictEqual(result.metadata, previous.metadata)) ||
+    (result.capabilities !== undefined && !isDeepStrictEqual(result.capabilities, previous.capabilities));
+  if (changed) throw new Error("agent.open.before hooks can only change env, tools, mcpServers, appendSystemPrompt, and wrap");
+  const kept = Object.fromEntries(Object.entries(result).filter(([key]) => !unknown.includes(key)));
+  return {
+    ...kept,
+    background: previous.background,
+    metadata: previous.metadata,
+    ...(v21 ? { capabilities: previous.capabilities } : {}),
+    ...(kept.appendSystemPrompt === undefined && previous.appendSystemPrompt !== undefined
+      ? { appendSystemPrompt: previous.appendSystemPrompt }
+      : {}),
+  };
+}
+
 export function createHost() {
   const dir = mkdtempSync(join(tmpdir(), "switchboard-test-"));
   const hooks = new Map<string, Handler[]>();
@@ -207,8 +246,12 @@ export function createHost() {
   const violations: Array<{ id: string; options: unknown; why: string }> = [];
   /** Every `notifications.send` input, in order. */
   const notifications: unknown[] = [];
-  /** What `notifications.send` answers: one of Paseo's results, or a thrown error. */
-  const notify: { result: "sent" | "deduplicated" | "rate_limited" | "throw" } = { result: "sent" };
+  /**
+   * What `notifications.send` answers: one of Paseo's results, or a thrown error. `suppressed` is Paseo
+   * 0.21.0's answer while the owner's desktop or web app shows the agent the notification opens
+   * (0.21.0 `S/plugins/notifications.ts:356`, `public-docs/plugins/reference.md` "Suppressed notifications").
+   */
+  const notify: { result: "sent" | "deduplicated" | "rate_limited" | "suppressed" | "throw" } = { result: "sent" };
 
   function snapshot(a: FakeAgent) {
     return {
@@ -567,11 +610,17 @@ export function createHost() {
     return made;
   }
 
+  /**
+   * Opens a session as Paseo does. A request without `capabilities` is Paseo 0.18.2's, one with them
+   * is 0.21.0's; each hook result is checked as that version checks it (`checkOpenResult`).
+   */
   async function openSession(request: Record<string, any>): Promise<Record<string, any>> {
     let current = structuredClone(request);
     for (const handler of hooks.get("agent.open.before") ?? []) {
-      const result = await handler({ request: structuredClone(current) }, { paseo, signal: new AbortController().signal });
-      if (result !== undefined) current = result;
+      const given = structuredClone(current);
+      if (given.capabilities) Object.freeze(Object.freeze(given.capabilities).disabledTools);
+      const result = await handler({ request: given }, { paseo, signal: new AbortController().signal });
+      if (result !== undefined) current = checkOpenResult(current, result);
     }
     return current;
   }
@@ -622,6 +671,7 @@ export function createHost() {
         if (hang.notify) return new Promise<never>(() => {});
         await pace({ op: "notifications.send" });
         if (notify.result === "sent") return { status: "sent", notificationId: `n${notifications.length}` };
+        if (notify.result === "suppressed") return { status: "suppressed", reason: "focused" };
         return { status: notify.result };
       },
     },

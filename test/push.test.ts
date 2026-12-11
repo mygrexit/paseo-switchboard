@@ -168,7 +168,7 @@ test("when the run record cannot be written, no push is sent (fail closed)", asy
   assert.deepEqual(host.notifications, []);
 });
 
-for (const result of ["rate_limited", "deduplicated", "throw"] as const) {
+for (const result of ["rate_limited", "deduplicated", "suppressed", "throw"] as const) {
   test(`a push that is ${result === "throw" ? "refused with an error" : result}: no retry, no crash, one log line without answer text`, async (t) => {
     const host = start(t);
     const run = addRun(host, { says: "2 reply\nZQXJ details" });
@@ -190,6 +190,18 @@ for (const result of ["rate_limited", "deduplicated", "throw"] as const) {
     assert.equal(host.notifications.length, 2);
   });
 }
+
+test("a push Paseo 0.21.0 suppresses, as the owner is viewing the run, is logged as such and not retried", async (t) => {
+  const host = start(t);
+  const run = addRun(host, { says: "2" });
+  host.notify.result = "suppressed";
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.equal(host.notifications.length, 1);
+  assert.deepEqual(
+    host.logs.filter((l) => l.includes("run-1")),
+    ["switchboard: run run-1 of schedule sched-1: reported; push suppressed by Paseo while the owner views its agent, not retried"],
+  );
+});
 
 // The report line is the first non-empty line, trimmed: a number from 1 to 99 and up to three
 // distinct tags, single spaces, any case; the tags keep the order given.
