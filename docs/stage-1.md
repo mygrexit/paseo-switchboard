@@ -38,7 +38,9 @@ Deadline · Reply possible" (German: "3 neue Vorschläge · Frist · Antwort mö
 Info"). Any other first line gives "New report from a scheduled run" ("Neuer Bericht eines geplanten Laufs").
 
 A push is sent at most once per run and never retried; a failed one is only logged. While one of your Paseo
-clients was active in the last three minutes, Paseo shows it there instead of on your phone.
+clients was active in the last three minutes, Paseo shows it there instead of on your phone. From Paseo 0.21.0 on,
+Paseo drops it while your desktop or web app shows that run and you used it in the last three minutes;
+Switchboard logs that and sends no second push.
 
 ## What is never touched
 
