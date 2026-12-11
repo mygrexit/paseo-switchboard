@@ -824,8 +824,8 @@ export const pageTexts = defineTranslations({
           "their badge only when Paseo opens them again. The README explains the network path.",
         switchLabel: "Messages between projects",
         switchHint:
-          "Without Agent Vault, a separate program Switchboard cannot install, leave this off. Turning it off keeps " +
-          "your settings for later; tidying up runs works either way.",
+          "Without Agent Vault, a separate program, leave this off: your settings stay for later and tidying up runs " +
+          "works either way.",
         checklistTitle: "What it needs",
         setup: "Listener setup",
         setupHint: "Listen address, listen port, address for agents and requests per hour.",
@@ -1138,19 +1138,18 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
   const runs = tile("runs", say("task.runs"), "schedules");
   const picked = pickedIds(values);
   const list = reads.schedules;
-  // Enabled schedules (GLOSSARY "Enabled schedule"): those the owner picked and those agents set up, each once.
-  const agentIds = list.state === "read" ? list.value.schedules.filter((row) => row.agent).map((row) => row.id) : [];
-  const enabled = new Set([...picked, ...agentIds]).size;
+  // Without the list it is not known whether agents set up schedules, so Off needs it read too.
   const runsTile =
-    enabled === 0
-      ? runs("off", say("tile.noSchedule"))
-      : list.state === "reading"
-        ? runs("checking", checking)
-        : list.state === "failed" || !list.value.listed
-          ? runs("problem", say("tile.listUnread"))
-          : (() => {
+    list.state === "reading"
+      ? runs("checking", checking)
+      : list.state === "failed" || !list.value.listed
+        ? runs("problem", say("tile.listUnread"))
+        : (() => {
               const gone = unlistedIds(picked, list.value.schedules).length;
               if (gone > 0) return runs("problem", say("tile.unlisted", { count: gone }));
+              // Enabled schedules (GLOSSARY "Enabled schedule"): those the owner picked and those agents set up.
+              const enabled = list.value.schedules.filter((row) => scheduleEnabled(values, row)).length;
+              if (enabled === 0) return runs("off", say("tile.noSchedule"));
               const tidied = say("tile.tidied", { count: enabled });
               const doubted = doubtedSchedules(values, list.value.schedules, now);
               if (doubted === 0) return runs("working", tidied);
