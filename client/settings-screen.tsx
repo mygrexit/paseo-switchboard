@@ -14,6 +14,7 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
 import {
+  CONFIRM_FACTS,
   THREAD_FACTS,
   confirmSilent,
   pageTexts,
@@ -116,7 +117,7 @@ function Schedules() {
               {doubt?.confirm === true ? (
                 <SettingsAction
                   label={t("doubt.confirmLabel")}
-                  hint={t(row.agent ? "doubt.confirmHintAgent" : "doubt.confirmHint")}
+                  hint={t(row.agent ? "doubt.confirmHintAgent" : "doubt.confirmHint", CONFIRM_FACTS)}
                   actionLabel={t("doubt.confirm")}
                   disabled={page.saving}
                   onPress={() => confirm(row)}

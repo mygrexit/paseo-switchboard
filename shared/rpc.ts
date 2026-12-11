@@ -176,8 +176,9 @@ export const deleteAgentScheduleRpc = defineRpc({
 /** How many of a schedule's newest runs the schedule list gives the results of; the page asks about silent once all reported. */
 export const RECENT_RUNS = 5;
 
-/** How far back the schedule list reads runs: what is older is not seen, silent runs included. */
-export const RUNS_BACK_MS = 35 * 24 * 60 * 60 * 1000;
+/** How many days back the schedule list reads runs: what is older is not seen, silent runs included. */
+export const RUNS_BACK_DAYS = 35;
+export const RUNS_BACK_MS = RUNS_BACK_DAYS * 24 * 60 * 60 * 1000;
 
 /** A schedule's last run on the schedule list: when Paseo started it, and its result when one is known. */
 const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothing", "running", "error", "unchecked"]).nullable() });

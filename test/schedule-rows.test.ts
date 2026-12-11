@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
 import {
+  CONFIRM_FACTS,
   cadenceInWords,
   confirmSilent,
   doubtedSchedules,
@@ -195,8 +196,14 @@ test("after Yes, it does, no doubt about silent until a run that started later w
   // told (a weekly schedule's silent run has left those days by the time five reports followed it).
   const day = 24 * 60 * 60 * 1000;
   const later = (days: number) => new Date(NOW.getTime() + days * day);
-  assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, later(34), say), null);
+  const edge = new Date(Date.parse(ROW.lastRun!.at) + 35 * day);
+  assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, edge, say), null);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, confirmed, new Date(edge.getTime() + 1), say), SILENT_DOUBT);
   assert.deepEqual(scheduleDoubt(FIVE_REPORTS, confirmed, later(36), say), SILENT_DOUBT);
+  assert.equal(
+    say("doubt.confirmHintAgent", CONFIRM_FACTS),
+    "Switchboard asks again once a later run is silent, after 35 days at the latest.",
+  );
   // It answers the question about silent only.
   assert.deepEqual(scheduleDoubt(runs("error", "report"), confirmed, NOW, say), { text: "The last run failed. Open it in Paseo to see why.", confirm: false });
 });

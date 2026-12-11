@@ -16,7 +16,7 @@ import {
 } from "../shared/settings";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
-import { RECENT_RUNS, REPLY_LIMIT, RUNS_BACK_MS, THREAD_DAYS, type PairNotes, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
+import { RECENT_RUNS, REPLY_LIMIT, RUNS_BACK_DAYS, RUNS_BACK_MS, THREAD_DAYS, type PairNotes, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
 import type { Tone } from "./visuals";
 
 /**
@@ -548,9 +548,9 @@ export const scheduleTexts = defineTranslations({
         silent: "The last {{count}} runs all reported. Does the prompt ask for silent when there is nothing new?",
         confirmLabel: "The prompt asks for silent",
         confirmHint:
-          "Switchboard asks again once a later run is silent, after 35 days at the latest, or once you switch the schedule " +
-          "off and on.",
-        confirmHintAgent: "Switchboard asks again once a later run is silent, after 35 days at the latest.",
+          "Switchboard asks again once a later run is silent, after {{days}} days at the latest, or once you switch the " +
+          "schedule off and on.",
+        confirmHintAgent: "Switchboard asks again once a later run is silent, after {{days}} days at the latest.",
         confirm: "Yes, it does",
         archive:
           'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule ' +
@@ -985,6 +985,9 @@ export function confirmSilent(values: Settings, row: ScheduleListRow, listed: re
   const kept = Object.entries(values.silentConfirmed).filter(([id]) => ids.has(id) && id !== row.id);
   return { ...values, silentConfirmed: { ...Object.fromEntries(kept), [row.id]: row.lastRun.at } };
 }
+
+/** The values the hint below "Yes, it does" names. */
+export const CONFIRM_FACTS = { days: RUNS_BACK_DAYS } as const;
 
 /**
  * Whether the owner's "Yes, it does" for `row` still holds at `now`: the runs the list reads reach back to it, and none of
