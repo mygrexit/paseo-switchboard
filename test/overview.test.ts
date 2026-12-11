@@ -141,6 +141,9 @@ test("tidy up counts the schedules agents set up too: they are tidied up without
     line: 'Tidies up 1 schedule · "daily check" needs a look',
   });
   assert.deepEqual(tile(none, "runs", listOf([ROW])), { status: "off", line: "No schedule picked yet" });
+  // Without the list it is not known whether agents set up schedules: no Off before it is read.
+  assert.deepEqual(tile(none, "runs", { schedules: { state: "reading" } }), { status: "checking", line: "Checking…" });
+  assert.deepEqual(tile(none, "runs", { schedules: { state: "failed" } }), { status: "problem", line: "Could not read Paseo's schedules" });
 });
 
 test("messages: off, steps left, rules that do not work, or on with the open threads", () => {
