@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "@getpaseo/plugin/client";
-import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { AgentScheduleList, ProjectRules, useAgentSchedules } from "./agent-schedules-settings";
-import { brokenRuleProjects, pageTexts, projectSummary, removeWaits, removedProjects, withoutProject } from "./draft";
+import { brokenRuleProjects, pageTexts, projectSummary, README_LINKS, removeWaits, removedProjects, stage3State, withoutProject } from "./draft";
 import { latest } from "./reads";
 import { ProjectPairs } from "./pairs-settings";
 import { SaveCard, usePage } from "./save";
-import { Notice, Prose } from "./visuals";
+import { LearnMore, Notice, Prose } from "./visuals";
 
 const REMOVED_INFO =
   "Projects Paseo no longer lists that still have settings here: pair rules from or to them, a switch for messages " +
@@ -138,5 +138,24 @@ export function ProjectsSettings() {
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * Schedules set by agents: whether it is on and in how many projects, in one line; what it does and needs behind Learn
+ * more. The switches are per project, in each project's dialog below.
+ */
+export function AgentSchedulesPart() {
+  const page = usePage();
+  const { t: say } = useTranslation(pageTexts);
+  return (
+    <SettingsSection title={say("task.agentSchedules")} trailing={<ExternalLink href={README_LINKS.stage3}>README</ExternalLink>}>
+      <SettingsCard>
+        <SettingsRow label={say("agentSchedulesPart.short")} hint={stage3State(page.values, say)} />
+        <LearnMore theme={page.theme} more={say("agentSchedulesPart.more")} less={say("agentSchedulesPart.less")}>
+          <Prose key="what" lines={[say("agentSchedulesPart.what"), say("agentSchedulesPart.needs")]} theme={page.theme} />
+        </LearnMore>
+      </SettingsCard>
+    </SettingsSection>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRpc, useTranslation } from "@getpaseo/plugin/client";
 import {
   ExternalLink,
@@ -9,39 +9,24 @@ import {
   SettingsSection,
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
-import { setTokenRpc, tokenStatusRpc } from "../shared/rpc";
-import { LISTENER_FIELDS, messagesChecklist, pageTexts, pairRuleState, README_LINKS, setupView, stage3State } from "./draft";
-import { knownListener, knownNotes } from "./pairs-settings";
+import { setTokenRpc } from "../shared/rpc";
+import { LISTENER_FIELDS, pageTexts, README_LINKS, setupView, THREAD_FACTS, threadTexts } from "./draft";
 import { ListenerStatus } from "./listener-status";
+import { useNav } from "./nav";
+import { checklistOf } from "./overview";
 import { latest } from "./reads";
-import { ProjectsSettings } from "./projects-settings";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
-import { Prose, StatusPill } from "./visuals";
+import { LearnMore, Prose, StatusPill } from "./visuals";
 
-/** Whether a service token is set, or an error text. */
+/** The token status as the form needs it, from the page's read. */
 function useTokenStatus() {
-  const fetchStatus = useRpc(tokenStatusRpc);
-  const [status, setStatus] = useState<{ set: boolean; usable: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    let current = true;
-    fetchStatus({}).then(
-      (result) => {
-        if (!current) return;
-        setStatus(result);
-        setError(null);
-      },
-      (e: unknown) => {
-        if (current) setError(e instanceof Error ? e.message : "The token status could not be read");
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [fetchStatus, round]);
-  const refresh = useCallback(() => setRound((r) => r + 1), []);
-  return { status, error, refresh };
+  const { reads } = usePage();
+  const read = reads.token;
+  return {
+    status: read.state === "read" ? read.value : null,
+    error: read.state === "failed" ? read.error : null,
+    refresh: reads.refresh,
+  };
 }
 
 /**
@@ -132,20 +117,11 @@ const CHECK_PILLS = { done: "success", todo: "warning", checking: "muted", unkno
 /** The checklist's pill words. */
 const CHECK_WORDS = { done: "checklist.done", todo: "checklist.todo", checking: "pill.checking", unknown: "checklist.unknown" } as const;
 
-/** What messages between projects need (GLOSSARY "Messages checklist"), from the page's reads and the token status. */
-function Checklist({ token }: { token: ReturnType<typeof useTokenStatus> }) {
+/** What messages between projects need (GLOSSARY "Messages checklist"), from the page's reads. */
+function Checklist() {
   const page = usePage();
   const { t: say } = useTranslation(pageTexts);
-  const { listener, pairNotes } = page.reads;
-  const items = messagesChecklist(
-    page.values,
-    {
-      listener: knownListener(listener),
-      token: token.error !== null ? { state: "failed" } : token.status === null ? { state: "reading" } : { state: "read", value: token.status.set },
-      pairs: page.values.pairs.map((rule) => pairRuleState(page.values, rule, knownListener(listener), knownNotes(pairNotes, rule))),
-    },
-    say,
-  );
+  const items = checklistOf(page, say);
   return (
     <SettingsCard>
       <SettingsRow label={say("messages.checklistTitle")} />
@@ -190,7 +166,10 @@ export function Stage2Settings() {
         trailing={<ExternalLink href={README_LINKS.stage2}>README</ExternalLink>}
       >
         <SettingsCard>
-          <Prose lines={[say("messages.what"), say("messages.who"), say("messages.needs")]} theme={page.theme} />
+          <Prose lines={[say("messages.short")]} theme={page.theme} />
+          <LearnMore theme={page.theme} more={say("messages.more")} less={say("messages.less")} open={!page.values.stage2Enabled}>
+            <Prose key="what" lines={[say("messages.what"), say("messages.who"), say("messages.needs")]} theme={page.theme} />
+          </LearnMore>
           <SettingsSwitch
             label={say("messages.switchLabel")}
             hint={say("messages.switchHint")}
@@ -199,7 +178,7 @@ export function Stage2Settings() {
             onValueChange={(stage2Enabled) => void page.save((v) => ({ ...v, stage2Enabled }))}
           />
         </SettingsCard>
-        {page.values.stage2Enabled ? <Checklist token={token} /> : null}
+        {page.values.stage2Enabled ? <Checklist /> : null}
         {view !== "hidden" && state.listening && state.tokenSet ? (
           <SettingsCard>
             <SettingsAction
@@ -237,22 +216,21 @@ export function Stage2Settings() {
         ) : null}
       </SettingsSection>
       {view === "open" ? <ServiceToken token={token} hasInput={tokenTyped} setHasInput={setTokenTyped} /> : null}
-      <AgentSchedulesPart />
-      <ProjectsSettings />
+      {page.values.stage2Enabled ? <ThreadsLink /> : null}
     </>
   );
 }
 
-/** Schedules set by agents: what it does and needs, and whether it is on and in how many projects. The switches are per project. */
-function AgentSchedulesPart() {
-  const page = usePage();
-  const { t: say } = useTranslation(pageTexts);
+/** Where the threads are, with a button that opens their screen (GLOSSARY "Threads screen"). */
+function ThreadsLink() {
+  const nav = useNav();
+  const { t } = useTranslation(threadTexts);
   return (
-    <SettingsSection title={say("task.agentSchedules")} trailing={<ExternalLink href={README_LINKS.stage3}>README</ExternalLink>}>
+    <SettingsSection title={t("screen.notePart")}>
       <SettingsCard>
-        <Prose lines={[say("agentSchedulesPart.what"), say("agentSchedulesPart.needs")]} theme={page.theme} />
-        <SettingsRow label={say("agentSchedulesPart.state")} hint={stage3State(page.values, say)} />
+        <SettingsAction label={t("screen.title")} hint={t("screen.where", THREAD_FACTS)} actionLabel={t("screen.openAction")} onPress={nav.openThreads} />
       </SettingsCard>
     </SettingsSection>
   );
 }
+
