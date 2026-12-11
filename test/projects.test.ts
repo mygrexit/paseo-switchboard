@@ -39,6 +39,7 @@ const SAVED: Settings = {
   pairs: [pair(ALPHA, BETA), pair(GONE, ALPHA), pair(BETA, GONE), pair(ALPHA, GAMMA), pair(ALPHA, ALPHA), pair(GAMMA, ALPHA)],
   rateLimitPerHour: 12,
   agentSchedules: { [ALPHA]: rules(), [GONE]: rules({ enabled: false }) },
+  silentConfirmed: {},
 };
 
 const LISTED = new Set([ALPHA, BETA, GAMMA]);

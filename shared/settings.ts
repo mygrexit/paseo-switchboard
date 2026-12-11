@@ -109,6 +109,15 @@ export const settingsSchema = z.object({
     )
     .refine((map) => Object.keys(map).length <= 500, "too many projects")
     .default({}),
+  /**
+   * Stage 1: per schedule ID, the owner's "Yes, it does" to the settings page's question about silent, as the start of
+   * the schedule's newest run then (GLOSSARY "Silent confirmed"). Only the page reads it. A value that does not parse
+   * counts as nothing confirmed and never invalidates the whole document.
+   */
+  silentConfirmed: z
+    .record(z.string().max(200), z.string().max(64))
+    .refine((map) => Object.keys(map).length <= 500, "too many schedules")
+    .catch({}),
 });
 export type PushLanguage = Settings["pushLanguage"];
 export type Settings = z.output<typeof settingsSchema>;

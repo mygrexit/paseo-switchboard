@@ -23,6 +23,7 @@ const SETTINGS: Settings = {
   pairs: [],
   rateLimitPerHour: 6,
   agentSchedules: {},
+  silentConfirmed: {},
 };
 
 test("the three tasks by name", () => {
