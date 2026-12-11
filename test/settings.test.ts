@@ -57,6 +57,22 @@ test("settings: schedules is empty by default; an entry is { scheduleId, push } 
   ]);
 });
 
+// GLOSSARY "Waiting for a first run": when the owner switched a schedule on; a value that does not parse is dropped.
+test("settings: a schedule keeps when it was switched on; a since that does not parse is left out and keeps the document valid", (t) => {
+  const host = start(t);
+  const schema = host.settingsDefinition().schema;
+  const since = "2026-12-04T08:00:00.000Z";
+  assert.deepEqual(schema.parse({ schedules: [{ scheduleId: "sched-1", since }] }).schedules, [{ scheduleId: "sched-1", push: true, since }]);
+  for (const bad of [true, "x".repeat(65)]) {
+    const parsed = schema.safeParse({ schedules: [{ scheduleId: "sched-1", since: bad }] });
+    assert.equal(parsed.success, true);
+    const [entry] = parsed.data!.schedules;
+    assert.deepEqual([entry?.scheduleId, entry?.push, entry?.since], ["sched-1", true, undefined]);
+    // Stored as JSON, the entry then has no `since` at all.
+    assert.deepEqual(JSON.parse(JSON.stringify(parsed.data!.schedules)), [{ scheduleId: "sched-1", push: true }]);
+  }
+});
+
 // GLOSSARY "Silent confirmed": per schedule ID the start of its newest run when the owner answered "Yes, it does".
 test("settings: silentConfirmed is empty by default; a value that does not parse counts as nothing confirmed and keeps the document valid", (t) => {
   const host = start(t);
