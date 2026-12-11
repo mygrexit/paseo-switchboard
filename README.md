@@ -59,19 +59,20 @@ between projects and schedules set by agents do; tidying up scheduled runs is us
 
 1. Install the plugin in Paseo.
 2. Open **Settings → Switchboard**. It has four tabs: **Overview** shows each job's state at a glance (press a tile to
-   open its tab), **Schedules**, **Messages** and **Projects**. The **Schedules** tab lists every schedule Paseo has, by
-   name and project, with its rhythm in words, its last run and what came of it (report, nothing new, running, error,
-   archived before Switchboard read it), and its next run. Switch on **Tidy up** for the schedules to handle. An enabled
-   schedule that Paseo no longer lists appears below the list with **Remove**.
+   open its tab), **Schedules**, **Messages** and **Advanced** (optional). Until a schedule's first run after you switch
+   it on, the overview says **Waiting** for it. The **Schedules** tab lists every schedule Paseo has, by name and
+   project, with its rhythm in words, its last run and what came of it (report, nothing new, running, error, archived
+   before Switchboard read it), and its next run. Switch on **Tidy up** for the schedules to handle. An enabled schedule
+   that Paseo no longer lists appears below the list with **Remove**.
 3. Add a sentence like this to the prompt of each of those schedules (the tab has it with **Copy**): "If there is
    nothing new since the last run, reply with only the word silent." Only an answer that starts with `silent` counts as
-   nothing new. When the five newest runs of a schedule all reported, the tab asks whether its prompt has that
-   sentence; **Yes, it does** stops the question until a later run is silent, for 35 days at most.
+   nothing new. When the five newest runs of a schedule all reported, the tab asks whether its prompt has that sentence;
+   **Hide question** (the prompt already has it) stops the question until a later run is silent, for 35 days at most.
 4. Turn **Archive on finish** off for those schedules in Paseo. Otherwise Paseo archives each run itself, also those
    with news, and you get no push. Switchboard cannot read that setting; you notice it when every run disappears right
    away, and the tab asks about it when Paseo archived a run before Switchboard read it.
-5. Push is on for each enabled schedule; switch it off per schedule on the same tab. The language of push texts
-   (English or German) is set there too. The settings' own texts follow the Paseo app's language (English for now).
+5. Push is on for each enabled schedule; switch it off per schedule on the same tab. The language of push texts (English
+   or German) is set there too. The settings' own texts follow the Paseo app's language (English for now).
 
 The screenshots below show an older version of the settings, before the tabs; new ones are still to be made.
 

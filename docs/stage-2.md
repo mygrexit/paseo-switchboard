@@ -47,14 +47,15 @@ plugin gives each project's agents a session for the services you pick, Switchbo
 
 ## Pairs and rate limit
 
-**You set**, in each project's dialog under **Projects**, which projects it may message, and per pair the provider,
-model and mode of the agent a message starts (plan mode by default). The dialog notes a rule that cannot work (a project
-Paseo no longer lists, a target without a root path, a provider or model Paseo does not offer); the rule stays as it is.
-Each rule, in the sending and in the target project's dialog, is marked **Active** in green while it takes effect, or
-**Not active** in yellow with the reason (the rule incomplete or doubled, the own-project switch off, the listener not
-listening, a note on the rule); while messages between projects are off, every rule shows **Off**, and **Checking** or
-**Unknown** while its status is read or could not be read. An agent may wake another agent in its own project only under
-a pair from that project to itself and with the project's switch for messages within it on (off by default).
+**You set**, in each project's dialog under **Projects** on the **Advanced** tab, which projects it may message, and per
+pair the provider, model and mode of the agent a message starts (plan mode by default). The dialog notes a rule that
+cannot work (a project Paseo no longer lists, a target without a root path, a provider or model Paseo does not offer);
+the rule stays as it is. Each rule, in the sending and in the target project's dialog, is marked **Active** in green
+while it takes effect, or **Not active** in yellow with the reason (the rule incomplete or doubled, the own-project
+switch off, the listener not listening, a note on the rule); while messages between projects are off, every rule shows
+**Off**, and **Checking** or **Unknown** while its status is read or could not be read. An agent may wake another agent
+in its own project only under a pair from that project to itself and with the project's switch for messages within it on
+(off by default).
 
 **Requests per hour** (6 by default) limits each project's agents, counting every request, messages and schedules alike,
 refused ones included; a restart of the plugin starts the count anew.
