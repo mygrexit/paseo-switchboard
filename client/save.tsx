@@ -1,7 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { SettingsState } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsInput, SettingsRow } from "@getpaseo/plugin/client/ui";
+import { SettingsAction, SettingsInput, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type Settings } from "../shared/settings";
 import {
   afterDiscard,
@@ -17,7 +17,7 @@ import {
   type Draft,
   type Field,
 } from "./draft";
-import { latest, useReads, type Reads } from "./reads";
+import { latest, useReads, type Reads, type ReadName } from "./reads";
 import { AttentionCard, count } from "./visuals";
 
 export type Ready = Extract<SettingsState<typeof settingsDefinition.schema>, { status: "ready" }>;
@@ -65,14 +65,52 @@ export function usePage(): Page {
   return page;
 }
 
-/** Holds the draft, the error of the last failed save and the status reads for everything below it. */
-export function SettingsPage({ settings, theme, children }: { settings: Ready; theme: PluginTheme; children: ReactNode }) {
-  const [draft, setDraft] = useState<Draft>(NO_DRAFT);
-  const [error, setError] = useState<string | null>(null);
+/** What the tabs of one host share: the typed values not saved yet and the error of the last failed save. */
+interface Shared {
+  draft: Draft;
+  error: string | null;
+}
+
+/**
+ * Per host, the draft and the last save error, outside any tab: Paseo unmounts a tab when another opens, and a typed
+ * value must not get lost by looking at another tab.
+ */
+const shared = new Map<string, Shared>();
+const listeners = new Set<() => void>();
+const EMPTY: Shared = { draft: NO_DRAFT, error: null };
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+function update(hostId: string, change: (current: Shared) => Shared) {
+  shared.set(hostId, change(shared.get(hostId) ?? EMPTY));
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Holds the status reads named in `reads` for everything below it, and the draft and the error of the last failed save
+ * of host `hostId`, which every tab of that host shares.
+ */
+export function SettingsPage({
+  settings,
+  theme,
+  hostId,
+  reads: needed,
+  children,
+}: {
+  settings: Ready;
+  theme: PluginTheme;
+  hostId: string;
+  reads: ReadonlySet<ReadName>;
+  children: ReactNode;
+}) {
+  const { draft, error } = useSyncExternalStore(subscribe, () => shared.get(hostId) ?? EMPTY);
+  const setDraft = useCallback((change: (d: Draft) => Draft) => update(hostId, (c) => ({ ...c, draft: change(c.draft) })), [hostId]);
+  const setError = useCallback((next: string | null) => update(hostId, (c) => ({ ...c, error: next })), [hostId]);
   // Inputs keep their own text; a new round remounts them with the text they should show.
   const [inputRound, setInputRound] = useState(0);
   const { values, revision, saving } = settings;
-  const reads = useReads(values, revision);
+  const reads = useReads(values, revision, needed);
   const lists = latest(reads.lists);
 
   // A failed save: keep its error (reading the settings again clears the hook's `saveError`) and read the
@@ -85,12 +123,16 @@ export function SettingsPage({ settings, theme, children }: { settings: Ready; t
     void reload();
   }, [saveError]);
 
+  // A save that worked says so briefly: a switch gives no other sign (a failed one shows in the save card).
+  const toast = useToast();
   const save = useCallback(
-    (change: (values: Settings) => Settings) => {
+    async (change: (values: Settings) => Settings) => {
       setError(null);
-      return settings.save(change(settings.values), settings.revision);
+      const saved = await settings.save(change(settings.values), settings.revision);
+      if (saved) toast.show("Saved");
+      return saved;
     },
-    [settings],
+    [settings, setError, toast],
   );
 
   const changed = useMemo(() => changedFields(draft, values), [draft, values]);
@@ -109,15 +151,18 @@ export function SettingsPage({ settings, theme, children }: { settings: Ready; t
       setDraft((d) => afterSave(d, result.saved));
       setInputRound((r) => r + 1);
     },
-    [changed, draft, save, values],
+    [changed, draft, save, setDraft, values],
   );
 
-  const discardChanges = useCallback((fields: readonly Field[]) => {
-    setDraft((d) => afterDiscard(d, fields));
-    setInputRound((r) => r + 1);
-  }, []);
+  const discardChanges = useCallback(
+    (fields: readonly Field[]) => {
+      setDraft((d) => afterDiscard(d, fields));
+      setInputRound((r) => r + 1);
+    },
+    [setDraft],
+  );
 
-  const edit = useCallback((field: Field, text: string) => setDraft((d) => withEdit(d, values, field, text)), [values]);
+  const edit = useCallback((field: Field, text: string) => setDraft((d) => withEdit(d, values, field, text)), [setDraft, values]);
 
   const page = useMemo<Page>(
     () => ({ values, revision, saving, theme, save, changed, label, saveChanges, discardChanges, draft, error, inputRound, edit, reads }),

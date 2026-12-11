@@ -1,12 +1,12 @@
 # Messages between projects
 
 Off by default. What it needs is in the README, [What you need](../README.md#what-you-need). Once you switch it on, a
-checklist under **Messages between projects** on the settings page shows each step and what to do while it is missing:
+checklist on the **Messages** tab of the settings shows each step and what to do while it is missing:
 switched on, listener running, address for agents, service token stored, a pair of projects allowed.
 
 ## Listener and badge
 
-Turned on under **Settings → Switchboard → Messages between projects**, it gives every agent Paseo starts
+Turned on in **Settings → Switchboard**, tab **Messages**, it gives every agent Paseo starts
 its own badge in `SWITCHBOARD_BADGE` (agents already open get it only once Paseo opens them again) and listens on
 the address (the IP address of one interface) and port set there; if it cannot, the **Listener** line says why.
 

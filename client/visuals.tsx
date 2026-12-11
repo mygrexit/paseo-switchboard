@@ -1,5 +1,5 @@
-import { Children, isValidElement, type ReactNode } from "react";
-import { Platform, Text, View } from "react-native";
+import { Children, isValidElement, useState, type ReactNode } from "react";
+import { Platform, Pressable, Text, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { pillColors } from "./draft";
@@ -137,5 +137,106 @@ export function AttentionCard({
         </View>
       ))}
     </View>
+  );
+}
+
+/**
+ * More explanation behind a button, folded by default (`open` unfolds it at first): a row with `more` and a chevron,
+ * and once pressed `children` under a row with `less`. Paseo has no such component.
+ */
+export function LearnMore({
+  theme,
+  more,
+  less,
+  open = false,
+  children,
+}: {
+  theme: PluginTheme;
+  more: string;
+  less: string;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  const [shown, setShown] = useState(open);
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: shown }}
+        onPress={() => setShown(!shown)}
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: ROW_PADDING,
+          paddingVertical: NOTICE_PADDING,
+          backgroundColor: pressed ? theme.colors.surface2 : "transparent",
+        })}
+      >
+        <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={BASE} color={theme.colors.foregroundMuted} />
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, fontWeight: "600" }}>{shown ? less : more}</Text>
+      </Pressable>
+      {shown
+        ? Children.toArray(children).map((child, index) => (
+            <View
+              key={isValidElement(child) && child.key !== null ? child.key : index}
+              style={{ borderTopWidth: 1, borderTopColor: theme.colors.border }}
+            >
+              {child}
+            </View>
+          ))
+        : null}
+    </View>
+  );
+}
+
+/**
+ * One task on the overview as a card that can be pressed: its icon and title, one short line, a status pill and a
+ * chevron, since pressing it opens where the task is set (GLOSSARY "Overview").
+ */
+export function Tile({
+  theme,
+  icon,
+  title,
+  line,
+  tone,
+  pill,
+  hint,
+  onPress,
+}: {
+  theme: PluginTheme;
+  icon: string;
+  title: string;
+  line: string;
+  tone: Tone;
+  pill: string;
+  hint: string;
+  onPress(): void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}: ${pill}. ${line}`}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        padding: ROW_PADDING,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        borderRadius: 8,
+        backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
+      })}
+    >
+      <Icon name={icon} size={20} color={theme.colors.foreground} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: theme.colors.foreground, fontSize: BASE, fontWeight: "600" }}>{title}</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: SMALL, lineHeight: SMALL_LINE }}>{line}</Text>
+      </View>
+      <StatusPill tone={tone} label={pill} theme={theme} />
+      <Icon name="ChevronRight" size={BASE} color={theme.colors.foregroundMuted} />
+    </Pressable>
   );
 }

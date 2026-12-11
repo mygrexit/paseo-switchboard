@@ -3,7 +3,7 @@
 Switchboard tidies up after your scheduled agents and, when you turn it on, lets agents in isolated projects
 message other projects and schedule checks in their own, under rules you set. It does three jobs: **Tidy up
 scheduled runs** is on by default; **Messages between projects** and **Schedules set by agents** stay off until you
-turn them on in **Settings → Switchboard**.
+turn them on in **Settings → Switchboard**, whose first tab, **Overview**, shows each job's state at a glance.
 
 Switchboard was built with the help of AI coding agents and has had no independent review or security audit.
 Read the code before you rely on it, above all before you turn on messages between projects and schedules set by
@@ -31,7 +31,8 @@ agents, which open a network listener and let agents act across projects.
 
 ## Setup
 
-Tidying up scheduled runs needs Paseo 0.18.2 or later and nothing else. In **Settings → Switchboard**, which lists
+Tidying up scheduled runs needs Paseo 0.18.2 or later and nothing else. Its tab **Schedules** in **Settings →
+Switchboard** lists
 Paseo's schedules by name, project, rhythm, last and next run, switch on the schedules to handle, add the sentence
 about `silent` to their prompts, and turn **Archive on finish** off for them; otherwise Paseo archives each run
 itself, also those with news. Push is on per schedule and can be
@@ -42,8 +43,8 @@ separate users. They need [Infisical Agent
 Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) as the only way to the listener, and a
 protected network path from its proxy to the listener. You set the listen address (the IP address of one interface), the
 port and the service token Agent Vault attaches, and, in each project's dialog under **Projects**, which projects it may
-message and its rules for schedules. Once it is on, a checklist on the page shows what is still missing (switched on,
-listener running, address for agents, service token stored, a pair allowed). Details are in the
+message and its rules for schedules. Once it is on, a checklist on the **Messages** tab shows what is still missing
+(switched on, listener running, address for agents, service token stored, a pair allowed). Details are in the
 [README](https://github.com/mygrexit/paseo-switchboard#readme).
 
 **The path to the listener must be protected.** The listener speaks plain HTTP and has no TLS of its own. Every

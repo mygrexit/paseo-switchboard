@@ -58,21 +58,22 @@ between projects and schedules set by agents do; tidying up scheduled runs is us
 ## Set up
 
 1. Install the plugin in Paseo.
-2. Open **Settings → Switchboard**. Under **Tidy up scheduled runs** it lists every schedule Paseo has, by name and
-   project, with its rhythm in words, its last run and what came of it (report, nothing new, running, error, archived
-   before Switchboard read it), and its next run. Switch on **Switchboard tidies up** for the schedules to handle. An
-   enabled schedule that Paseo no longer lists appears below the list with **Remove**.
-3. Add a sentence like this to the prompt of each of those schedules (the page has it with **Copy**): "If there is
+2. Open **Settings → Switchboard**. It has four tabs: **Overview** shows each job's state at a glance (press a tile to
+   open its tab), **Schedules**, **Messages** and **Projects**. The **Schedules** tab lists every schedule Paseo has, by
+   name and project, with its rhythm in words, its last run and what came of it (report, nothing new, running, error,
+   archived before Switchboard read it), and its next run. Switch on **Tidy up** for the schedules to handle. An enabled
+   schedule that Paseo no longer lists appears below the list with **Remove**.
+3. Add a sentence like this to the prompt of each of those schedules (the tab has it with **Copy**): "If there is
    nothing new since the last run, reply with only the word silent." Only an answer that starts with `silent` counts as
-   nothing new. When the five newest runs of a schedule all reported, the page asks whether its prompt has that
+   nothing new. When the five newest runs of a schedule all reported, the tab asks whether its prompt has that
    sentence; **Yes, it does** stops the question until a later run is silent, for 35 days at most.
 4. Turn **Archive on finish** off for those schedules in Paseo. Otherwise Paseo archives each run itself, also those
    with news, and you get no push. Switchboard cannot read that setting; you notice it when every run disappears right
-   away, and the page asks about it when Paseo archived a run before Switchboard read it.
-5. Push is on for each enabled schedule; switch it off per schedule on the same page. The language of push texts
-   (English or German) is set there too. The page's own texts follow the Paseo app's language (English for now).
+   away, and the tab asks about it when Paseo archived a run before Switchboard read it.
+5. Push is on for each enabled schedule; switch it off per schedule on the same tab. The language of push texts
+   (English or German) is set there too. The settings' own texts follow the Paseo app's language (English for now).
 
-The screenshots below show an older version of the page; new ones are still to be made.
+The screenshots below show an older version of the settings, before the tabs; new ones are still to be made.
 
 ![Settings page: status of each job, enabled schedules](assets/screenshot-settings.png)
 ![Settings page: messages between projects, one row per project](assets/screenshot-projects.png)
@@ -91,8 +92,8 @@ never touched: [docs/stage-1.md](docs/stage-1.md).
 ## Messages between projects (off by default)
 
 For projects that run apart. It needs Agent Vault, a protected network path and a service token; once it is switched on,
-the settings page shows a checklist of what is still missing. Listener, badge, headers, pairs, `/message` and `/reply`,
-the threads screen: [docs/stage-2.md](docs/stage-2.md).
+the **Messages** tab shows a checklist of what is still missing. Listener, badge, headers, pairs, `/message` and
+`/reply`, the threads screen: [docs/stage-2.md](docs/stage-2.md).
 
 ## Schedules set by agents (off by default)
 

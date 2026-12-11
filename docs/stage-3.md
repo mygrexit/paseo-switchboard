@@ -7,7 +7,7 @@ Off by default, and needs [messages between projects](stage-2.md) on.
 **You set**, with messages between projects on, in each project's dialog under **Projects**: the switch **Schedules set
 by agents**, the cap (**Schedules at a time**, 3), the minimum interval between runs (30 minutes), the maximum expiry
 (30 days) and the approved providers and modes (none). Each new schedule sends you a push, titled with the project name,
-which opens the settings page.
+which opens the **Schedules** tab of the settings.
 
 ## Asking an agent for a schedule
 
@@ -73,9 +73,8 @@ its ID alone, also for an agent schedule: [accepted](../.out-of-scope/agent-sche
 
 ## Removed projects
 
-A project Paseo no longer lists that still has settings appears under **Removed projects**. Its **Remove**
-deletes those settings in one save, but no schedule in Paseo. It waits until the project's agent schedules are
-deleted, and while Paseo's schedule list cannot be read; while Paseo's project list cannot be read, the page
-offers no **Remove**. **Projects** and **Removed projects** stay on the page while messages between projects are
-off, so agent
+A project Paseo no longer lists that still has settings appears under **Removed projects**. Its **Remove** deletes those
+settings in one save, but no schedule in Paseo. It waits until the project's agent schedules are deleted, and while
+Paseo's schedule list cannot be read; while Paseo's project list cannot be read, the page offers no **Remove**.
+**Projects** and **Removed projects** stay on the **Projects** tab while messages between projects are off, so agent
 schedules can always be deleted and old settings cleaned up.
