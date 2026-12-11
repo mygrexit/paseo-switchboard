@@ -10,25 +10,45 @@ API fields and where code lives belong in `docs/agents/paseo-facts.md` and the c
 ## Everywhere
 
 **Tasks**:
-The three stages by the names the owner sees on the settings page, in the README, OVERVIEW and `docs/`: stage 1 is
-**Tidy up scheduled runs**, stage 2 **Messages between projects**, stage 3 **Schedules set by agents**. The page has one
-part per task, each starting with what it does, what the owner notices and what to set, and an overview with one row per
-task: a pill (Off, On, Needs a look, Needs attention, Checking) and a reason. Code, tests, settings keys
-(`stage2Enabled`) and log lines keep the stage numbers. The page's texts are in the Paseo app's language through Paseo's
-plugin translations, English only for now.
+The three stages by the names the owner sees in the settings, in the README, OVERVIEW and `docs/`: stage 1 is **Tidy up
+scheduled runs**, stage 2 **Messages between projects**, stage 3 **Schedules set by agents**. Each task's part shows one
+short sentence of what it does; the rest sits behind **Learn more** (folded, the "How to" steps unfolded while there is
+nothing set yet) or the section's (i). Code, tests, settings keys (`stage2Enabled`) and log lines keep the stage
+numbers. The texts are in the Paseo app's language through Paseo's plugin translations, English only for now.
+
+**Settings tabs**:
+Switchboard's settings in Paseo, four settings screens that Paseo shows as tabs, in this order: **Overview** (screen ID
+`settings`, the ID of the one screen before, so old links still open it), **Schedules** (tidying up, the schedule list
+and the push language), **Messages** (messages between projects, its checklist and setup, a link to the threads screen)
+and **Projects** (schedules set by agents, the projects and their dialogs, removed projects). Paseo draws only the open
+tab, so the typed values not saved yet are kept per host outside the tabs and survive a change of tab; every tab starts
+with the save card while something is unsaved or a save failed, and a save that worked shows "Saved" briefly. Paseo
+gives settings screens no navigation of their own; the overview opens a tab as a new page (Back returns) and the threads
+screen through the client's own `openSettings` and `openScreen`. The push about a schedule an agent set up opens
+**Schedules**.
+
+**Overview**:
+The first settings tab: a welcome card until hidden on that device (a device settings document, never on the host), then
+one tile per task and, while messages between projects work, one for the threads; each tile an icon, the task's name,
+one short line and a status pill, pressed to open the task's tab (the threads tile opens the threads screen), and
+**Check again**. Tidy up: off without a schedule to tidy up, else how many it tidies up and how many need a look (by
+name when one; see Schedule list), or why the list is missing. Messages: off; "Setup not finished: N of M steps left"
+(Needs a look) while the messages checklist has items to do; rules that do not work; or on with the open threads.
+Schedules set by agents: "Off (optional)", or on in N projects while the listener listens. Threads: open and finished,
+or the failed ones. The pill says All good when nothing needs the owner.
 
 **Status pill**:
-A state word on the page and the threads screen with an icon before it, coloured from Paseo's theme only, as Paseo's
-own status badges are: Done, On and Active in the success colour with a check; To do, Not active, Idle and Needs a look
-in the warning colour with an exclamation mark; Needs attention and Failed in the danger colour with a cross, each on a
-tint of its colour (alpha 1f in a light theme, 29 in a dark one, told by the theme's base surface); a thread's Working
-in the text colour with an activity line, and Off, Checking, Unknown and Archived in the muted text colour with a dashed
-circle, both on the raised surface with a border (Paseo's accent is too dark for text in its dark theme). A colour the
-theme does not give as a six-digit hex colour gets the raised surface instead of a tint. The word and the icon carry the
-state, so colour is never the only signal. A doubt about a schedule (see Schedule list) is a line in the warning colour
-with an exclamation mark, not an error, and the overview's row for tidying up then shows Needs a look
-unless a problem shows there first; a project a pair
-rule with a note starts in has such a line under its row in the project list.
+A state word in the settings and on the threads screen with an icon before it, coloured from Paseo's theme only, as
+Paseo's own status badges are: All good, Done and Active in the success colour with a check; To do, Not active, Idle and
+Needs a look in the warning colour with an exclamation mark; Needs attention and Failed in the danger colour with a
+cross, each on a tint of its colour (alpha 1f in a light theme, 29 in a dark one, told by the theme's base surface); a
+thread's Working in the text colour with an activity line, and Off, Checking, Unknown and Archived in the muted text
+colour with a dashed circle, both on the raised surface with a border (Paseo's accent is too dark for text in its dark
+theme). A colour the theme does not give as a six-digit hex colour gets the raised surface instead of a tint. The word
+and the icon carry the state, so colour is never the only signal. A doubt about a schedule (see Schedule list) is a line
+in the warning colour with an exclamation mark, not an error, and the overview's tile for tidying up then shows Needs a
+look unless a problem shows there first; a project a pair rule with a note starts in has such a line under its row in
+the project list.
 
 **Agent**:
 An agent in Paseo, of any kind. The owner sees it as a chat; "chat" is used only in texts the owner or an agent
@@ -106,7 +126,7 @@ The first non-empty line of the first answer, after trimming whitespace and one 
 case-insensitively, is exactly `silent`. Anything else, also a blank first answer, is a **report**. Only a line
 feed ends a line. Whitespace is ASCII only (space, tab, CR, VT, FF); any other character, such as NBSP, U+3000 or
 U+FEFF, is content, also on an otherwise empty line. Case-insensitive means ASCII letters only. Paseo never asks for
-it; the schedule's prompt has to. The settings page explains this with a sentence to copy ("If there is nothing new
+it; the schedule's prompt has to. The Schedules tab explains this with a sentence to copy ("If there is nothing new
 since the last run, reply with only the word silent.") and asks about an enabled schedule whose five newest runs in the
 schedule list all reported whether its prompt asks for silent, unless the owner answered that it does (see Silent
 confirmed).
@@ -146,27 +166,28 @@ push** goes out for each agent schedule created, keyed `switchboard:schedule:<sc
 decision, since it reports a create that happened; the owner may have deleted the schedule before the push.
 
 **Schedule list**:
-The section of the settings page that shows, in the Paseo app's language through Paseo's plugin translations (English
-only for now), every schedule `paseo schedule ls --json` lists (those that start a new agent), in Paseo's order, read
-when the page opens, when the enabled schedules change and on Refresh. Per schedule: its name (an agent schedule's
-without its mark; the ID when it has none); its project, for an agent schedule the one its mark names, for any other the
-placement of its newest run, by the name Paseo lists (else the ID), none without a run; its rhythm in words (see Cadence
-in words); its last run, the newest run of the last 35 days with when it started and its result ("report" when its run
-record says reported, "nothing new" when it says archived, "archived before Switchboard read it" when it says skipped
-and the agent was archived no later than the record was written (a run skipped for another reason and archived later is
-not), "running" while the run agent is running or starting, "error" while its status is error, else none), or else only
-the time Paseo gives as the last run; its next run ("due" once its time has passed), or "schedule paused" or "schedule
-finished" as Paseo's status says; "set up by an agent" for an agent schedule. The heading reads "<name> · in <project>".
-An owner's schedule has a switch for being an enabled schedule and, while on, one for its push; an agent schedule,
-always enabled, has only the push switch (the same as in its project's dialog). Enabled IDs that Paseo's list does not
-show are listed by ID with Remove. A list that cannot be read shows why, and the enabled schedules by ID; runs that
-cannot be read leave out projects and results. The schedule list never shows a prompt or a run's answer, and the RPC
-writes nothing. Runs are those of **Run**. The RPC also gives the results of each schedule's five newest runs of those
-35 days, newest first, and when its newest silent run of those 35 days started. For an enabled schedule the page asks,
-below its hint, when its newest run was archived before Switchboard read it, whether "Archive on finish" is still on
-for it in Paseo (Paseo shows that setting only with the prompt, so it is never read), when its newest run failed says
-so, and otherwise asks about silent (see Silent). The overview's row for tidying up names how many enabled schedules
-have such a doubt (see Status pill).
+The part of the Schedules tab (see Settings tabs) that shows, in the Paseo app's language through Paseo's plugin
+translations (English only for now), every schedule `paseo schedule ls --json` lists (those that start a new agent),
+those with a doubt first and otherwise in Paseo's order, read when the page opens, when the enabled schedules change and
+on Refresh. Per schedule: its name (an agent schedule's without its mark; the ID when it has none); its project, for an
+agent schedule the one its mark names, for any other the placement of its newest run, by the name Paseo lists (else the
+ID), none without a run; its rhythm in words (see Cadence in words); its last run, the newest run of the last 35 days
+with when it started and its result ("report" when its run record says reported, "nothing new" when it says archived,
+"archived before Switchboard read it" when it says skipped and the agent was archived no later than the record was
+written (a run skipped for another reason and archived later is not), "running" while the run agent is running or
+starting, "error" while its status is error, else none), or else only the time Paseo gives as the last run; its next run
+("due" once its time has passed), or "schedule paused" or "schedule finished" as Paseo's status says; "set up by an
+agent" for an agent schedule. The heading reads "<name> · in <project>". An owner's schedule has a switch for being an
+enabled schedule and, while on, one for its push; an agent schedule, always enabled, has only the push switch (the same
+as in its project's dialog). Enabled IDs that Paseo's list does not show are listed by ID with Remove. A list that
+cannot be read shows why, and the enabled schedules by ID; runs that cannot be read leave out projects and results. The
+schedule list never shows a prompt or a run's answer, and the RPC writes nothing. Runs are those of **Run**. The RPC
+also gives the results of each schedule's five newest runs of those 35 days, newest first, and when its newest silent
+run of those 35 days started. For an enabled schedule the page asks, below its hint, when its newest run was archived
+before Switchboard read it, whether "Archive on finish" is still on for it in Paseo (Paseo shows that setting only with
+the prompt, so it is never read), when its newest run failed says so, and otherwise asks about silent (see Silent), with
+**Yes, it does** and the sentence to copy below it. The overview's tile for tidying up names how many enabled schedules
+have such a doubt, the schedule itself when one (see Overview).
 
 **Silent confirmed**:
 The owner's answer **Yes, it does** to the page's question about silent for one schedule, kept in the settings'
@@ -208,7 +229,7 @@ the RPC `switchboard.instructions` answers the text an agent opened in that proj
 and Paseo's project list only), or none.
 
 **Messages checklist**:
-What messages between projects need, in their part of the settings page while they are switched on, one item each with a
+What messages between projects need, on the Messages tab while they are switched on, one item each with a
 pill (Done, To do, Checking, Unknown) and, unless done, one sentence of what to do: switched on; the listener running;
 an address for agents (the address for agents, else the listen address and port); a service token stored; a pair of
 projects allowed by a rule in the Active state. An item still being read is Checking, one that could not be read

@@ -185,6 +185,18 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   are on a screen of their own. Source: 0.20.3 `packages/app/src/plugins/settings/index.tsx:137`,
   `packages/app/src/plugins/surface-screen.tsx:131-140`; 0.18.2 `packages/app/src/plugins/surface-screen.tsx:101-104`.
   VM: open (the screen and its rows open a chat).
+- **Several settings screens are tabs; only the open one is drawn.** Each `addSettingsScreen` becomes a tab (title and
+  icon, in registration order; none with one screen), switched in place. The screen ID is part of the route
+  (`/settings/hosts/[serverId]/plugins/[pluginId]/[screenId]`); a bare plugin route opens the first screen, and a route
+  to an ID no longer registered shows "unavailable". A tab change unmounts the screen, so its state is lost. The
+  client context's `openSettings(id)` and `openScreen({ screenId })` push a new page (Back returns), also from inside a
+  settings screen; they are the only navigation a settings screen has. Source (same in 0.18.2 and 0.20.3):
+  `packages/app/src/plugins/settings/index.tsx:53-68`, `:95`, `:124-137`, `plugins/settings/routes.ts:1-5`,
+  `plugins/navigation.ts:23-29` (0.20.3: `:83-88`). VM: open.
+- **Device settings stay on the client.** `defineSettings({ scope: "device" })` is read and written with `useSettings`
+  on the client only (AsyncStorage, key `@paseo:plugin-device-settings:<plugin>/<id>`); `server.registerSettings`
+  refuses it. Nothing stored parses `{}`. Source (same in both): `packages/app/src/plugins/settings/use-settings.ts`,
+  `device.ts:27-41`; `S/plugins/settings/index.ts:48`. VM: open.
 - **Sidebar rows stay next to a sidebar view.** A sidebar view (such as the Lucid sidebar) replaces only the part
   between the sidebar's header and footer: header rows (`addSidebarHeaderItem`) and footer rows
   (`addSidebarFooterItem`) still show. A row gets `openScreen`, and so does a global command center entry
