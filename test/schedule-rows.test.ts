@@ -28,7 +28,7 @@ type ScheduleListRow = Parameters<typeof scheduleView>[0];
 
 const ROW: ScheduleListRow = {
   id: "0a1b2c3d",
-  name: "daily report",
+  name: "status report",
   agent: false,
   project: { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" },
   cron: "0 9,12,17 * * *",
@@ -128,15 +128,15 @@ test("the time zone in brackets unless it is the device's, UTC without one; not 
 
 test("a row: the name and the project, the rhythm, the last run with its result and the next run", () => {
   assert.deepEqual(scheduleView(ROW, NOW, BERLIN, say), {
-    heading: "daily report · in Alpha",
+    heading: "status report · in Alpha",
     hint: "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · next run in 3 h",
   });
 });
 
 test("a row's heading: the ID without a name, the project's ID without its name, no project without one", () => {
   assert.equal(scheduleView({ ...ROW, name: null }, NOW, BERLIN, say).heading, "0a1b2c3d · in Alpha");
-  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "daily report · in prj_b");
-  assert.equal(scheduleView({ ...ROW, project: null }, NOW, BERLIN, say).heading, "daily report");
+  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "status report · in prj_b");
+  assert.equal(scheduleView({ ...ROW, project: null }, NOW, BERLIN, say).heading, "status report");
 });
 
 test("a row's last run: each result, none known, not run yet", () => {
