@@ -477,7 +477,8 @@ export const scheduleTexts = defineTranslations({
         info:
           "A run with nothing new is archived together with its workspace when no other agent works there. A worktree " +
           "Paseo made for the run goes with it, as when you archive it yourself; your project's files stay as they are. " +
-          "Schedules set by agents are tidied up while their project allows them.",
+          "Schedules set by agents are tidied up as long as Paseo lists them, also once their project no longer allows " +
+          "new ones.",
         silentLabel: "The word silent",
         silentNote:
           "A run counts as nothing new only when the first line of its first answer is just the word silent; anything " +
@@ -946,11 +947,15 @@ export function pushChange(
   row: { id: string; agent: boolean },
   push: boolean,
 ): ScheduleEntry[] {
-  if (!row.agent) return schedules.map((s) => (s.scheduleId === row.id ? { ...s, push } : s));
-  const others = schedules.filter((s) => s.scheduleId !== row.id);
-  if (push) return others;
-  return schedules.some((s) => s.scheduleId === row.id) ? schedules.map((s) => (s.scheduleId === row.id ? { ...s, push } : s)) : [...schedules, { scheduleId: row.id, push }];
+  if (row.agent && push) return schedules.filter((s) => s.scheduleId !== row.id);
+  const listed = schedules.some((s) => s.scheduleId === row.id);
+  if (row.agent && !listed) return [...schedules, { scheduleId: row.id, push }];
+  return schedules.map((s) => (s.scheduleId === row.id ? { ...s, push } : s));
 }
+
+/** Whether the push of schedule `scheduleId` is on: as its entry says, else on (an agent schedule without one). */
+export const pushOn = (values: Settings, scheduleId: string): boolean =>
+  values.schedules.find((s) => s.scheduleId === scheduleId)?.push ?? true;
 
 /**
  * A doubt about an enabled schedule from the results of its newest runs (`recent`, newest first), or null: archived
