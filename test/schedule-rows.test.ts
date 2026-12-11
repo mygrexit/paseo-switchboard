@@ -64,7 +64,7 @@ const OFF: Settings = { ...VALUES, schedules: [] };
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
 const SILENT_DOUBT = {
-  text: "The last 5 runs all had news. Runs with nothing new are tidied up only if the schedule's prompt in Paseo has the sentence below.",
+  text: "The last 5 runs all had news. If one had nothing new, open this schedule in Paseo and add the sentence below to its prompt.",
   confirm: true,
 };
 
@@ -185,9 +185,9 @@ test("a doubt about Archive on finish when the last run was archived before Swit
   assert.equal(scheduleDoubt(runs("unchecked"), OFF, NOW, say), null);
 });
 
-// "Yes, it does" (GLOSSARY "Silent confirmed"): kept per schedule until a run of it that started after the confirmed
-// streak's newest run is silent, or the owner switches the schedule off or on.
-test("after Yes, it does, no doubt about silent until a run that started later was silent", () => {
+// "The prompt already has it" (GLOSSARY "Silent confirmed"): kept per schedule until a run of it that started after
+// the confirmed streak's newest run is silent, or the owner switches the schedule off or on.
+test('after "The prompt already has it", no doubt about silent until a run that started later was silent', () => {
   // The owner first gets the sentence to add, then the answer that the prompt already has it.
   assert.deepEqual(
     [say("doubt.copyLabel"), say("doubt.confirmLabel"), say("doubt.confirm")],
@@ -216,7 +216,7 @@ test("after Yes, it does, no doubt about silent until a run that started later w
   assert.deepEqual(scheduleDoubt(runs("error", "report"), confirmed, NOW, say), { text: "The last run failed. Open it in Paseo to see why.", confirm: false });
 });
 
-test("Yes, it does keeps the start of the schedule's newest run, and drops those of schedules Paseo no longer lists", () => {
+test("The prompt already has it keeps the start of the schedule's newest run, and drops those of schedules Paseo no longer lists", () => {
   const values = { ...VALUES, silentConfirmed: { gone: "2026-11-01T09:00:00.000Z", kept: "2026-11-02T09:00:00.000Z" } };
   const listed = [FIVE_REPORTS, { ...ROW, id: "kept" }];
   assert.deepEqual(confirmSilent(values, FIVE_REPORTS, listed).silentConfirmed, {
@@ -226,7 +226,7 @@ test("Yes, it does keeps the start of the schedule's newest run, and drops those
   assert.deepEqual(confirmSilent(values, FIVE_REPORTS, listed).schedules, values.schedules);
 });
 
-test("switching a schedule off or on drops its Yes, it does; the others stay; switching on keeps when, to wait for a run", () => {
+test('switching a schedule off or on drops its "The prompt already has it"; the others stay; switching on keeps when, to wait for a run', () => {
   const values = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at, other: "2026-11-02T09:00:00.000Z" } };
   const off = switchSchedule(values, ROW.id, false, NOW);
   assert.deepEqual(off.schedules, []);
@@ -241,12 +241,16 @@ test("a schedule waits for its first run while it has none since it was switched
   const on = (since?: string): Settings => ({ ...VALUES, schedules: [{ scheduleId: ROW.id, push: true, ...(since ? { since } : {}) }] });
   const after = new Date(Date.parse(ROW.lastRun!.at) + 60_000).toISOString();
   const before = new Date(Date.parse(ROW.lastRun!.at) - 60_000).toISOString();
-  assert.equal(scheduleWaiting(ROW, on(after)), true);
-  assert.equal(scheduleWaiting(ROW, on(before)), false);
-  assert.equal(scheduleWaiting(ROW, on()), false);
-  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on()), true);
-  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, OFF), false);
-  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, agent: true }, OFF), true);
+  assert.equal(scheduleWaiting(ROW, on(after), true), true);
+  assert.equal(scheduleWaiting(ROW, on(before), true), false);
+  assert.equal(scheduleWaiting(ROW, on(), true), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), true), true);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, OFF, true), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, agent: true }, OFF, true), true);
+  // Not when the runs could not be read (then no run shows), nor for a schedule Paseo paused or finished: no run is due.
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), false), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, status: "paused" }, on(), true), false);
+  assert.equal(scheduleWaiting(ROW, { ...on(after) }, true) && scheduleWaiting({ ...ROW, status: "completed" }, on(after), true), false);
   assert.equal(say("row.waiting"), "Waiting for its first run. Then this shows whether tidying up works.");
 });
 

@@ -118,7 +118,7 @@ function Schedules() {
             <SettingsCard key={row.id}>
               <SettingsRow label={view.heading} hint={view.hint} />
               {doubt === null ? null : <Notice text={doubt.text} theme={page.theme} />}
-              {doubt === null && scheduleWaiting(row, page.values) ? <Prose lines={[t("row.waiting")]} theme={page.theme} /> : null}
+              {doubt === null && scheduleWaiting(row, page.values, list?.runsRead === true) ? <Prose lines={[t("row.waiting")]} theme={page.theme} /> : null}
               {doubt?.confirm === true ? (
                 <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
               ) : null}

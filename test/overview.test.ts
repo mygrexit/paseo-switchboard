@@ -157,6 +157,9 @@ test("tidy up waits for a first run: a schedule switched on after its newest run
   // Without a run in the list it waits too, also an entry from before `since` was kept, or an agent's schedule.
   const fresh = { ...ROW, lastRun: null, recent: [] };
   assert.deepEqual(tile(SETTINGS, "runs", listOf([fresh, { ...fresh, id: "b" }])), { status: "waiting", line: "Tidies up 2 schedules · 2 wait for their first run" });
+  // Runs that could not be read show none: that is not waiting.
+  const unread: Partial<OverviewReads> = { schedules: { state: "read", value: { listed: true, runsRead: false, schedules: [fresh, { ...fresh, id: "b" }] } } };
+  assert.deepEqual(tile(SETTINGS, "runs", unread), { status: "working", line: "Tidies up 2 schedules" });
   // A doubt comes first.
   const failed = { ...ROW, id: "b", recent: ["error"] as Row["recent"] };
   assert.equal(tile(since("2026-12-05T12:00:00.000Z"), "runs", listOf([ROW, failed]))?.status, "doubt");

@@ -115,7 +115,7 @@ export const settingsSchema = z.object({
     .refine((map) => Object.keys(map).length <= 500, "too many projects")
     .default({}),
   /**
-   * Stage 1: per schedule ID, the owner's "Yes, it does" to the settings page's question about silent, as the start of
+   * Stage 1: per schedule ID, the owner's "The prompt already has it" to the settings page's question about silent, as the start of
    * the schedule's newest run then (GLOSSARY "Silent confirmed"). Only the page reads it. A value that does not parse
    * counts as nothing confirmed and never invalidates the whole document.
    */

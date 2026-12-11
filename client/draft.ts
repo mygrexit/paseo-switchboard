@@ -553,8 +553,8 @@ export const scheduleTexts = defineTranslations({
       doubt: {
         error: "The last run failed. Open it in Paseo to see why.",
         silent:
-          "The last {{count}} runs all had news. Runs with nothing new are tidied up only if the schedule's prompt in " +
-          "Paseo has the sentence below.",
+          "The last {{count}} runs all had news. If one had nothing new, open this schedule in Paseo and add the " +
+          "sentence below to its prompt.",
         copyLabel: "Add this to the prompt",
         confirmLabel: "The prompt already has it",
         confirmHint: "Hides this question until a later run is silent, for {{days}} days at most.",
@@ -1022,7 +1022,7 @@ export const pushOn = (values: Settings, scheduleId: string): boolean => enabled
 
 /**
  * The settings once the owner switched schedule `scheduleId` on or off at `now`: it is listed with push on and when it was
- * switched on (GLOSSARY "Waiting for a first run"), or not at all; any "Yes, it does" for it is dropped either way
+ * switched on (GLOSSARY "Waiting for a first run"), or not at all; any "The prompt already has it" for it is dropped either way
  * (GLOSSARY "Silent confirmed").
  */
 export function switchSchedule(values: Settings, scheduleId: string, on: boolean, now: Date): Settings {
@@ -1037,7 +1037,7 @@ export function switchSchedule(values: Settings, scheduleId: string, on: boolean
 }
 
 /**
- * The settings once the owner answered "Yes, it does" for schedule `row` (GLOSSARY "Silent confirmed"): the start of its
+ * The settings once the owner answered "The prompt already has it" for schedule `row` (GLOSSARY "Silent confirmed"): the start of its
  * newest run is kept for it; those of schedules not in `listed` (Paseo's list now) are dropped.
  */
 export function confirmSilent(values: Settings, row: ScheduleListRow, listed: readonly { id: string }[]): Settings {
@@ -1047,11 +1047,11 @@ export function confirmSilent(values: Settings, row: ScheduleListRow, listed: re
   return { ...values, silentConfirmed: { ...Object.fromEntries(kept), [row.id]: row.lastRun.at } };
 }
 
-/** The values the hint below "Yes, it does" names. */
+/** The values the hint below "The prompt already has it" names. */
 export const CONFIRM_FACTS = { days: RUNS_BACK_DAYS } as const;
 
 /**
- * Whether the owner's "Yes, it does" for `row` still holds at `now`: the runs the list reads reach back to it, and none of
+ * Whether the owner's "The prompt already has it" for `row` still holds at `now`: the runs the list reads reach back to it, and none of
  * them that started later was silent. Before those runs, whether one was silent cannot be told.
  */
 function silentConfirmed(values: Settings, row: ScheduleListRow, now: Date): boolean {
@@ -1065,7 +1065,7 @@ function silentConfirmed(values: Settings, row: ScheduleListRow, now: Date): boo
  * A doubt about schedule `row` while it is enabled under `values`, from the results of its newest runs, or null:
  * archived before Switchboard read it asks whether "Archive on finish" is still on (GLOSSARY "Schedule list"); a failed
  * last run says so; all five newest runs reported asks whether its prompt tells the agent to answer silent (GLOSSARY
- * "Silent"), unless the owner answered "Yes, it does" and it still holds at `now` (GLOSSARY "Silent confirmed").
+ * "Silent"), unless the owner answered "The prompt already has it" and it still holds at `now` (GLOSSARY "Silent confirmed").
  * `confirm`: the page offers that answer.
  */
 export function scheduleDoubt(
@@ -1083,12 +1083,13 @@ export function scheduleDoubt(
 
 /**
  * Whether enabled schedule `row` waits for its first run (GLOSSARY "Waiting for a first run"): the list has no run of it,
- * or its newest run started before the owner switched it on.
+ * or its newest run started before the owner switched it on. Never while Paseo paused or finished it (no run is due),
+ * and never when the list's runs could not be read (`runsRead` false: no run shows then).
  */
-export function scheduleWaiting(row: ScheduleListRow, values: Settings): boolean {
-  if (!scheduleEnabled(values, row)) return false;
+export function scheduleWaiting(row: ScheduleListRow, values: Settings, runsRead: boolean): boolean {
+  if (!runsRead || row.status === "paused" || row.status === "completed" || !scheduleEnabled(values, row)) return false;
   if (row.lastRun === null) return true;
-  const since = values.schedules.find((s) => s.scheduleId === row.id)?.since;
+  const since = enabledSchedule(values, row.id)?.since;
   return since !== undefined && Date.parse(row.lastRun.at) < Date.parse(since);
 }
 
@@ -1185,7 +1186,7 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
                     : say("tile.needsLook", { count: doubted, tidied }),
                 );
               }
-              const waiting = list.value.schedules.filter((row) => scheduleWaiting(row, values));
+              const waiting = list.value.schedules.filter((row) => scheduleWaiting(row, values, list.value.runsRead));
               const [first] = waiting;
               if (first === undefined) return runs("working", tidied);
               return runs(
