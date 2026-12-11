@@ -6,6 +6,11 @@ export const scheduleSchema = z.object({
   scheduleId: z.string().trim().max(200),
   /** Push for report runs; on by default. */
   push: z.boolean().default(true),
+  /**
+   * When the owner switched it on (GLOSSARY "Waiting for a first run"); only the page reads it. A value that does not
+   * parse is left out and never invalidates the whole document.
+   */
+  since: z.string().max(64).optional().catch(undefined),
 });
 export type ScheduleEntry = z.output<typeof scheduleSchema>;
 

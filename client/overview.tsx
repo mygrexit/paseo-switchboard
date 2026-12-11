@@ -19,7 +19,15 @@ import type { Reads } from "./reads";
 import { usePage, type Page } from "./save";
 import { Prose, Tile, type Tone } from "./visuals";
 
-const TONES: Record<TaskState, Tone> = { off: "muted", working: "success", doubt: "warning", problem: "danger", checking: "muted" };
+const TONES: Record<TaskState, Tone> = {
+  off: "muted",
+  working: "success",
+  waiting: "muted",
+  unfinished: "pending",
+  doubt: "warning",
+  problem: "danger",
+  checking: "muted",
+};
 
 const ICONS: Record<OverviewTile["id"], string> = {
   runs: "CalendarClock",

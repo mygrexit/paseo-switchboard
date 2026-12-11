@@ -520,6 +520,7 @@ export const scheduleTexts = defineTranslations({
         refresh: "Refresh",
       },
       row: {
+        waiting: "Waiting for its first run. Then this shows whether tidying up works.",
         tidy: "Tidy up",
         tidyHint: "Archives this schedule's runs with nothing new.",
         push: "Push for reports",
@@ -552,12 +553,12 @@ export const scheduleTexts = defineTranslations({
       doubt: {
         error: "The last run failed. Open it in Paseo to see why.",
         silent:
-          "The last {{count}} runs all had news. Switchboard archives a run only when it answers silent: does the " +
-          "prompt ask for that when there is nothing new?",
-        confirmLabel: "The prompt has the sentence; there was just news each time",
+          "The last {{count}} runs all had news. Runs with nothing new are tidied up only if the schedule's prompt in " +
+          "Paseo has the sentence below.",
+        copyLabel: "Add this to the prompt",
+        confirmLabel: "The prompt already has it",
         confirmHint: "Hides this question until a later run is silent, for {{days}} days at most.",
-        copyLabel: "The sentence for the prompt",
-        confirm: "Yes, it does",
+        confirm: "Hide question",
         archive:
           'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule ' +
           "in Paseo? Turn it off.",
@@ -747,7 +748,7 @@ export const pageTexts = defineTranslations({
   resources: {
     en: {
       task: { runs: "Tidy up scheduled runs", messages: "Messages between projects", agentSchedules: "Schedules set by agents" },
-      tabs: { overview: "Overview", schedules: "Schedules", messages: "Messages", projects: "Projects" },
+      tabs: { overview: "Overview", schedules: "Schedules", messages: "Messages", projects: "Advanced" },
       overview: {
         title: "At a glance",
         readAgain: "Check again",
@@ -757,7 +758,7 @@ export const pageTexts = defineTranslations({
         title: "Welcome to Switchboard",
         text:
           "Switchboard does three jobs. Each has its own tab above. Start with Schedules: pick the scheduled runs " +
-          "Switchboard should tidy up. Messages and Projects stay off until you need them.",
+          "Switchboard should tidy up. Messages and Advanced stay off until you need them.",
         label: "Hide this welcome",
         done: "Got it",
       },
@@ -773,6 +774,9 @@ export const pageTexts = defineTranslations({
         oneNeedsLook: '{{tidied}} · "{{name}}" needs a look',
         needsLook_one: "{{tidied}} · {{count}} needs a look",
         needsLook_other: "{{tidied}} · {{count}} need a look",
+        oneWaits: '{{tidied}} · "{{name}}" waits for its first run',
+        waits_one: "{{tidied}} · {{count}} waits for its first run",
+        waits_other: "{{tidied}} · {{count}} wait for their first run",
         off: "Optional: lets projects that run apart message each other",
         notListening: "Set up, but Switchboard is not listening",
         stepsLeft_one: "Setup not finished: {{count}} of {{total}} steps left. Not using it? Turn it off.",
@@ -795,7 +799,15 @@ export const pageTexts = defineTranslations({
         opensTab: "Opens the {{tab}} tab",
         opensThreads: "Opens the threads screen",
       },
-      pill: { off: "Off", working: "All good", doubt: "Needs a look", problem: "Needs attention", checking: "Checking" },
+      pill: {
+        off: "Off",
+        working: "All good",
+        waiting: "Waiting",
+        unfinished: "Not finished",
+        doubt: "Needs a look",
+        problem: "Needs attention",
+        checking: "Checking",
+      },
       agentSchedules: {
         offMessages: "Off: messages between projects are off.",
         offProjects: "Off: no project allows it.",
@@ -967,7 +979,7 @@ export const pageTexts = defineTranslations({
         pair: "A pair of projects allowed",
         pairDone_one: "{{count}} pair active.",
         pairDone_other: "{{count}} pairs active.",
-        pairTodo: "In the Projects tab, open a project and allow it to message another one.",
+        pairTodo: "In the Advanced tab, open a project and allow it to message another one.",
         pairUnknown: "The pair rules could not be checked.",
         checking: "Checking…",
       },
@@ -1009,15 +1021,16 @@ export function pushChange(
 export const pushOn = (values: Settings, scheduleId: string): boolean => enabledSchedule(values, scheduleId)?.push ?? true;
 
 /**
- * The settings once the owner switched schedule `scheduleId` on or off: it is listed with push on, or not at all; any
- * "Yes, it does" for it is dropped either way (GLOSSARY "Silent confirmed").
+ * The settings once the owner switched schedule `scheduleId` on or off at `now`: it is listed with push on and when it was
+ * switched on (GLOSSARY "Waiting for a first run"), or not at all; any "Yes, it does" for it is dropped either way
+ * (GLOSSARY "Silent confirmed").
  */
-export function switchSchedule(values: Settings, scheduleId: string, on: boolean): Settings {
+export function switchSchedule(values: Settings, scheduleId: string, on: boolean, now: Date): Settings {
   const listed = values.schedules.some((s) => s.scheduleId === scheduleId);
   const schedules = on
     ? listed
       ? values.schedules
-      : [...values.schedules, { scheduleId, push: true }]
+      : [...values.schedules, { scheduleId, push: true, since: now.toISOString() }]
     : values.schedules.filter((s) => s.scheduleId !== scheduleId);
   const { [scheduleId]: _dropped, ...silentConfirmed } = values.silentConfirmed;
   return { ...values, schedules, silentConfirmed };
@@ -1068,6 +1081,17 @@ export function scheduleDoubt(
     : { text: say(`doubt.${kind}`), confirm: false };
 }
 
+/**
+ * Whether enabled schedule `row` waits for its first run (GLOSSARY "Waiting for a first run"): the list has no run of it,
+ * or its newest run started before the owner switched it on.
+ */
+export function scheduleWaiting(row: ScheduleListRow, values: Settings): boolean {
+  if (!scheduleEnabled(values, row)) return false;
+  if (row.lastRun === null) return true;
+  const since = values.schedules.find((s) => s.scheduleId === row.id)?.since;
+  return since !== undefined && Date.parse(row.lastRun.at) < Date.parse(since);
+}
+
 /** What the page asks about schedule `row` while it is enabled under `values`, at `now`, or null. */
 function doubtOf(row: ScheduleListRow, values: Settings, now: Date): "archive" | "error" | "silent" | null {
   if (!scheduleEnabled(values, row)) return null;
@@ -1102,7 +1126,7 @@ export const deviceSettings = defineSettings({
 });
 
 /** A task's state on the overview; the pill's word says it (`pill.*`). */
-export type TaskState = "off" | "working" | "doubt" | "problem" | "checking";
+export type TaskState = "off" | "working" | "waiting" | "unfinished" | "doubt" | "problem" | "checking";
 
 /** One tile of the overview: a task, or the threads; where pressing it goes, its state and one short line. */
 export interface OverviewTile {
@@ -1152,13 +1176,23 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
               if (enabled === 0) return runs("off", say("tile.noSchedule"));
               const tidied = say("tile.tidied", { count: enabled });
               const doubted = doubtedSchedules(values, list.value.schedules, now);
-              if (doubted === 0) return runs("working", tidied);
-              const [only] = doubtsFirst(values, list.value.schedules, now);
+              if (doubted > 0) {
+                const [only] = doubtsFirst(values, list.value.schedules, now);
+                return runs(
+                  "doubt",
+                  doubted === 1 && only !== undefined
+                    ? say("tile.oneNeedsLook", { tidied, name: only.name ?? only.id })
+                    : say("tile.needsLook", { count: doubted, tidied }),
+                );
+              }
+              const waiting = list.value.schedules.filter((row) => scheduleWaiting(row, values));
+              const [first] = waiting;
+              if (first === undefined) return runs("working", tidied);
               return runs(
-                "doubt",
-                doubted === 1 && only !== undefined
-                  ? say("tile.oneNeedsLook", { tidied, name: only.name ?? only.id })
-                  : say("tile.needsLook", { count: doubted, tidied }),
+                "waiting",
+                waiting.length === 1
+                  ? say("tile.oneWaits", { tidied, name: first.name ?? first.id })
+                  : say("tile.waits", { count: waiting.length, tidied }),
               );
             })();
 
@@ -1174,7 +1208,7 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
     : stopped
       ? messages("problem", say("tile.notListening"))
       : left > 0
-      ? messages("doubt", say("tile.stepsLeft", { count: left, total: reads.checklist.length }))
+      ? messages("unfinished", say("tile.stepsLeft", { count: left, total: reads.checklist.length }))
       : reads.checklist.some((item) => item.state === "checking") || broken.state === "reading"
         ? messages("checking", checking)
         : reads.checklist.some((item) => item.state === "unknown") || broken.state === "failed"
@@ -1284,7 +1318,14 @@ export function messagesChecklist(
 }
 
 /** The icon of each pill tone, a Lucide name Paseo 0.18.2 and 0.20.3 both draw, so a state never rests on colour alone. */
-const TONE_ICONS: Record<Tone, string> = { active: "Activity", success: "CircleCheck", warning: "CircleAlert", danger: "CircleX", muted: "CircleDashed" };
+const TONE_ICONS: Record<Tone, string> = {
+  active: "Activity",
+  success: "CircleCheck",
+  warning: "CircleAlert",
+  pending: "CircleDotDashed",
+  danger: "CircleX",
+  muted: "CircleDashed",
+};
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -1304,6 +1345,7 @@ export function pillColors(tone: Tone, colors: PluginTheme["colors"]): { text: s
   if (tone === "muted") return { text: colors.foregroundMuted, ...shell };
   // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one: the text colour instead.
   if (tone === "active") return { text: colors.foreground, ...shell };
+  if (tone === "pending") return { text: colors.statusWarning, ...shell };
   const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
   if (!HEX.test(text)) return { text, ...shell };
   return { text, fill: `${text}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };

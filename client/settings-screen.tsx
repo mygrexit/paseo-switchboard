@@ -21,6 +21,7 @@ import {
   pushChange,
   pushOn,
   scheduleDoubt,
+  scheduleWaiting,
   scheduleTexts,
   scheduleView,
   switchSchedule,
@@ -75,7 +76,7 @@ function Schedules() {
     [saveValues],
   );
   const setEnabled = useCallback(
-    (scheduleId: string, on: boolean) => void saveValues((v) => switchSchedule(v, scheduleId, on)),
+    (scheduleId: string, on: boolean) => void saveValues((v) => switchSchedule(v, scheduleId, on, new Date())),
     [saveValues],
   );
   const confirm = useCallback(
@@ -117,6 +118,10 @@ function Schedules() {
             <SettingsCard key={row.id}>
               <SettingsRow label={view.heading} hint={view.hint} />
               {doubt === null ? null : <Notice text={doubt.text} theme={page.theme} />}
+              {doubt === null && scheduleWaiting(row, page.values) ? <Prose lines={[t("row.waiting")]} theme={page.theme} /> : null}
+              {doubt?.confirm === true ? (
+                <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
+              ) : null}
               {doubt?.confirm === true ? (
                 <SettingsAction
                   label={t("doubt.confirmLabel")}
@@ -125,9 +130,6 @@ function Schedules() {
                   disabled={page.saving}
                   onPress={() => confirm(row)}
                 />
-              ) : null}
-              {doubt?.confirm === true ? (
-                <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
               ) : null}
               {row.agent ? null : (
                 <SettingsSwitch

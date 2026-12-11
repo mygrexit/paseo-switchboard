@@ -45,6 +45,10 @@ test("a muted pill: muted text on the raised surface with a border", () => {
   assert.deepEqual(pillColors("muted", LIGHT), { text: "#666666", fill: "#eeeeee", border: "#dddddd", icon: "CircleDashed" });
 });
 
+test("a pending pill, for a setup begun and not finished: the warning colour on the raised surface with a border, calmer", () => {
+  assert.deepEqual(pillColors("pending", LIGHT), { text: "#7b5d39", fill: "#eeeeee", border: "#dddddd", icon: "CircleDotDashed" });
+});
+
 test("a status colour that is no six-digit hex colour gets no tint: the raised surface with a border instead", () => {
   assert.deepEqual(pillColors("success", { ...LIGHT, statusSuccess: "rgb(62, 112, 74)" }), {
     text: "rgb(62, 112, 74)",
@@ -94,5 +98,5 @@ const contrast = (tone: Parameters<typeof pillColors>[0]) => {
 
 test("in Paseo's dark theme every pill is at least as readable as Paseo's own weakest status badge", () => {
   const floor = Math.min(contrast("success"), contrast("warning"), contrast("danger"));
-  for (const tone of ["active", "muted"] as const) assert.ok(contrast(tone) >= floor, `${tone} ${contrast(tone).toFixed(2)}:1, floor ${floor.toFixed(2)}:1`);
+  for (const tone of ["active", "muted", "pending"] as const) assert.ok(contrast(tone) >= floor, `${tone} ${contrast(tone).toFixed(2)}:1, floor ${floor.toFixed(2)}:1`);
 });

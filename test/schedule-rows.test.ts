@@ -15,6 +15,7 @@ import {
   scheduleTexts,
   scheduleView,
   scheduleEnabled,
+  scheduleWaiting,
   switchSchedule,
   unlistedIds,
   type ScheduleSay,
@@ -63,7 +64,7 @@ const OFF: Settings = { ...VALUES, schedules: [] };
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
 const SILENT_DOUBT = {
-  text: "The last 5 runs all had news. Switchboard archives a run only when it answers silent: does the prompt ask for that when there is nothing new?",
+  text: "The last 5 runs all had news. Runs with nothing new are tidied up only if the schedule's prompt in Paseo has the sentence below.",
   confirm: true,
 };
 
@@ -187,7 +188,11 @@ test("a doubt about Archive on finish when the last run was archived before Swit
 // "Yes, it does" (GLOSSARY "Silent confirmed"): kept per schedule until a run of it that started after the confirmed
 // streak's newest run is silent, or the owner switches the schedule off or on.
 test("after Yes, it does, no doubt about silent until a run that started later was silent", () => {
-  assert.equal(say("doubt.confirm"), "Yes, it does");
+  // The owner first gets the sentence to add, then the answer that the prompt already has it.
+  assert.deepEqual(
+    [say("doubt.copyLabel"), say("doubt.confirmLabel"), say("doubt.confirm")],
+    ["Add this to the prompt", "The prompt already has it", "Hide question"],
+  );
   const confirmed = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at } };
   assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, NOW, say), null);
   assert.equal(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: "2026-12-01T09:00:00.000Z" }, confirmed, NOW, say), null);
@@ -221,15 +226,28 @@ test("Yes, it does keeps the start of the schedule's newest run, and drops those
   assert.deepEqual(confirmSilent(values, FIVE_REPORTS, listed).schedules, values.schedules);
 });
 
-test("switching a schedule off or on drops its Yes, it does; the others stay", () => {
+test("switching a schedule off or on drops its Yes, it does; the others stay; switching on keeps when, to wait for a run", () => {
   const values = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at, other: "2026-11-02T09:00:00.000Z" } };
-  const off = switchSchedule(values, ROW.id, false);
+  const off = switchSchedule(values, ROW.id, false, NOW);
   assert.deepEqual(off.schedules, []);
   assert.deepEqual(off.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
-  const on = switchSchedule({ ...values, schedules: [] }, ROW.id, true);
-  assert.deepEqual(on.schedules, [{ scheduleId: ROW.id, push: true }]);
+  const on = switchSchedule({ ...values, schedules: [] }, ROW.id, true, NOW);
+  assert.deepEqual(on.schedules, [{ scheduleId: ROW.id, push: true, since: NOW.toISOString() }]);
   assert.deepEqual(on.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
-  assert.deepEqual(switchSchedule(values, ROW.id, true), { ...values, silentConfirmed: { other: "2026-11-02T09:00:00.000Z" } });
+  assert.deepEqual(switchSchedule(values, ROW.id, true, NOW), { ...values, silentConfirmed: { other: "2026-11-02T09:00:00.000Z" } });
+});
+
+test("a schedule waits for its first run while it has none since it was switched on; then the page says so", () => {
+  const on = (since?: string): Settings => ({ ...VALUES, schedules: [{ scheduleId: ROW.id, push: true, ...(since ? { since } : {}) }] });
+  const after = new Date(Date.parse(ROW.lastRun!.at) + 60_000).toISOString();
+  const before = new Date(Date.parse(ROW.lastRun!.at) - 60_000).toISOString();
+  assert.equal(scheduleWaiting(ROW, on(after)), true);
+  assert.equal(scheduleWaiting(ROW, on(before)), false);
+  assert.equal(scheduleWaiting(ROW, on()), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on()), true);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, OFF), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, agent: true }, OFF), true);
+  assert.equal(say("row.waiting"), "Waiting for its first run. Then this shows whether tidying up works.");
 });
 
 test("a run archived before Switchboard read it says so", () => {
