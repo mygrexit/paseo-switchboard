@@ -13,7 +13,7 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
-import { THREAD_FACTS, pageTexts, scheduleDoubt, scheduleEnabled, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
+import { THREAD_FACTS, pageTexts, pushChange, pushOn, scheduleDoubt, scheduleEnabled, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
 import { latest } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
@@ -72,7 +72,7 @@ function Schedules() {
     [save],
   );
   const setPush = useCallback(
-    (scheduleId: string, push: boolean) => void save((current) => current.map((s) => (s.scheduleId === scheduleId ? { ...s, push } : s))),
+    (row: { id: string; agent: boolean }, push: boolean) => void save((current) => pushChange(current, row, push)),
     [save],
   );
   const setLanguage = useCallback((pushLanguage: PushLanguage) => void saveValues((v) => ({ ...v, pushLanguage })), [saveValues]);
@@ -103,7 +103,7 @@ function Schedules() {
             <SettingsCard key={row.id}>
               <SettingsRow label={view.heading} hint={view.hint} />
               {doubt === null ? null : <Notice text={doubt} theme={page.theme} />}
-              {row.agent && entry === undefined ? null : (
+              {row.agent ? null : (
                 <SettingsSwitch
                   label={t("row.tidy")}
                   hint={t("row.tidyHint")}
@@ -112,13 +112,13 @@ function Schedules() {
                   onValueChange={(on) => setEnabled(row.id, on)}
                 />
               )}
-              {entry === undefined ? null : (
+              {entry === undefined && !row.agent ? null : (
                 <SettingsSwitch
                   label={t("row.push")}
                   hint={t("row.pushHint")}
-                  value={entry.push}
+                  value={pushOn(page.values, row.id)}
                   disabled={page.saving}
-                  onValueChange={(push) => setPush(row.id, push)}
+                  onValueChange={(push) => setPush(row, push)}
                 />
               )}
             </SettingsCard>

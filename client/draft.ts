@@ -4,13 +4,14 @@ import {
   agentOrigin,
   agentUrl,
   agentScheduleRules,
+  enabledSchedule,
   pairRule,
   projectsWithSettings,
   RATE_LIMIT_MAX,
   sameProjectAllowed,
-  stage3Rules,
   type AgentScheduleRules,
   type PairRule,
+  type ScheduleEntry,
   type Settings,
 } from "../shared/settings";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -477,7 +478,8 @@ export const scheduleTexts = defineTranslations({
         info:
           "A run with nothing new is archived together with its workspace when no other agent works there. A worktree " +
           "Paseo made for the run goes with it, as when you archive it yourself; your project's files stay as they are. " +
-          "Schedules set by agents are tidied up while their project allows them.",
+          "Schedules set by agents are tidied up as long as Paseo lists them, also once their project no longer allows " +
+          "new ones.",
         silentLabel: "The word silent",
         silentNote:
           "A run counts as nothing new only when the first line of its first answer is just the word silent; anything " +
@@ -516,7 +518,7 @@ export const scheduleTexts = defineTranslations({
           "off in Paseo, both above.",
         push: "Push for reports",
         pushHint: "On by default.",
-        byAgent: "set up by an agent, tidied up while its project allows it",
+        byAgent: "set up by an agent",
         notRun: "not run yet",
         lastRun: "last run {{when}}",
         lastRunResult: "last run {{when}}: {{result}}",
@@ -889,13 +891,11 @@ export const pageTexts = defineTranslations({
         noneApprovedHint: "Agents cannot set up schedules here until you approve a provider, model and mode.",
         modeHint: "What a run's agent may do on its own. There is no default here.",
         listInfo:
-          "Schedules agents of this project set up through Switchboard, as Paseo lists them now. While the project " +
-          "allows schedules set by agents, their runs are tidied up like your own, with a push for each report. Delete " +
-          "removes a schedule from Paseo; switching the project off does not stop its schedules.",
-        offHere: "keeps running, not tidied up: this project does not allow schedules set by agents",
-        pushHint:
-          "Off: no push for its reports. Its runs then stay tidied up even if this project later stops allowing " +
-          "schedules set by agents, and it shows as switched on under Tidy up scheduled runs.",
+          "Schedules agents of this project set up through Switchboard, as Paseo lists them now. Their runs are tidied " +
+          "up like your own, with a push for each report, until the schedule ends or you delete it. Delete removes a " +
+          "schedule from Paseo; switching the project off does not stop its schedules.",
+        offHere: "keeps running: this project no longer allows new schedules set by agents",
+        pushHint: "On by default. Off: no push for its reports; its runs are tidied up either way.",
         expires: "ends {{date}}",
       },
       checklist: {
@@ -932,12 +932,30 @@ const DOUBT_AFTER = 3;
 
 /**
  * Whether the schedule of `row` is an enabled schedule (GLOSSARY "Enabled schedule"): the owner switched it on, or it is
- * an agent schedule of a project that allows schedules set by agents now.
+ * an agent schedule, whatever its project allows now.
  */
 export function scheduleEnabled(values: Settings, row: ScheduleListRow): boolean {
-  if (values.schedules.some((s) => s.scheduleId === row.id)) return true;
-  return row.agent && row.project !== null && stage3Rules(values, row.project.id) !== null;
+  return row.agent || values.schedules.some((s) => s.scheduleId === row.id);
 }
+
+/**
+ * The settings' schedule list once the push of schedule `row` is switched to `push`, and nothing else changed: an
+ * owner's schedule keeps its entry; an agent schedule is listed with push off while its push is off, and not at all
+ * once it is on (GLOSSARY "Enabled schedule").
+ */
+export function pushChange(
+  schedules: readonly ScheduleEntry[],
+  row: { id: string; agent: boolean },
+  push: boolean,
+): ScheduleEntry[] {
+  if (row.agent && push) return schedules.filter((s) => s.scheduleId !== row.id);
+  const listed = schedules.some((s) => s.scheduleId === row.id);
+  if (row.agent && !listed) return [...schedules, { scheduleId: row.id, push }];
+  return schedules.map((s) => (s.scheduleId === row.id ? { ...s, push } : s));
+}
+
+/** Whether the push of schedule `scheduleId` is on: as its entry says, else on (an agent schedule without one). */
+export const pushOn = (values: Settings, scheduleId: string): boolean => enabledSchedule(values, scheduleId)?.push ?? true;
 
 /**
  * A doubt about an enabled schedule from the results of its newest runs (`recent`, newest first), or null: archived

@@ -42,7 +42,8 @@ by hand, is never counted, listed, deleted or tidied up as an agent schedule, ev
 cadence.
 
 The runs of an agent schedule are tidied up like those of your enabled schedules ([tidy up scheduled runs](stage-1.md)),
-with push on, while the project allows schedules set by agents.
+with push on, as long as Paseo lists the schedule, also once its project no longer allows schedules set by agents or
+messages between projects are off: tidying up gives no new rights, it only archives silent runs.
 
 ## The cap
 
@@ -52,15 +53,23 @@ Paseo carries out more than 60 seconds after it failed, and one under way while 
 
 ## In the project dialog
 
-Each project's dialog lists its agent schedules (name, rhythm, next run, end), switches push off per schedule and
-deletes one with **Delete**. Switching push off switches the schedule on under **Tidy up scheduled runs** with push
-off: from then on, until you switch it off there, its silent runs are tidied up also while its project does not allow
-schedules set by agents. Agent schedules of projects Paseo no longer lists appear under **Schedules set by agents of
-removed projects**. A project that does not allow them still shows its agent schedules, marked "keeps
-running, not tidied up": switching the project off does not stop them. Their runs are left alone, except those of one
-whose push you switched off, and they can be deleted. Listing and **Delete** each end within
-20 seconds, Paseo's schedule list read first included: when Paseo answers slower, for example on a busy machine,
+Each project's dialog lists its agent schedules (name, rhythm, next run, end), switches push per schedule and deletes
+one with **Delete**. The push switch only switches the push; it is the same switch as the schedule's under **Tidy up
+scheduled runs**, and is kept in the settings list `schedules` as an entry with push off. Agent schedules of projects
+Paseo no longer lists appear under **Schedules set by agents of removed projects**. A project that does not allow them
+still shows its agent schedules, marked "keeps running": switching the project off, or messages between projects, does
+not stop them, and their silent runs are still archived, so delete them to stop them. Listing and **Delete** each end
+within 20 seconds, Paseo's schedule list read first included: when Paseo answers slower, for example on a busy machine,
 the page says it could not list or delete, and the plugin log says why.
+
+**Rollback to 0.4.0**: the settings keep their shape, so 0.4.0 reads them. There, an agent schedule with push off is
+an enabled schedule of yours and tidied up without a push; one with push on is tidied up only while messages between
+projects are on and its project allows schedules set by agents, unless an entry with push on is left for it (0.4.0's
+dialog left one after push went off and on again). Here such a leftover entry keeps the push on, and switching push off
+and on removes it.
+
+An entry in `schedules`, with push on or off, makes a schedule one of your enabled schedules, which stage 1 takes by
+its ID alone, also for an agent schedule: [accepted](../.out-of-scope/agent-schedule-entry-by-id.md).
 
 ## Removed projects
 

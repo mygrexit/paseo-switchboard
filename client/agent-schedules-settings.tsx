@@ -5,11 +5,10 @@ import { agentSchedulesRpc, deleteAgentScheduleRpc, type AgentScheduleRow, type 
 import {
   AGENT_SCHEDULE_DEFAULTS,
   agentScheduleRules,
-  enabledSchedule,
   type AgentScheduleRules,
   type ApprovedProviderMode,
 } from "../shared/settings";
-import { cadenceInWords, limitField, limitFields, pageTexts, rulesOf, scheduleTexts, type PageSay, type ScheduleSay } from "./draft";
+import { cadenceInWords, limitField, limitFields, pushChange, pushOn, pageTexts, rulesOf, scheduleTexts, type PageSay, type ScheduleSay } from "./draft";
 import { DraftInput, SectionSaveCard, usePage } from "./save";
 
 const NONE = "";
@@ -174,17 +173,9 @@ export function AgentScheduleList({
   const values = page.values;
   const { save } = page;
 
-  // Only the agent schedules of projects stage 3 is on for are enabled as such.
-  const ids = useMemo(() => new Set(recorded.rows.filter((r) => r.stage3On).map((r) => r.id)), [recorded.rows]);
+  // Every agent schedule Paseo lists with its mark is tidied up; its switch here is its push only.
   const setPush = useCallback(
-    (scheduleId: string, push: boolean) =>
-      void save((v) => {
-        const listed = v.schedules.some((s) => s.scheduleId === scheduleId);
-        const schedules = listed
-          ? v.schedules.map((s) => (s.scheduleId === scheduleId ? { ...s, push } : s))
-          : [...v.schedules, { scheduleId, push }];
-        return { ...v, schedules };
-      }),
+    (scheduleId: string, push: boolean) => void save((v) => ({ ...v, schedules: pushChange(v.schedules, { id: scheduleId, agent: true }, push) })),
     [save],
   );
 
@@ -233,15 +224,13 @@ export function AgentScheduleList({
                 disabled={deleting !== null}
                 onPress={() => void remove(row.id)}
               />
-              {enabledSchedule(values, row.id, ids) !== null ? (
-                <SettingsSwitch
-                  label={t("row.push")}
-                  hint={say("rules.pushHint")}
-                  value={enabledSchedule(values, row.id, ids)?.push ?? true}
-                  disabled={page.saving}
-                  onValueChange={(push) => setPush(row.id, push)}
-                />
-              ) : null}
+              <SettingsSwitch
+                label={t("row.push")}
+                hint={say("rules.pushHint")}
+                value={pushOn(values, row.id)}
+                disabled={page.saving}
+                onValueChange={(push) => setPush(row.id, push)}
+              />
             </Fragment>
           ))}
         </SettingsCard>

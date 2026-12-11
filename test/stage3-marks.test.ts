@@ -304,7 +304,7 @@ test("GET /schedules shows the name without the mark and the expiry from the mar
   assert.deepEqual(JSON.parse((await again.list()).body), { schedules: expected });
 });
 
-test("stage 1: a silent run of a schedule with a valid mark for the run's project is archived while stage 3 is on for that project", async (t) => {
+test("stage 1: a silent run of a schedule with a valid mark for the run's project is archived", async (t) => {
   const { host, create } = await ready(t, { schedules: [] });
   assert.equal((await create()).status, 202);
   const run = addAlphaRun(host, { scheduleId: "a0000001", says: "silent" });
@@ -312,13 +312,36 @@ test("stage 1: a silent run of a schedule with a valid mark for the run's projec
   assert.deepEqual(archivedAgents(host), ["run-1"]);
 });
 
-test("stage 1: a run of an agent schedule is left alone while stage 3 is off for its project", async (t) => {
+// Tidying up gives no new rights, it only archives silent runs: an agent schedule's runs are tidied up as long as Paseo
+// lists the schedule with its mark, whether its project still allows schedules set by agents or not (GLOSSARY "Enabled
+// schedule").
+test("stage 1: a silent run of an agent schedule is archived also once stage 3 is off for its project", async (t) => {
   const { host, create, settle } = await ready(t, { schedules: [] });
   assert.equal((await create()).status, 202);
   await settle({ agentSchedules: alphaWith({ enabled: false }) });
   const run = addAlphaRun(host, { scheduleId: "a0000001", says: "silent" });
   await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), ["run-1"]);
+});
+
+test("stage 1: a run of a schedule the owner did not enable, in a project without settings for schedules set by agents, reads no schedule list", async (t) => {
+  const { host, cli, settle } = await ready(t, { schedules: [] });
+  await settle({ agentSchedules: {} });
+  const before = callsOf(cli, "ls").length;
+  const run = addAlphaRun(host, { scheduleId: "a0000009", says: "silent" });
+  await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
+  assert.equal(callsOf(cli, "ls").length, before, "no ls: agent schedules exist only in projects that had settings for them");
+});
+
+test("stage 1: a report run of an agent schedule sends its push also once messages between projects are off", async (t) => {
+  const { host, create, settle } = await ready(t, { schedules: [] });
+  assert.equal((await create()).status, 202);
+  await settle({ stage2Enabled: false });
+  const run = addAlphaRun(host, { scheduleId: "a0000001", says: "2" });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(archivedAgents(host), []);
+  assert.equal((host.notifications.at(-1) as { key?: string } | undefined)?.key, "switchboard:run:run-1");
 });
 
 test("stage 1: a run of an agent schedule placed in another project than the mark's is left alone", async (t) => {
