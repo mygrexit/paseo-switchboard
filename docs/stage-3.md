@@ -57,13 +57,20 @@ Each project's dialog lists its agent schedules (name, rhythm, next run, end), s
 one with **Delete**. The push switch only switches the push; it is the same switch as the schedule's under **Tidy up
 scheduled runs**, and is kept in the settings list `schedules` as an entry with push off. Agent schedules of projects
 Paseo no longer lists appear under **Schedules set by agents of removed projects**. A project that does not allow them
-still shows its agent schedules, marked "keeps running": switching the project off does not stop them, so delete them
-to stop them. Listing and **Delete** each end within 20 seconds, Paseo's schedule list read first included: when Paseo
-answers slower, for example on a busy machine, the page says it could not list or delete, and the plugin log says why.
+still shows its agent schedules, marked "keeps running": switching the project off, or messages between projects, does
+not stop them, and their silent runs are still archived, so delete them to stop them. Listing and **Delete** each end
+within 20 seconds, Paseo's schedule list read first included: when Paseo answers slower, for example on a busy machine,
+the page says it could not list or delete, and the plugin log says why.
 
 **Rollback to 0.4.0**: the settings keep their shape, so 0.4.0 reads them. There, an agent schedule with push off is
 an enabled schedule of yours and tidied up without a push; one with push on is tidied up only while its project
-allows schedules set by agents.
+allows schedules set by agents, unless an entry with push on is left for it (0.4.0's dialog left one after push went
+off and on again). Such a leftover entry changes nothing in this version; switching push off and on removes it.
+
+**Accepted edge case**: an entry with push off makes a schedule one of your enabled schedules, which stage 1 takes by
+its ID alone, so a run of it placed in another project than its mark's would be tidied up too (as in 0.4.0). Paseo
+places a schedule's runs in its own project; moving one needs Paseo's agent tools, which stay closed for isolated
+projects.
 
 ## Removed projects
 

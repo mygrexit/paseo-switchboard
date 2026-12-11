@@ -63,7 +63,7 @@ such a behaviour, read the source first and update the facts in the same pull re
   that could not start) counts toward the cap until `time.advance` passes two CLI time limits. The fake trims
   a name and a prompt at both ends, as Paseo's CLI does.
 - **Stage 1 and agent schedules.** A run of an agent schedule is enabled only when it is placed in the mark's
-  project and stage 3 is on there: use `addAlphaRun` (or `addRunIn` for another project) from
+  project, whatever stage 2 and 3 are: use `addAlphaRun` (or `addRunIn` for another project) from
   `test/stage3.ts`; `addRun` places runs elsewhere.
 - **The settings page's agent schedules.** Its list reads the settings and `ls`, its delete `ls` only; neither
   reads Paseo's project list. A project the fake host lists also through an agent's workspace: to have Paseo
