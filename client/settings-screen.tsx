@@ -219,8 +219,9 @@ function UnsavedCard() {
   return page.changed.length > 0 || page.error !== null ? <SaveCard /> : null;
 }
 
-const OVERVIEW_READS: ReadonlySet<ReadName> = new Set(["schedules", "listener", "pairNotes", "token", "threads"]);
-const SCHEDULES_READS: ReadonlySet<ReadName> = new Set(["schedules"]);
+// Every tab reads `lists`: the save card names a project's unsaved field by the project's name.
+const OVERVIEW_READS: ReadonlySet<ReadName> = new Set(["schedules", "listener", "pairNotes", "token", "threads", "lists"]);
+const SCHEDULES_READS: ReadonlySet<ReadName> = new Set(["schedules", "lists"]);
 const MESSAGES_READS: ReadonlySet<ReadName> = new Set(["listener", "pairNotes", "token", "lists"]);
 const PROJECTS_READS: ReadonlySet<ReadName> = new Set(["listener", "pairNotes", "lists"]);
 

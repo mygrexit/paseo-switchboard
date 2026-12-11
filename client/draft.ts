@@ -773,7 +773,8 @@ export const pageTexts = defineTranslations({
         oneNeedsLook: '{{tidied}} · "{{name}}" needs a look',
         needsLook_one: "{{tidied}} · {{count}} needs a look",
         needsLook_other: "{{tidied}} · {{count}} need a look",
-        off: "Off",
+        off: "Optional: lets projects that run apart message each other",
+        notListening: "Set up, but Switchboard is not listening",
         stepsLeft_one: "Setup not finished: {{count}} of {{total}} steps left. Not using it? Turn it off.",
         stepsLeft_other: "Setup not finished: {{count}} of {{total}} steps left. Not using it? Turn it off.",
         unknown: "Could not check everything",
@@ -782,7 +783,7 @@ export const pageTexts = defineTranslations({
         on: "On",
         onThreads_one: "On · {{count}} open thread",
         onThreads_other: "On · {{count}} open threads",
-        agentsOff: "Off (optional)",
+        agentsOff: "Optional: agents set up schedules for their own project",
         agentsOn_one: "On in {{count}} project",
         agentsOn_other: "On in {{count}} projects",
         notReachable: "Messages are not reachable, so agents cannot set one up",
@@ -795,22 +796,6 @@ export const pageTexts = defineTranslations({
         opensThreads: "Opens the threads screen",
       },
       pill: { off: "Off", working: "All good", doubt: "Needs a look", problem: "Needs attention", checking: "Checking" },
-      status: {
-        off: "Switched off.",
-        noSchedule: "No schedule is switched on yet.",
-        listUnread: "Paseo's schedule list could not be read; see the plugin log.",
-        unlisted_one: "Paseo does not list {{count}} switched-on schedule.",
-        unlisted_other: "Paseo does not list {{count}} switched-on schedules.",
-        doubted_one: "{{count}} schedule needs a look below.",
-        doubted_other: "{{count}} schedules need a look below.",
-        tidies_one: "Tidies up {{count}} schedule.",
-        tidies_other: "Tidies up {{count}} schedules.",
-        notApplied: "Not listening yet: the saved settings are not applied. Press Refresh in a moment; if it stays, see the plugin log.",
-        pairsUnchecked: "The pair rules could not be checked.",
-        pairsBroken_one: "{{count}} pair rule cannot work; see Projects.",
-        pairsBroken_other: "{{count}} pair rules cannot work; see Projects.",
-        notListening: "{{where}}, but the listener is not listening.",
-      },
       agentSchedules: {
         offMessages: "Off: messages between projects are off.",
         offProjects: "Off: no project allows it.",
@@ -818,12 +803,7 @@ export const pageTexts = defineTranslations({
         on_other: "On in {{count}} projects.",
       },
       messages: {
-        short:
-          "Lets an agent in one project send a message to another project. Only needed when your projects run apart, for " +
-          "example in separate containers.",
-        needsShort:
-          "It needs Agent Vault, a separate program Switchboard cannot install. Don't have it? Turn this off; tidying " +
-          "up runs keeps working.",
+        short: "Optional: lets agents in projects that run apart message each other, through Agent Vault.",
         guide: "How to set it up",
         guideHint: "Step by step in the README, Agent Vault included.",
         guideLink: "Open the guide",
@@ -843,7 +823,9 @@ export const pageTexts = defineTranslations({
           "listens on the address and port below for requests that come through Agent Vault. Agents already open get " +
           "their badge only when Paseo opens them again. The README explains the network path.",
         switchLabel: "Messages between projects",
-        switchHint: "Off by default. Turning it off keeps what you typed; tidying up runs works either way.",
+        switchHint:
+          "Without Agent Vault, a separate program Switchboard cannot install, leave this off. Tidying up runs works " +
+          "either way.",
         checklistTitle: "What it needs",
         setup: "Listener setup",
         setupHint: "Listen address, listen port, address for agents and requests per hour.",
@@ -895,7 +877,6 @@ export const pageTexts = defineTranslations({
           "through Paseo's own tools. It needs Messages between projects, and you switch it on per project under " +
           "Projects. Agents there learn at start how to set one up, only when you ask: ask one in your own words. " +
           "An agent already open learns it once Paseo opens it again.",
-        state: "State",
       },
       projects: {
         title: "Projects",
@@ -996,6 +977,9 @@ export const pageTexts = defineTranslations({
 
 /** The page's texts resolved in the app's language: the `t` of `useTranslation(pageTexts)`. */
 export type PageSay = ReturnType<typeof useTranslation<(typeof pageTexts.resources)["en"]>>["t"];
+
+/** The IDs of the schedules the owner picked, blank ones left out. */
+export const pickedIds = (values: Settings): string[] => values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
 
 /**
  * Whether the schedule of `row` is an enabled schedule (GLOSSARY "Enabled schedule"): the owner switched it on, or it is
@@ -1152,10 +1136,13 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
   });
 
   const runs = tile("runs", say("task.runs"), "schedules");
-  const picked = values.schedules.map((s) => s.scheduleId).filter((id) => id.trim() !== "");
+  const picked = pickedIds(values);
   const list = reads.schedules;
+  // Enabled schedules (GLOSSARY "Enabled schedule"): those the owner picked and those agents set up, each once.
+  const agentIds = list.state === "read" ? list.value.schedules.filter((row) => row.agent).map((row) => row.id) : [];
+  const enabled = new Set([...picked, ...agentIds]).size;
   const runsTile =
-    picked.length === 0
+    enabled === 0
       ? runs("off", say("tile.noSchedule"))
       : list.state === "reading"
         ? runs("checking", checking)
@@ -1164,15 +1151,15 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
           : (() => {
               const gone = unlistedIds(picked, list.value.schedules).length;
               if (gone > 0) return runs("problem", say("tile.unlisted", { count: gone }));
-              const tidied = say("tile.tidied", { count: picked.length });
-              const doubted = list.value.schedules.filter((row) => doubtOf(row, values, now) !== null);
-              if (doubted.length === 0) return runs("working", tidied);
-              const [only] = doubted;
+              const tidied = say("tile.tidied", { count: enabled });
+              const doubted = doubtedSchedules(values, list.value.schedules, now);
+              if (doubted === 0) return runs("working", tidied);
+              const [only] = doubtsFirst(values, list.value.schedules, now);
               return runs(
                 "doubt",
-                doubted.length === 1 && only !== undefined
+                doubted === 1 && only !== undefined
                   ? say("tile.oneNeedsLook", { tidied, name: only.name ?? only.id })
-                  : say("tile.needsLook", { count: doubted.length, tidied }),
+                  : say("tile.needsLook", { count: doubted, tidied }),
               );
             })();
 
@@ -1180,9 +1167,14 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
   const open = reads.threads.state === "read" ? threadGroups(reads.threads.value).open.length : null;
   const broken = reads.brokenRules;
   const left = reads.checklist.filter((item) => item.state === "todo").length;
+  // A listener with its address and port saved that does not listen was set up and stopped: broken, not unfinished.
+  const stopped =
+    values.listenAddress !== null && values.listenPort !== null && reads.listener.state === "read" && reads.listener.value === "not-listening";
   const messagesTile = !values.stage2Enabled
     ? messages("off", say("tile.off"))
-    : left > 0
+    : stopped
+      ? messages("problem", say("tile.notListening"))
+      : left > 0
       ? messages("doubt", say("tile.stepsLeft", { count: left, total: reads.checklist.length }))
       : reads.checklist.some((item) => item.state === "checking") || broken.state === "reading"
         ? messages("checking", checking)
@@ -1199,9 +1191,11 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
       ? agents("off", say("tile.agentsOff"))
       : reads.listener.state === "reading"
         ? agents("checking", checking)
-        : reads.listener.state === "read" && reads.listener.value === "listening"
-          ? agents("working", say("tile.agentsOn", { count: allowing }))
-          : agents("problem", say("tile.notReachable"));
+        : reads.listener.state === "failed"
+          ? agents("problem", say("tile.unknown"))
+          : reads.listener.value === "listening"
+            ? agents("working", say("tile.agentsOn", { count: allowing }))
+            : agents("problem", say("tile.notReachable"));
 
   // Threads only while messages work: next to an unfinished setup they would read as if it worked.
   if (messagesTile.status !== "working") return [runsTile, messagesTile, agentsTile];

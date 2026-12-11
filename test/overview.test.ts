@@ -128,9 +128,25 @@ test("tidy up: a tile that jumps to Schedules, with the number of schedules and 
   assert.deepEqual(tile(SETTINGS, "runs", { schedules: { state: "reading" } }), { status: "checking", line: "Checking…" });
 });
 
+test("tidy up counts the schedules agents set up too: they are tidied up without being picked", () => {
+  const agentRow = { ...ROW, id: "x", name: "daily check", agent: true };
+  const listOf = (schedules: Row[]): Partial<OverviewReads> => ({ schedules: { state: "read", value: { listed: true, runsRead: true, schedules } } });
+  assert.deepEqual(tile(SETTINGS, "runs", listOf([ROW, { ...ROW, id: "b" }, agentRow])), { status: "working", line: "Tidies up 3 schedules" });
+  // An agent schedule the owner switched the push off for is listed in the settings too; it counts once.
+  const pushOff = { ...SETTINGS, schedules: [...SETTINGS.schedules, { scheduleId: "x", push: false }] };
+  assert.deepEqual(tile(pushOff, "runs", listOf([ROW, { ...ROW, id: "b" }, agentRow])), { status: "working", line: "Tidies up 3 schedules" });
+  const none = { ...SETTINGS, schedules: [] };
+  assert.deepEqual(tile(none, "runs", listOf([{ ...agentRow, recent: ["error"] }])), {
+    status: "doubt",
+    line: 'Tidies up 1 schedule · "daily check" needs a look',
+  });
+  assert.deepEqual(tile(none, "runs", listOf([ROW])), { status: "off", line: "No schedule picked yet" });
+});
+
 test("messages: off, steps left, rules that do not work, or on with the open threads", () => {
   const on = { ...SETTINGS, stage2Enabled: true };
-  assert.deepEqual(tile(SETTINGS, "messages"), { status: "off", line: "Off" });
+  // The pill already says Off; the line says what it would do.
+  assert.deepEqual(tile(SETTINGS, "messages"), { status: "off", line: "Optional: lets projects that run apart message each other" });
   assert.equal(tiles(SETTINGS).find((t) => t.id === "messages")?.target, "messages");
   const twoLeft = [DONE("on"), DONE("listener"), { label: "address", state: "todo" as const, hint: "" }, { label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
   // An unfinished setup is not broken: amber, with how far it is.
@@ -144,6 +160,12 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
     line: "Could not check everything",
   });
   assert.deepEqual(tile(on, "messages", { brokenRules: { state: "read", value: 1 } }), { status: "problem", line: "1 project rule does not work" });
+  // A listener that was set up and stopped (its port taken, say) is broken, not an unfinished setup.
+  const setUp = { ...on, listenAddress: "127.0.0.1", listenPort: 8787 };
+  const listenerTodo = [DONE("on"), { label: "listener", state: "todo" as const, hint: "" }, DONE("address"), DONE("token"), DONE("pair")];
+  const stopped: Partial<OverviewReads> = { checklist: listenerTodo, listener: { state: "read", value: "not-listening" } };
+  assert.deepEqual(tile(setUp, "messages", stopped), { status: "problem", line: "Set up, but Switchboard is not listening" });
+  assert.deepEqual(tile(on, "messages", stopped), { status: "doubt", line: "Setup not finished: 1 of 5 steps left. Not using it? Turn it off." });
   assert.deepEqual(tile(on, "messages", { threads: { state: "read", value: [THREAD, { ...THREAD, agentId: "t2", state: "archived" }] } }), {
     status: "working",
     line: "On · 1 open thread",
@@ -154,14 +176,17 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
 test("schedules set by agents: off, or on in N projects while the listener listens; it jumps to Projects", () => {
   const rules = { enabled: true, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [] };
   const on = { ...SETTINGS, stage2Enabled: true, agentSchedules: { p1: rules, p2: rules } };
-  assert.deepEqual(tile(SETTINGS, "agentSchedules"), { status: "off", line: "Off (optional)" });
-  assert.deepEqual(tile({ ...SETTINGS, stage2Enabled: true }, "agentSchedules"), { status: "off", line: "Off (optional)" });
+  const offLine = "Optional: agents set up schedules for their own project";
+  assert.deepEqual(tile(SETTINGS, "agentSchedules"), { status: "off", line: offLine });
+  assert.deepEqual(tile({ ...SETTINGS, stage2Enabled: true }, "agentSchedules"), { status: "off", line: offLine });
   assert.deepEqual(tile(on, "agentSchedules"), { status: "working", line: "On in 2 projects" });
   assert.equal(tiles(on).find((t) => t.id === "agentSchedules")?.target, "projects");
   assert.deepEqual(tile(on, "agentSchedules", { listener: { state: "read", value: "not-listening" } }), {
     status: "problem",
     line: "Messages are not reachable, so agents cannot set one up",
   });
+  // A listener that could not be read is not known to be down.
+  assert.deepEqual(tile(on, "agentSchedules", { listener: { state: "failed" } }), { status: "problem", line: "Could not check everything" });
 });
 
 test("threads, only while messages work: open and finished, or the failed ones; it opens the threads screen", () => {
