@@ -17,6 +17,7 @@ import {
   scheduleEnabled,
   scheduleWaiting,
   switchSchedule,
+  waitingView,
   unlistedIds,
   type ScheduleSay,
 } from "../client/draft";
@@ -251,7 +252,20 @@ test("a schedule waits for its first run while it has none since it was switched
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), false), false);
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null, status: "paused" }, on(), true), false);
   assert.equal(scheduleWaiting(ROW, { ...on(after) }, true) && scheduleWaiting({ ...ROW, status: "completed" }, on(after), true), false);
-  assert.equal(say("row.waiting"), "Waiting for its first run. Then this shows whether tidying up works.");
+});
+
+test("a schedule that waits says a failed run sends no push, and the owner's own reminds of the two steps in Paseo", () => {
+  const on = { ...VALUES, schedules: [{ scheduleId: ROW.id, push: true, since: new Date(Date.parse(ROW.lastRun!.at) + 60_000).toISOString() }] };
+  const waiting = { ...ROW, recent: ["report"] as ScheduleListRow["recent"] };
+  assert.deepEqual(waitingView(waiting, on, true, NOW, say), {
+    text: "Waiting for its first run. If it fails, you get no push; this page and the overview then say so.",
+    remind: ["Before it runs, in Paseo:", "1. Add the sentence below to its prompt.", '2. Turn off "Archive on finish" for it.'],
+  });
+  // An agent writes its own schedule's prompt: no reminder.
+  assert.deepEqual(waitingView({ ...ROW, agent: true, lastRun: null, recent: [] }, OFF, true, NOW, say)?.remind, null);
+  // Not waiting, or a doubt to show instead: nothing.
+  assert.equal(waitingView(ROW, VALUES, true, NOW, say), null);
+  assert.equal(waitingView({ ...waiting, recent: ["error"] }, on, true, NOW, say), null);
 });
 
 test("a run archived before Switchboard read it says so", () => {

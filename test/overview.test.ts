@@ -50,8 +50,8 @@ const ROW: Row = {
   recent: ["report"],
   lastSilentAt: null,
 };
-const DONE = (label: string): ChecklistItem => ({ label, state: "done", hint: "" });
-const ALL_DONE = ["on", "listener", "address", "token", "pair"].map(DONE);
+const DONE = (step: ChecklistItem["step"]): ChecklistItem => ({ step, label: step, state: "done", hint: "" });
+const ALL_DONE = (["on", "listener", "address", "token", "pair"] as const).map(DONE);
 const THREAD: Thread = {
   agentId: "t1",
   title: null,
@@ -170,24 +170,37 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
   // The pill already says Off; the line says what it would do.
   assert.deepEqual(tile(SETTINGS, "messages"), { status: "off", line: "Optional: lets projects that run apart message each other" });
   assert.equal(tiles(SETTINGS).find((t) => t.id === "messages")?.target, "messages");
-  const twoLeft = [DONE("on"), DONE("listener"), { label: "address", state: "todo" as const, hint: "" }, { label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
+  const twoLeft = [DONE("on"), DONE("listener"), { step: "address" as const, label: "address", state: "todo" as const, hint: "" }, { step: "token" as const, label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
   // An unfinished setup is not broken and may just be unused: the calm state, with how far it is.
-  assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), { status: "unfinished", line: "Setup not finished: 2 of 5 steps left. Not using it? Turn it off." });
-  assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "checking", hint: "" }] }), {
+  // The line names the next step in everyday words, not how many are left of how many.
+  assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), {
+    status: "unfinished",
+    line: "Not finished. Next: tell agents where to send messages, then 1 more. Not using it? Turn it off.",
+  });
+  const tokenLeft = [...ALL_DONE.slice(0, 3), { step: "token" as const, label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
+  assert.deepEqual(tile(on, "messages", { checklist: tokenLeft })?.line, "Not finished. Last step: store the secret Agent Vault sends. Not using it? Turn it off.");
+  const steps = (["listener", "pair"] as const).map((step) =>
+    tile(on, "messages", { checklist: ALL_DONE.map((item) => (item.step === step ? { ...item, state: "todo" as const } : item)) })?.line,
+  );
+  assert.deepEqual(steps, [
+    "Not finished. Last step: tell Switchboard where to listen. Not using it? Turn it off.",
+    "Not finished. Last step: allow one project to message another. Not using it? Turn it off.",
+  ]);
+  assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { step: "pair" as const, label: "pair", state: "checking", hint: "" }] }), {
     status: "checking",
     line: "Checking…",
   });
-  assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "unknown", hint: "" }] }), {
+  assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { step: "pair" as const, label: "pair", state: "unknown", hint: "" }] }), {
     status: "problem",
     line: "Could not check everything",
   });
   assert.deepEqual(tile(on, "messages", { brokenRules: { state: "read", value: 1 } }), { status: "problem", line: "1 project rule does not work" });
   // A listener that was set up and stopped (its port taken, say) is broken, not an unfinished setup.
   const setUp = { ...on, listenAddress: "127.0.0.1", listenPort: 8787 };
-  const listenerTodo = [DONE("on"), { label: "listener", state: "todo" as const, hint: "" }, DONE("address"), DONE("token"), DONE("pair")];
+  const listenerTodo = [DONE("on"), { step: "listener" as const, label: "listener", state: "todo" as const, hint: "" }, DONE("address"), DONE("token"), DONE("pair")];
   const stopped: Partial<OverviewReads> = { checklist: listenerTodo, listener: { state: "read", value: "not-listening" } };
   assert.deepEqual(tile(setUp, "messages", stopped), { status: "problem", line: "Set up, but Switchboard is not listening" });
-  assert.deepEqual(tile(on, "messages", stopped), { status: "unfinished", line: "Setup not finished: 1 of 5 steps left. Not using it? Turn it off." });
+  assert.deepEqual(tile(on, "messages", stopped), { status: "unfinished", line: "Not finished. Last step: tell Switchboard where to listen. Not using it? Turn it off." });
   assert.deepEqual(tile(on, "messages", { threads: { state: "read", value: [THREAD, { ...THREAD, agentId: "t2", state: "archived" }] } }), {
     status: "working",
     line: "On · 1 open thread",
@@ -214,7 +227,7 @@ test("schedules set by agents: off, or on in N projects while the listener liste
 test("threads, only while messages work: open and finished, or the failed ones; it opens the threads screen", () => {
   const on = { ...SETTINGS, stage2Enabled: true };
   assert.equal(tile(SETTINGS, "threads"), undefined);
-  assert.equal(tile(on, "threads", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "todo", hint: "" }] }), undefined);
+  assert.equal(tile(on, "threads", { checklist: [...ALL_DONE.slice(0, 4), { step: "pair" as const, label: "pair", state: "todo", hint: "" }] }), undefined);
   assert.equal(tile(on, "threads", { brokenRules: { state: "read", value: 1 } }), undefined);
   assert.deepEqual(tiles(on).find((t) => t.id === "threads"), {
     id: "threads",

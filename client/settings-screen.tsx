@@ -21,7 +21,7 @@ import {
   pushChange,
   pushOn,
   scheduleDoubt,
-  scheduleWaiting,
+  waitingView,
   scheduleTexts,
   scheduleView,
   switchSchedule,
@@ -114,11 +114,18 @@ function Schedules() {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
           const doubt = scheduleDoubt(row, page.values, now, t);
+          const waiting = waitingView(row, page.values, list?.runsRead === true, now, t);
           return (
             <SettingsCard key={row.id}>
               <SettingsRow label={view.heading} hint={view.hint} />
               {doubt === null ? null : <Notice text={doubt.text} theme={page.theme} />}
-              {doubt === null && scheduleWaiting(row, page.values, list?.runsRead === true) ? <Prose lines={[t("row.waiting")]} theme={page.theme} /> : null}
+              {waiting === null ? null : <Prose lines={[waiting.text]} theme={page.theme} />}
+              {waiting?.remind ? (
+                <Prose title={waiting.remind[0]} lines={waiting.remind.slice(1)} theme={page.theme} />
+              ) : null}
+              {waiting?.remind ? (
+                <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
+              ) : null}
               {doubt?.confirm === true ? (
                 <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
               ) : null}

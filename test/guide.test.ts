@@ -52,6 +52,7 @@ const READY = {
 
 test("the messages checklist: switched on, listener running, address for agents, token stored, a pair active", () => {
   const list = messagesChecklist(SETTINGS, READY, say);
+  assert.deepEqual(list.map((item) => item.step), ["on", "listener", "address", "token", "pair"]);
   assert.deepEqual(list.map((item) => [item.label, item.state]), [
     ["Switched on", "done"],
     ["Listener running", "done"],
