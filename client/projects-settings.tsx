@@ -4,7 +4,7 @@ import { ExternalLink, Modal, SettingsAction, SettingsCard, SettingsRow, Setting
 import { AgentScheduleList, ProjectRules, useAgentSchedules } from "./agent-schedules-settings";
 import { brokenRuleProjects, pageTexts, projectSummary, README_LINKS, removeWaits, removedProjects, stage3State, withoutProject } from "./draft";
 import { latest } from "./reads";
-import { ProjectPairs } from "./pairs-settings";
+import { Instructions, ProjectPairs } from "./pairs-settings";
 import { SaveCard, usePage } from "./save";
 import { LearnMore, Notice, Prose } from "./visuals";
 
@@ -97,6 +97,9 @@ export function ProjectsSettings() {
       {lists !== null && project !== undefined ? (
         <Modal title={project.name} open={open} onOpenChange={setOpen}>
           <Modal.Content>
+            <SettingsCard>
+              <Prose lines={[say("projects.dialogIntro")]} theme={page.theme} />
+            </SettingsCard>
             <SaveCard />
             <ProjectPairs key={project.projectId} projectId={project.projectId} lists={lists} projectName={projectName} />
             <ProjectRules key={project.projectId} projectId={project.projectId} lists={lists} />
@@ -105,6 +108,8 @@ export function ProjectsSettings() {
               rows={recorded.rows.filter((row) => row.projectId === project.projectId)}
               recorded={recorded}
             />
+            {/* For the agents, not the owner: last. */}
+            <Instructions key={`text-${project.projectId}`} projectId={project.projectId} />
           </Modal.Content>
         </Modal>
       ) : null}

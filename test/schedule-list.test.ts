@@ -42,7 +42,7 @@ test("a schedule with its name, cadence, status and next run; project and last r
   const { cli, run, read } = await begin(t);
   cli.add({
     id: A,
-    name: "daily report",
+    name: "status report",
     cadence: "cron:0 9,12,17 * * * (Europe/Berlin)",
     nextRunAt: "2026-12-05T11:00:00.000Z",
     lastRunAt: "2026-12-05T08:00:00.000Z",
@@ -55,7 +55,7 @@ test("a schedule with its name, cadence, status and next run; project and last r
     schedules: [
       {
         id: A,
-        name: "daily report",
+        name: "status report",
         agent: false,
         project: { id: BETA.projectId, name: "Beta" },
         cron: "0 9,12,17 * * *",

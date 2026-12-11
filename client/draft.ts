@@ -520,7 +520,10 @@ export const scheduleTexts = defineTranslations({
         refresh: "Refresh",
       },
       row: {
-        waiting: "Waiting for its first run. Then this shows whether tidying up works.",
+        waiting:
+          "Waiting for its first run. Switchboard sends no push for a failed run, this one or a later one; this page " +
+          "and the overview show it.",
+        remindTitle: "Before its first run:",
         tidy: "Tidy up",
         tidyHint: "Archives this schedule's runs with nothing new.",
         push: "Push for reports",
@@ -779,8 +782,16 @@ export const pageTexts = defineTranslations({
         waits_other: "{{tidied}} · {{count}} wait for their first run",
         off: "Optional: lets projects that run apart message each other",
         notListening: "Set up, but Switchboard is not listening",
-        stepsLeft_one: "Setup not finished: {{count}} of {{total}} steps left. Not using it? Turn it off.",
-        stepsLeft_other: "Setup not finished: {{count}} of {{total}} steps left. Not using it? Turn it off.",
+        lastStep: "Not finished. Last step: {{step}}. No Agent Vault? Turn it off.",
+        nextOnly: "Not finished. Next: {{step}}. No Agent Vault? Turn it off.",
+        nextStep: "Not finished. Next: {{step}}, then {{more}} more. No Agent Vault? Turn it off.",
+        step: {
+          on: "switch it on",
+          listener: "tell Switchboard where to listen",
+          address: "tell agents where to send messages",
+          token: "store the secret Agent Vault sends",
+          pair: "allow one project to message another",
+        },
         unknown: "Could not check everything",
         rulesBroken_one: "{{count}} project rule does not work",
         rulesBroken_other: "{{count}} project rules do not work",
@@ -896,6 +907,9 @@ export const pageTexts = defineTranslations({
           "Optional: only needed for messages between projects and schedules set by agents; everything here starts off. " +
           "Per project: which projects its agents may message, and whether they may set up schedules. Open one with Edit.",
         ruleBroken: "A rule of this project cannot work; open it with Edit to see why.",
+        dialogIntro:
+          "Optional: change something here only if this project's agents should message other projects or set up their " +
+          "own schedules. Tidying up runs needs nothing here.",
         info:
           "Rules are stored by project ID: a project removed from Paseo and added again needs its rules again. Rules for " +
           "messages are edited in the sending project.",
@@ -931,6 +945,8 @@ export const pageTexts = defineTranslations({
           "Agents here get no text: messages between projects are off, no address for agents is set, or no allowed rule " +
           "starts or ends here and the project does not allow schedules set by agents.",
         instructionsUnread: "The text could not be read.",
+        addMore: "Allow messages to another project",
+        addLess: "Hide",
         showText: "Show the text",
         hideText: "Hide the text",
       },
@@ -1093,6 +1109,26 @@ export function scheduleWaiting(row: ScheduleListRow, values: Settings, runsRead
   return since !== undefined && Date.parse(row.lastRun.at) < Date.parse(since);
 }
 
+/**
+ * What the card of schedule `row` says while it waits for its first run (GLOSSARY "Waiting for a first run") and has no
+ * doubt at `now`, or null: that a failed run sends no push (GLOSSARY "Push"), and for the owner's own schedule the two
+ * steps in Paseo to do before it runs (an agent writes its own schedule's prompt).
+ */
+export function waitingView(
+  row: ScheduleListRow,
+  values: Settings,
+  runsRead: boolean,
+  now: Date,
+  say: ScheduleSay,
+): { text: string; remind: { title: string; lines: string[] } | null } | null {
+  if (!scheduleWaiting(row, values, runsRead) || doubtOf(row, values, now) !== null) return null;
+  return {
+    text: say("row.waiting"),
+    // The first two steps of setting up tidying up (`section.step1`, `section.step2`), one home for their words.
+    remind: row.agent ? null : { title: say("row.remindTitle"), lines: [say("section.step1"), say("section.step2")] },
+  };
+}
+
 /** What the page asks about schedule `row` while it is enabled under `values`, at `now`, or null. */
 function doubtOf(row: ScheduleListRow, values: Settings, now: Date): "archive" | "error" | "silent" | null {
   if (!scheduleEnabled(values, row)) return null;
@@ -1200,7 +1236,16 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
   const messages = tile("messages", say("task.messages"), "messages");
   const open = reads.threads.state === "read" ? threadGroups(reads.threads.value).open.length : null;
   const broken = reads.brokenRules;
-  const left = reads.checklist.filter((item) => item.state === "todo").length;
+  const todo = reads.checklist.filter((item) => item.state === "todo");
+  const left = todo.length;
+  // The next step in everyday words (GLOSSARY "Overview"); how many more follow, if any.
+  // "Last step" only when nothing else is open: an item still being read or unreadable may be one more.
+  const notDone = reads.checklist.filter((item) => item.state !== "done").length;
+  const next = (first: ChecklistItem) => {
+    const step = say(`tile.step.${first.step}`);
+    if (left > 1) return say("tile.nextStep", { step, more: left - 1 });
+    return notDone === 1 ? say("tile.lastStep", { step }) : say("tile.nextOnly", { step });
+  };
   // A listener with its address and port saved that does not listen was set up and stopped: broken, not unfinished.
   const stopped =
     values.listenAddress !== null && values.listenPort !== null && reads.listener.state === "read" && reads.listener.value === "not-listening";
@@ -1209,7 +1254,7 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
     : stopped
       ? messages("problem", say("tile.notListening"))
       : left > 0
-      ? messages("unfinished", say("tile.stepsLeft", { count: left, total: reads.checklist.length }))
+      ? messages("unfinished", next(todo[0]!))
       : reads.checklist.some((item) => item.state === "checking") || broken.state === "reading"
         ? messages("checking", checking)
         : reads.checklist.some((item) => item.state === "unknown") || broken.state === "failed"
@@ -1261,8 +1306,12 @@ export function doubtedSchedules(values: Settings, rows: readonly ScheduleListRo
   return rows.filter((row) => doubtOf(row, values, now) !== null).length;
 }
 
+/** The steps of the messages checklist, in its order. */
+export type ChecklistStep = "on" | "listener" | "address" | "token" | "pair";
+
 /** One item of the messages checklist: done, to do, still being read, or not readable; and one sentence. */
 export interface ChecklistItem {
+  step: ChecklistStep;
   label: string;
   state: "done" | "todo" | "checking" | "unknown";
   hint: string;
@@ -1279,41 +1328,43 @@ export function messagesChecklist(
   say: PageSay,
 ): ChecklistItem[] {
   const checking = say("checklist.checking");
-  const known = <T,>(read: Known<T>, label: string, done: (value: T) => boolean, todo: string, unread: string): ChecklistItem =>
+  const item = (step: ChecklistStep, state: ChecklistItem["state"], hint: string): ChecklistItem => ({
+    step,
+    label: say(`checklist.${step}`),
+    state,
+    hint,
+  });
+  const known = <T,>(read: Known<T>, step: ChecklistStep, done: (value: T) => boolean, todo: string, unread: string): ChecklistItem =>
     read.state === "reading"
-      ? { label, state: "checking", hint: checking }
+      ? item(step, "checking", checking)
       : read.state === "failed"
-        ? { label, state: "unknown", hint: unread }
+        ? item(step, "unknown", unread)
         : done(read.value)
-          ? { label, state: "done", hint: "" }
-          : { label, state: "todo", hint: todo };
+          ? item(step, "done", "")
+          : item(step, "todo", todo);
   const url = agentUrl(values);
   const active = reads.pairs.filter((rule) => rule.label === "Active").length;
   const pair: ChecklistItem =
     active > 0
-      ? { label: say("checklist.pair"), state: "done", hint: say("checklist.pairDone", { count: active }) }
+      ? item("pair", "done", say("checklist.pairDone", { count: active }))
       : reads.pairs.some((rule) => rule.label === "Checking")
-        ? { label: say("checklist.pair"), state: "checking", hint: checking }
+        ? item("pair", "checking", checking)
         : reads.pairs.some((rule) => rule.label === "Unknown")
-          ? { label: say("checklist.pair"), state: "unknown", hint: say("checklist.pairUnknown") }
-          : { label: say("checklist.pair"), state: "todo", hint: say("checklist.pairTodo") };
+          ? item("pair", "unknown", say("checklist.pairUnknown"))
+          : item("pair", "todo", say("checklist.pairTodo"));
   return [
-    values.stage2Enabled
-      ? { label: say("checklist.on"), state: "done", hint: "" }
-      : { label: say("checklist.on"), state: "todo", hint: say("checklist.onTodo") },
+    values.stage2Enabled ? item("on", "done", "") : item("on", "todo", say("checklist.onTodo")),
     known(
       reads.listener,
-      say("checklist.listener"),
+      "listener",
       (state) => state === "listening",
       values.stage2Enabled && values.listenAddress !== null && values.listenPort !== null
         ? say("checklist.listenerFails")
         : say("checklist.listenerTodo"),
       LISTENER_UNREAD,
     ),
-    url === null
-      ? { label: say("checklist.address"), state: "todo", hint: say("checklist.addressTodo") }
-      : { label: say("checklist.address"), state: "done", hint: say("checklist.addressDone", { url }) },
-    known(reads.token, say("checklist.token"), (set) => set, say("checklist.tokenTodo"), say("checklist.tokenUnread")),
+    url === null ? item("address", "todo", say("checklist.addressTodo")) : item("address", "done", say("checklist.addressDone", { url })),
+    known(reads.token, "token", (set) => set, say("checklist.tokenTodo"), say("checklist.tokenUnread")),
     pair,
   ];
 }

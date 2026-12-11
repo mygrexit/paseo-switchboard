@@ -7,7 +7,7 @@ import { sameProjectAllowed, type PairRule } from "../shared/settings";
 import { pageTexts, pairRuleState, pairTargets, type Known, type PageSay } from "./draft";
 import { latest, type ListenerStatusResult, type Read } from "./reads";
 import { usePage } from "./save";
-import { StatusPill } from "./visuals";
+import { LearnMore, StatusPill } from "./visuals";
 
 const DEFAULT_MODE = "plan";
 const NONE = "";
@@ -153,7 +153,6 @@ export function ProjectPairs({
 
   return (
     <SettingsSection title={say("pairs.title")} info={say("pairs.info")}>
-      <Instructions projectId={projectId} />
       <SettingsCard>
         <SettingsSwitch
           label={say("pairs.sameProject")}
@@ -189,28 +188,32 @@ export function ProjectPairs({
         ))}
       </SettingsCard>
       <SettingsCard>
-        <SettingsSelect
-          label="To project"
-          hint={unoffered > 0 ? "Projects without a root path are not offered: no agent can be started there." : undefined}
-          value={to}
-          options={targetOptions}
-          onValueChange={setTo}
-        />
-        <SettingsSelect
-          label={say("pairs.provider")}
-          hint={say("pairs.providerHint")}
-          value={provider}
-          options={providerOptions}
-          onValueChange={(next) => {
-            setProvider(next);
-            setModel(NONE);
-            setMode(DEFAULT_MODE);
-          }}
-        />
-        <SettingsSelect label={say("pairs.model")} value={model} options={modelOptions} onValueChange={setModel} />
-        <SettingsSelect label={say("pairs.mode")} hint={say("pairs.modeHint")} value={mode} options={modeOptions} onValueChange={setMode} />
-        <SettingsAction label="Allow messages to the chosen project" actionLabel="Add" disabled={page.saving} onPress={add} />
-        {formError ? <SettingsRow label="Not added" error={formError} /> : null}
+        <LearnMore theme={page.theme} more={say("pairs.addMore")} less={say("pairs.addLess")}>
+          <SettingsSelect
+            key="to"
+            label="To project"
+            hint={unoffered > 0 ? "Projects without a root path are not offered: no agent can be started there." : undefined}
+            value={to}
+            options={targetOptions}
+            onValueChange={setTo}
+          />
+          <SettingsSelect
+            key="provider"
+            label={say("pairs.provider")}
+            hint={say("pairs.providerHint")}
+            value={provider}
+            options={providerOptions}
+            onValueChange={(next) => {
+              setProvider(next);
+              setModel(NONE);
+              setMode(DEFAULT_MODE);
+            }}
+          />
+          <SettingsSelect key="model" label={say("pairs.model")} value={model} options={modelOptions} onValueChange={setModel} />
+          <SettingsSelect key="mode" label={say("pairs.mode")} hint={say("pairs.modeHint")} value={mode} options={modeOptions} onValueChange={setMode} />
+          <SettingsAction key="add" label="Allow messages to the chosen project" actionLabel="Add" disabled={page.saving} onPress={add} />
+          {formError ? <SettingsRow key="error" label="Not added" error={formError} /> : null}
+        </LearnMore>
       </SettingsCard>
       <SettingsCard>
         {incoming.length === 0 ? (
@@ -264,7 +267,7 @@ function useInstructions(projectId: string, revision: string): { state: "reading
  * What agents opened in the project are told (GLOSSARY "Agent instructions"), folded until the owner opens it. The text
  * names the variables of the badge and the proxy, never their values.
  */
-function Instructions({ projectId }: { projectId: string }) {
+export function Instructions({ projectId }: { projectId: string }) {
   const page = usePage();
   const { t: say } = useTranslation(pageTexts);
   const read = useInstructions(projectId, page.revision);

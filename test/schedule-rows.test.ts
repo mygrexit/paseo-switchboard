@@ -17,6 +17,7 @@ import {
   scheduleEnabled,
   scheduleWaiting,
   switchSchedule,
+  waitingView,
   unlistedIds,
   type ScheduleSay,
 } from "../client/draft";
@@ -27,7 +28,7 @@ type ScheduleListRow = Parameters<typeof scheduleView>[0];
 
 const ROW: ScheduleListRow = {
   id: "0a1b2c3d",
-  name: "daily report",
+  name: "status report",
   agent: false,
   project: { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" },
   cron: "0 9,12,17 * * *",
@@ -127,15 +128,15 @@ test("the time zone in brackets unless it is the device's, UTC without one; not 
 
 test("a row: the name and the project, the rhythm, the last run with its result and the next run", () => {
   assert.deepEqual(scheduleView(ROW, NOW, BERLIN, say), {
-    heading: "daily report · in Alpha",
+    heading: "status report · in Alpha",
     hint: "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · next run in 3 h",
   });
 });
 
 test("a row's heading: the ID without a name, the project's ID without its name, no project without one", () => {
   assert.equal(scheduleView({ ...ROW, name: null }, NOW, BERLIN, say).heading, "0a1b2c3d · in Alpha");
-  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "daily report · in prj_b");
-  assert.equal(scheduleView({ ...ROW, project: null }, NOW, BERLIN, say).heading, "daily report");
+  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "status report · in prj_b");
+  assert.equal(scheduleView({ ...ROW, project: null }, NOW, BERLIN, say).heading, "status report");
 });
 
 test("a row's last run: each result, none known, not run yet", () => {
@@ -251,7 +252,23 @@ test("a schedule waits for its first run while it has none since it was switched
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), false), false);
   assert.equal(scheduleWaiting({ ...ROW, lastRun: null, status: "paused" }, on(), true), false);
   assert.equal(scheduleWaiting(ROW, { ...on(after) }, true) && scheduleWaiting({ ...ROW, status: "completed" }, on(after), true), false);
-  assert.equal(say("row.waiting"), "Waiting for its first run. Then this shows whether tidying up works.");
+});
+
+test("a schedule that waits says a failed run sends no push, and the owner's own reminds of the two steps in Paseo", () => {
+  const on = { ...VALUES, schedules: [{ scheduleId: ROW.id, push: true, since: new Date(Date.parse(ROW.lastRun!.at) + 60_000).toISOString() }] };
+  const waiting = { ...ROW, recent: ["report"] as ScheduleListRow["recent"] };
+  assert.deepEqual(waitingView(waiting, on, true, NOW, say), {
+    text: "Waiting for its first run. Switchboard sends no push for a failed run, this one or a later one; this page and the overview show it.",
+    remind: {
+      title: "Before its first run:",
+      lines: ["1. Add this sentence to the schedule's prompt", '2. In Paseo, open the schedule and turn off "Archive on finish"'],
+    },
+  });
+  // An agent writes its own schedule's prompt: no reminder.
+  assert.deepEqual(waitingView({ ...ROW, agent: true, lastRun: null, recent: [] }, OFF, true, NOW, say)?.remind, null);
+  // Not waiting, or a doubt to show instead: nothing.
+  assert.equal(waitingView(ROW, VALUES, true, NOW, say), null);
+  assert.equal(waitingView({ ...waiting, recent: ["error"] }, on, true, NOW, say), null);
 });
 
 test("a run archived before Switchboard read it says so", () => {

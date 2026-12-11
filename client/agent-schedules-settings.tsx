@@ -69,6 +69,10 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
   const { t: say } = useTranslation(pageTexts);
   const values = page.values;
   const rules = rulesOf(values, projectId);
+  // The limits and approved providers show only while the switch is on: off, there is nothing to set.
+  const on = agentScheduleRules(values, projectId) !== null;
+  // Limits typed and not saved stay in view after the switch goes off, until saved or discarded.
+  const limitsShown = on || page.changed.some((field) => limitFields(projectId).includes(field));
   const [provider, setProvider] = useState(NONE);
   const [model, setModel] = useState(NONE);
   const [mode, setMode] = useState(NONE);
@@ -110,42 +114,49 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
         <SettingsSwitch
           label={say("rules.title")}
           hint={say("rules.switchHint")}
-          value={agentScheduleRules(values, projectId) !== null}
+          value={on}
           disabled={page.saving}
           onValueChange={(enabled) => void saveRules((r) => ({ ...r, enabled }))}
         />
-        <DraftInput field={limitField(projectId, "cap")} label={say("rules.cap")} hint={say("rules.capHint", { value: AGENT_SCHEDULE_DEFAULTS.cap })} />
-        <DraftInput field={limitField(projectId, "minIntervalMinutes")} label={say("rules.interval")} hint={say("rules.intervalHint", { value: AGENT_SCHEDULE_DEFAULTS.minIntervalMinutes })} />
-        <DraftInput field={limitField(projectId, "maxExpiryDays")} label={say("rules.expiry")} hint={say("rules.expiryHint", { value: AGENT_SCHEDULE_DEFAULTS.maxExpiryDays })} />
+        {/* An array, not a fragment: SettingsCard draws a line between its children and does not look into fragments. */}
+        {limitsShown
+          ? [
+              <DraftInput key="cap" field={limitField(projectId, "cap")} label={say("rules.cap")} hint={say("rules.capHint", { value: AGENT_SCHEDULE_DEFAULTS.cap })} />,
+              <DraftInput key="interval" field={limitField(projectId, "minIntervalMinutes")} label={say("rules.interval")} hint={say("rules.intervalHint", { value: AGENT_SCHEDULE_DEFAULTS.minIntervalMinutes })} />,
+              <DraftInput key="expiry" field={limitField(projectId, "maxExpiryDays")} label={say("rules.expiry")} hint={say("rules.expiryHint", { value: AGENT_SCHEDULE_DEFAULTS.maxExpiryDays })} />,
+            ]
+          : null}
       </SettingsCard>
       <SectionSaveCard fields={limitFields(projectId)} />
-      <SettingsCard>
-        {rules.allowed.length === 0 ? <SettingsRow label={say("rules.noneApproved")} hint={say("rules.noneApprovedHint")} /> : null}
-        {rules.allowed.map((entry) => (
-          <SettingsAction
-            key={approvedKey(entry)}
-            label={entry.provider}
-            hint={`mode ${entry.mode}`}
-            actionLabel="Remove"
-            disabled={page.saving}
-            onPress={() => void saveRules((r) => ({ ...r, allowed: r.allowed.filter((p) => approvedKey(p) !== approvedKey(entry)) }))}
+      {on ? (
+        <SettingsCard>
+          {rules.allowed.length === 0 ? <SettingsRow label={say("rules.noneApproved")} hint={say("rules.noneApprovedHint")} /> : null}
+          {rules.allowed.map((entry) => (
+            <SettingsAction
+              key={approvedKey(entry)}
+              label={entry.provider}
+              hint={`mode ${entry.mode}`}
+              actionLabel="Remove"
+              disabled={page.saving}
+              onPress={() => void saveRules((r) => ({ ...r, allowed: r.allowed.filter((p) => approvedKey(p) !== approvedKey(entry)) }))}
+            />
+          ))}
+          <SettingsSelect
+            label="Provider"
+            value={provider}
+            options={providerOptions}
+            onValueChange={(next) => {
+              setProvider(next);
+              setModel(NONE);
+              setMode(NONE);
+            }}
           />
-        ))}
-        <SettingsSelect
-          label="Provider"
-          value={provider}
-          options={providerOptions}
-          onValueChange={(next) => {
-            setProvider(next);
-            setModel(NONE);
-            setMode(NONE);
-          }}
-        />
-        <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
-        <SettingsSelect label="Mode" hint={say("rules.modeHint")} value={mode} options={modeOptions} onValueChange={setMode} />
-        <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={page.saving} onPress={addApproved} />
-        {approvedError ? <SettingsRow label="Not added" error={approvedError} /> : null}
-      </SettingsCard>
+          <SettingsSelect label="Model" value={model} options={modelOptions} onValueChange={setModel} />
+          <SettingsSelect label="Mode" hint={say("rules.modeHint")} value={mode} options={modeOptions} onValueChange={setMode} />
+          <SettingsAction label="Approve this provider, model and mode" actionLabel="Add" disabled={page.saving} onPress={addApproved} />
+          {approvedError ? <SettingsRow label="Not added" error={approvedError} /> : null}
+        </SettingsCard>
+      ) : null}
     </SettingsSection>
   );
 }
