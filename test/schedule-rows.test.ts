@@ -5,7 +5,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PluginTranslationRuntime } from "@getpaseo/plugin/client/host";
-import { cadenceInWords, doubtedSchedules, pushChange, scheduleDoubt, scheduleTexts, scheduleView, scheduleEnabled, unlistedIds, type ScheduleSay } from "../client/draft";
+import {
+  CONFIRM_FACTS,
+  cadenceInWords,
+  confirmSilent,
+  doubtedSchedules,
+  pushChange,
+  scheduleDoubt,
+  scheduleTexts,
+  scheduleView,
+  scheduleEnabled,
+  switchSchedule,
+  unlistedIds,
+  type ScheduleSay,
+} from "../client/draft";
 
 const BERLIN = "Europe/Berlin";
 
@@ -23,11 +36,33 @@ const ROW: ScheduleListRow = {
   nextRunAt: "2026-12-05T16:00:00.000Z",
   lastRun: { at: "2026-12-05T11:00:00.000Z", result: "report" },
   recent: ["report"],
+  lastSilentAt: null,
 };
 const NOW = new Date("2026-12-05T13:00:00.000Z");
 
 const runtime = new PluginTranslationRuntime({ getLocale: () => "en", subscribe: () => () => {} });
 const say: ScheduleSay = (key, ...args) => runtime.t(scheduleTexts, key, ...args);
+
+type Settings = Parameters<typeof scheduleDoubt>[1];
+/** Settings with `ROW` enabled and nothing confirmed. */
+const VALUES: Settings = {
+  schedules: [{ scheduleId: ROW.id, push: true }],
+  pushLanguage: "en",
+  stage2Enabled: false,
+  listenAddress: null,
+  listenPort: null,
+  agentAddress: null,
+  allowSameProject: {},
+  pairs: [],
+  rateLimitPerHour: 6,
+  agentSchedules: {},
+  silentConfirmed: {},
+};
+const OFF: Settings = { ...VALUES, schedules: [] };
+/** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
+const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
+const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
+const SILENT_DOUBT = { text: "The last 5 runs all reported. Does the prompt ask for silent when there is nothing new?", confirm: true };
 
 /** The words for cron `cron` in the schedule's zone `timezone`, on a device in `device`. */
 const cronWords = (cron: string, timezone: string | null = BERLIN, device = BERLIN) =>
@@ -130,21 +165,68 @@ test("the enabled IDs Paseo's list does not show, each once, in the settings' or
   assert.deepEqual(unlistedIds(["b", "0a1b2c3d", "Daily build check", "b", " "], [ROW]), ["b", "Daily build check"]);
 });
 
-test("a doubt about silent once an enabled schedule's last three or more runs all reported", () => {
-  const doubt = "The last 3 runs all reported. Does the prompt ask for silent when there is nothing new?";
-  assert.equal(scheduleDoubt(["report", "report", "report"], true, say), doubt);
-  assert.equal(scheduleDoubt(["report", "report", "report", "report", "report"], true, say)?.startsWith("The last 5 runs"), true);
-  assert.equal(scheduleDoubt(["report", "report"], true, say), null);
-  assert.equal(scheduleDoubt(["report", "nothing", "report"], true, say), null);
-  assert.equal(scheduleDoubt(["report", "report", "running"], true, say), null);
-  assert.equal(scheduleDoubt(["report", "report", "report"], false, say), null);
+test("a doubt about silent once all five newest runs of an enabled schedule reported", () => {
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, VALUES, NOW, say), SILENT_DOUBT);
+  assert.equal(scheduleDoubt(runs("report", "report", "report", "report"), VALUES, NOW, say), null);
+  assert.equal(scheduleDoubt(runs("report", "report", "nothing", "report", "report"), VALUES, NOW, say), null);
+  assert.equal(scheduleDoubt(runs("report", "report", "report", "report", "running"), VALUES, NOW, say), null);
+  assert.equal(scheduleDoubt(FIVE_REPORTS, OFF, NOW, say), null);
 });
 
 test("a doubt about Archive on finish when the last run was archived before Switchboard read it", () => {
-  const doubt = scheduleDoubt(["unchecked", "report", "report", "report"], true, say);
-  assert.equal(doubt, 'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule in Paseo? Turn it off.');
-  assert.equal(scheduleDoubt(["report", "unchecked"], true, say), null);
-  assert.equal(scheduleDoubt(["unchecked"], false, say), null);
+  const doubt = scheduleDoubt(runs("unchecked", "report", "report", "report"), VALUES, NOW, say);
+  const text = 'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule in Paseo? Turn it off.';
+  assert.deepEqual(doubt, { text, confirm: false });
+  assert.equal(scheduleDoubt(runs("report", "unchecked"), VALUES, NOW, say), null);
+  assert.equal(scheduleDoubt(runs("unchecked"), OFF, NOW, say), null);
+});
+
+// "Yes, it does" (GLOSSARY "Silent confirmed"): kept per schedule until a run of it that started after the confirmed
+// streak's newest run is silent, or the owner switches the schedule off or on.
+test("after Yes, it does, no doubt about silent until a run that started later was silent", () => {
+  assert.equal(say("doubt.confirm"), "Yes, it does");
+  const confirmed = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at } };
+  assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, NOW, say), null);
+  assert.equal(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: "2026-12-01T09:00:00.000Z" }, confirmed, NOW, say), null);
+  assert.equal(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: ROW.lastRun!.at }, confirmed, NOW, say), null);
+  assert.deepEqual(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: "2026-12-05T11:30:00.000Z" }, confirmed, NOW, say), SILENT_DOUBT);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, { ...VALUES, silentConfirmed: { [ROW.id]: "not a time" } }, NOW, say), SILENT_DOUBT);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, { ...VALUES, silentConfirmed: { other: ROW.lastRun!.at } }, NOW, say), SILENT_DOUBT);
+  // Runs are read back 35 days: an answer older than that no longer holds, since whether a run was silent since cannot be
+  // told (a weekly schedule's silent run has left those days by the time five reports followed it).
+  const day = 24 * 60 * 60 * 1000;
+  const later = (days: number) => new Date(NOW.getTime() + days * day);
+  const edge = new Date(Date.parse(ROW.lastRun!.at) + 35 * day);
+  assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, edge, say), null);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, confirmed, new Date(edge.getTime() + 1), say), SILENT_DOUBT);
+  assert.deepEqual(scheduleDoubt(FIVE_REPORTS, confirmed, later(36), say), SILENT_DOUBT);
+  assert.equal(
+    say("doubt.confirmHintAgent", CONFIRM_FACTS),
+    "Switchboard asks again once a later run is silent, after 35 days at the latest.",
+  );
+  // It answers the question about silent only.
+  assert.deepEqual(scheduleDoubt(runs("error", "report"), confirmed, NOW, say), { text: "The last run failed. Open it in Paseo to see why.", confirm: false });
+});
+
+test("Yes, it does keeps the start of the schedule's newest run, and drops those of schedules Paseo no longer lists", () => {
+  const values = { ...VALUES, silentConfirmed: { gone: "2026-11-01T09:00:00.000Z", kept: "2026-11-02T09:00:00.000Z" } };
+  const listed = [FIVE_REPORTS, { ...ROW, id: "kept" }];
+  assert.deepEqual(confirmSilent(values, FIVE_REPORTS, listed).silentConfirmed, {
+    kept: "2026-11-02T09:00:00.000Z",
+    [ROW.id]: ROW.lastRun!.at,
+  });
+  assert.deepEqual(confirmSilent(values, FIVE_REPORTS, listed).schedules, values.schedules);
+});
+
+test("switching a schedule off or on drops its Yes, it does; the others stay", () => {
+  const values = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at, other: "2026-11-02T09:00:00.000Z" } };
+  const off = switchSchedule(values, ROW.id, false);
+  assert.deepEqual(off.schedules, []);
+  assert.deepEqual(off.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
+  const on = switchSchedule({ ...values, schedules: [] }, ROW.id, true);
+  assert.deepEqual(on.schedules, [{ scheduleId: ROW.id, push: true }]);
+  assert.deepEqual(on.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
+  assert.deepEqual(switchSchedule(values, ROW.id, true), { ...values, silentConfirmed: { other: "2026-11-02T09:00:00.000Z" } });
 });
 
 test("a run archived before Switchboard read it says so", () => {
@@ -166,6 +248,7 @@ test("a schedule is enabled when the owner switched it on, or when it is an agen
     pairs: [],
     rateLimitPerHour: 6,
     agentSchedules: { [ROW.project!.id]: rules(true), prj_b: rules(false) },
+    silentConfirmed: {},
   };
   const agent = { ...ROW, id: "agent1", agent: true };
   assert.equal(scheduleEnabled(values, ROW), true);
@@ -176,33 +259,23 @@ test("a schedule is enabled when the owner switched it on, or when it is an agen
 });
 
 test("a doubt when the last run of an enabled schedule failed", () => {
-  assert.equal(scheduleDoubt(["error", "report"], true, say), "The last run failed. Open it in Paseo to see why.");
-  assert.equal(scheduleDoubt(["report", "error"], true, say), null);
-  assert.equal(scheduleDoubt(["error"], false, say), null);
+  assert.deepEqual(scheduleDoubt(runs("error", "report"), VALUES, NOW, say), { text: "The last run failed. Open it in Paseo to see why.", confirm: false });
+  assert.equal(scheduleDoubt(runs("report", "error"), VALUES, NOW, say), null);
+  assert.equal(scheduleDoubt(runs("error"), OFF, NOW, say), null);
 });
 
 test("the overview counts the enabled schedules the page has a doubt about", () => {
-  type Settings = Parameters<typeof doubtedSchedules>[0];
-  const values: Settings = {
-    schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }],
-    pushLanguage: "en",
-    stage2Enabled: false,
-    listenAddress: null,
-    listenPort: null,
-    agentAddress: null,
-    allowSameProject: {},
-    pairs: [],
-    rateLimitPerHour: 6,
-    agentSchedules: {},
-  };
+  const values: Settings = { ...VALUES, schedules: [{ scheduleId: "a", push: true }, { scheduleId: "b", push: true }, { scheduleId: "d", push: true }] };
   const rows: ScheduleListRow[] = [
     { ...ROW, id: "a", recent: ["unchecked"] },
     { ...ROW, id: "b", recent: ["nothing", "report"] },
     { ...ROW, id: "c", recent: ["error"] },
+    { ...FIVE_REPORTS, id: "d" },
   ];
-  assert.equal(doubtedSchedules(values, rows), 1);
-  assert.equal(doubtedSchedules(values, [{ ...ROW, id: "b", recent: ["error"] }]), 1);
-  assert.equal(doubtedSchedules(values, []), 0);
+  assert.equal(doubtedSchedules(values, rows, NOW), 2);
+  assert.equal(doubtedSchedules({ ...values, silentConfirmed: { d: ROW.lastRun!.at } }, rows, NOW), 1);
+  assert.equal(doubtedSchedules(values, [{ ...ROW, id: "b", recent: ["error"] }], NOW), 1);
+  assert.equal(doubtedSchedules(values, [], NOW), 0);
 });
 
 // The push switch only switches the push (GLOSSARY "Enabled schedule"): an owner's schedule keeps its entry with the new

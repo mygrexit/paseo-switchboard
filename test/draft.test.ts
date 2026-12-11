@@ -34,6 +34,7 @@ const SAVED: Settings = {
   agentSchedules: {
     alpha: { enabled: true, cap: 3, minIntervalMinutes: 30, maxExpiryDays: 30, allowed: [{ provider: "claude/opus", mode: "plan" }] },
   },
+  silentConfirmed: {},
 };
 
 const NONE: Draft = {};

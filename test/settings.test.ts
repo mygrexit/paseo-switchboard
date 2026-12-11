@@ -57,6 +57,22 @@ test("settings: schedules is empty by default; an entry is { scheduleId, push } 
   ]);
 });
 
+// GLOSSARY "Silent confirmed": per schedule ID the start of its newest run when the owner answered "Yes, it does".
+test("settings: silentConfirmed is empty by default; a value that does not parse counts as nothing confirmed and keeps the document valid", (t) => {
+  const host = start(t);
+  const schema = host.settingsDefinition().schema;
+  assert.deepEqual(schema.parse({}).silentConfirmed, {});
+  const kept = { "sched-1": "2026-12-04T08:00:00.000Z" };
+  assert.deepEqual(schema.parse({ silentConfirmed: kept }).silentConfirmed, kept);
+  const tooMany = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`s${i}`, "2026-12-04T08:00:00.000Z"]));
+  for (const bad of ["sched-1", { "sched-1": true }, tooMany]) {
+    const parsed = schema.safeParse({ schedules: [{ scheduleId: "sched-1" }], silentConfirmed: bad });
+    assert.equal(parsed.success, true);
+    assert.deepEqual(parsed.data!.silentConfirmed, {});
+    assert.deepEqual(parsed.data!.schedules, [{ scheduleId: "sched-1", push: true }]);
+  }
+});
+
 test("the settings screen gets Paseo's projects (ID, name, root) and enabled providers with their models and modes", async (t) => {
   const host = start(t);
   host.projects.set("prj_bbbbbbbbbbbbbbbb", { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" });
