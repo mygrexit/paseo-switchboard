@@ -13,8 +13,8 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   of `getpaseo/paseo`, `paseo-0.20.3/` is tag `v0.20.3`, `paseo-0.21.0/` is tag `v0.21.0`, and `paseo/` is
   0.19.1.
 - **Paths.** `S/` = `packages/server/src/server/`, `CLI/` = `packages/cli/src/commands/schedule/`,
-  `P/` = `packages/protocol/src/`, `NM/` = `node_modules/@getpaseo/` (the installed packages; line numbers
-  were read in 0.20.3).
+  `P/` = `packages/protocol/src/`, `NM/` = the 0.20.3 packages of `@getpaseo/` (kept in the
+  main checkout's `tmp/nm-0.20.3/`; `node_modules` now holds 0.21.0).
 - **VM.** "checked" says how and where. "open" is still to be checked. "not needed" means the plugin does not
   depend on the answer.
 - **A fake behaviour that a blocker test relies on** names its source in the fake's doc comment. Before you change
@@ -60,11 +60,11 @@ pass every test (#82). The infrastructure agent's check on the VM works through 
   `S/agent/agent-manager.ts:811-826`. VM: checked (#12, badge only in project containers); open: agents already
   open when stage 2 is switched on get no badge until Paseo opens them again.
 
-  0.21.0 drops unknown keys of the result with a warning instead (`.strip()`); only an unknown key that names a
-  launch control still fails the open. The request also carries `capabilities` (`tools`, `disabledTools`,
-  `appendSystemPrompt`, `mcpServers`), read-only and frozen: a result that changes them fails the open, one
-  without them keeps them. Switchboard returns the request it got with the badge and its text added, so it passes
-  both versions. Source: 0.21.0 `S/plugins/lifecycle/index.ts:113-154`, `:198-238`, `:390-480`. Fake:
+  0.21.0 drops unknown keys of the result with a warning instead (`.strip()`). The request also carries
+  `capabilities` (`tools`, `disabledTools`, `appendSystemPrompt`, `mcpServers`), read-only and frozen: a result
+  that sets one of them to another value fails the open, a field or object left out means unchanged. Switchboard
+  returns the request it got with the badge and its text added, so it passes both versions. Source: 0.21.0
+  `S/plugins/lifecycle/index.ts:113-154`, `:390-480`, `:597-603`. Fake:
   `checkOpenResult` in `test/harness.ts` checks a request without `capabilities` as 0.18.2 and one with them as
   0.21.0.
 - **`appendSystemPrompt` from `agent.open.before`.** A list of texts; Paseo joins the daemon's text and every

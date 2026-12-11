@@ -144,25 +144,34 @@ const OPEN_TARGET = ["agentId", "workspaceId", "provider", "cwd", "reason", "pur
  * 0.18.2: a key outside `OPEN_KEYS` fails the open; a changed target fails it
  * (0.18.2 `S/plugins/lifecycle/index.ts:111-131`, `:304-362`). 0.21.0 (the request has
  * `capabilities`): unknown keys are dropped with a warning instead, `capabilities` is read-only (a
- * changed value fails the open, an omitted one means unchanged) (0.21.0 `S/plugins/lifecycle/index.ts`,
- * `capabilitiesChanged`, `validateBeforeResult`).
+ * field set to another value fails the open, a field or object left out means unchanged) (0.21.0
+ * `S/plugins/lifecycle/index.ts:390-411`, `:452-480`).
  */
+/** 0.21.0's `capabilitiesChanged`: only the fields a result sets are compared. */
+function capabilitiesChanged(previous: Record<string, unknown> | undefined, next: Record<string, unknown> | undefined): boolean {
+  if (next === undefined) return false;
+  if (previous === undefined) return true;
+  return ["tools", "disabledTools", "appendSystemPrompt", "mcpServers"].some(
+    (key) => next[key] !== undefined && !isDeepStrictEqual(next[key], previous[key]),
+  );
+}
+
 function checkOpenResult(previous: Record<string, any>, result: Record<string, any>): Record<string, any> {
-  const v21 = previous.capabilities !== undefined;
-  const unknown = Object.keys(result).filter((key) => !OPEN_KEYS.has(key) && !(v21 && key === "capabilities"));
-  if (unknown.length > 0 && !v21) throw new Error(`agent.open.before result has unknown keys: ${unknown.join(", ")}`);
+  const asPaseo021 = previous.capabilities !== undefined;
+  const unknown = Object.keys(result).filter((key) => !OPEN_KEYS.has(key) && !(asPaseo021 && key === "capabilities"));
+  if (unknown.length > 0 && !asPaseo021) throw new Error(`agent.open.before result has unknown keys: ${unknown.join(", ")}`);
   const changed =
     OPEN_TARGET.some((key) => !isDeepStrictEqual(previous[key], result[key])) ||
     (result.background !== undefined && result.background !== previous.background) ||
     (result.metadata !== undefined && !isDeepStrictEqual(result.metadata, previous.metadata)) ||
-    (result.capabilities !== undefined && !isDeepStrictEqual(result.capabilities, previous.capabilities));
+    capabilitiesChanged(previous.capabilities, result.capabilities);
   if (changed) throw new Error("agent.open.before hooks can only change env, tools, mcpServers, appendSystemPrompt, and wrap");
   const kept = Object.fromEntries(Object.entries(result).filter(([key]) => !unknown.includes(key)));
   return {
     ...kept,
     background: previous.background,
     metadata: previous.metadata,
-    ...(v21 ? { capabilities: previous.capabilities } : {}),
+    ...(asPaseo021 ? { capabilities: previous.capabilities } : {}),
     ...(kept.appendSystemPrompt === undefined && previous.appendSystemPrompt !== undefined
       ? { appendSystemPrompt: previous.appendSystemPrompt }
       : {}),
@@ -248,8 +257,9 @@ export function createHost() {
   const notifications: unknown[] = [];
   /**
    * What `notifications.send` answers: one of Paseo's results, or a thrown error. `suppressed` is Paseo
-   * 0.21.0's answer while the owner's desktop or web app shows the agent the notification opens
-   * (0.21.0 `S/plugins/notifications.ts:356`, `public-docs/plugins/reference.md` "Suppressed notifications").
+   * 0.21.0's answer while the owner's desktop or web app shows the agent the notification opens; a send
+   * that opens no agent is sent then (0.21.0 `S/plugins/notifications.ts:340-362`,
+   * `public-docs/plugins/reference.md:1104-1111`).
    */
   const notify: { result: "sent" | "deduplicated" | "rate_limited" | "suppressed" | "throw" } = { result: "sent" };
 
@@ -670,8 +680,11 @@ export function createHost() {
         if (notify.result === "throw") throw new Error("notification service unavailable");
         if (hang.notify) return new Promise<never>(() => {});
         await pace({ op: "notifications.send" });
-        if (notify.result === "sent") return { status: "sent", notificationId: `n${notifications.length}` };
-        if (notify.result === "suppressed") return { status: "suppressed", reason: "focused" };
+        // As Paseo 0.21.0: only a send that opens an agent can be suppressed; any other is sent.
+        if (notify.result === "suppressed" && (input as { open?: { type?: string } }).open?.type === "agent") {
+          return { status: "suppressed", reason: "focused" };
+        }
+        if (notify.result === "sent" || notify.result === "suppressed") return { status: "sent", notificationId: `n${notifications.length}` };
         return { status: notify.result };
       },
     },

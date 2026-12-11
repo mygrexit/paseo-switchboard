@@ -727,8 +727,8 @@ test("the push body follows the push language", async (t) => {
   assert.equal((host.notifications[0] as { body: string }).body, "Neuer Zeitplan von einem Agenten");
 });
 
-test("a push that fails, is rate limited or suppressed does not undo the schedule: still 202, kept, logged", async (t) => {
-  for (const result of ["throw", "rate_limited", "suppressed"] as const) {
+test("a push that fails or is rate limited does not undo the schedule: still 202, kept, logged", async (t) => {
+  for (const result of ["throw", "rate_limited"] as const) {
     await t.test(result, async (t) => {
       const { host, create, cli } = await ready(t);
       host.notify.result = result;

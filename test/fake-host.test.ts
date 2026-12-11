@@ -120,3 +120,59 @@ test("the agent list leaves out agents without a placement", async (t) => {
   agent(h, "homeless-1", { workspaceId: undefined });
   assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["agent-1"]);
 });
+
+// `agent.open.before` results, checked as Paseo checks them (`checkOpenResult`, docs/agents/paseo-facts.md
+// "`agent.open.before`"): a request without `capabilities` is 0.18.2's, one with them 0.21.0's.
+const OPEN = {
+  agentId: "agent-1", workspaceId: "ws-1", provider: "claude", cwd: "/projects/alpha", reason: "create",
+  purpose: "interactive", title: null, background: false, labels: {}, metadata: {}, tools: [], env: {}, mcpServers: {},
+};
+const CAPS = { tools: false, disabledTools: [], appendSystemPrompt: true, mcpServers: false };
+
+function hook(h: Host, change: (request: Record<string, any>) => Record<string, any>) {
+  // The fake takes any handler; the cast leaves Paseo's handler type to the plugin's own code.
+  (h.server as unknown as { addHook: (name: string, handler: (payload: any) => unknown) => void }).addHook(
+    "agent.open.before",
+    ({ request }: { request: Record<string, any> }) => change(request),
+  );
+}
+
+test("Paseo 0.18.2: an open result with a key Paseo does not know, or a changed target, fails the open", async (t) => {
+  const h = host(t);
+  hook(h, (request) => ({ ...request, extra: 1 }));
+  await assert.rejects(h.open(OPEN), /unknown keys: extra/);
+  const other = host(t);
+  hook(other, (request) => ({ ...request, cwd: "/projects/beta" }));
+  await assert.rejects(other.open(OPEN), /can only change env/);
+});
+
+test("Paseo 0.21.0: unknown keys are dropped, capabilities are frozen, kept when left out, and may not change", async (t) => {
+  const h = host(t);
+  let frozen = false;
+  hook(h, (request) => {
+    frozen = Object.isFrozen(request.capabilities) && Object.isFrozen(request.capabilities.disabledTools);
+    const { capabilities: _left, ...rest } = request;
+    return { ...rest, extra: 1, env: { A: "1" } };
+  });
+  const opened = await h.open({ ...OPEN, capabilities: CAPS });
+  assert.equal(frozen, true);
+  assert.equal("extra" in opened, false);
+  assert.deepEqual([opened.env, opened.capabilities], [{ A: "1" }, CAPS]);
+
+  const partial = host(t);
+  hook(partial, (request) => ({ ...request, capabilities: { tools: false } }));
+  assert.deepEqual((await partial.open({ ...OPEN, capabilities: CAPS })).capabilities, CAPS);
+
+  const changed = host(t);
+  hook(changed, (request) => ({ ...request, capabilities: { ...request.capabilities, tools: true } }));
+  await assert.rejects(changed.open({ ...OPEN, capabilities: CAPS }), /can only change env/);
+});
+
+test("Paseo 0.21.0 suppresses only a send that opens an agent; any other send is sent", async (t) => {
+  const h = host(t);
+  h.notify.result = "suppressed";
+  const send = (input: Record<string, unknown>) => (h.server as any).notifications.send({ title: "T", body: "B", ...input });
+  assert.deepEqual(await send({ open: { type: "agent", agentId: "agent-1" } }), { status: "suppressed", reason: "focused" });
+  assert.equal((await send({})).status, "sent");
+  assert.equal((await send({ open: { type: "screen", screenId: "settings" } })).status, "sent");
+});
