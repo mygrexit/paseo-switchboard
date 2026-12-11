@@ -63,14 +63,13 @@ within 20 seconds, Paseo's schedule list read first included: when Paseo answers
 the page says it could not list or delete, and the plugin log says why.
 
 **Rollback to 0.4.0**: the settings keep their shape, so 0.4.0 reads them. There, an agent schedule with push off is
-an enabled schedule of yours and tidied up without a push; one with push on is tidied up only while its project
-allows schedules set by agents, unless an entry with push on is left for it (0.4.0's dialog left one after push went
-off and on again). Such a leftover entry changes nothing in this version; switching push off and on removes it.
+an enabled schedule of yours and tidied up without a push; one with push on is tidied up only while messages between
+projects are on and its project allows schedules set by agents, unless an entry with push on is left for it (0.4.0's
+dialog left one after push went off and on again). Here such a leftover entry keeps the push on, and switching push off
+and on removes it.
 
-**Accepted edge case**: an entry with push off makes a schedule one of your enabled schedules, which stage 1 takes by
-its ID alone, so a run of it placed in another project than its mark's would be tidied up too (as in 0.4.0). Paseo
-places a schedule's runs in its own project; moving one needs Paseo's agent tools, which stay closed for isolated
-projects.
+An entry in `schedules`, with push on or off, makes a schedule one of your enabled schedules, which stage 1 takes by
+its ID alone, also for an agent schedule: [accepted](../.out-of-scope/agent-schedule-entry-by-id.md).
 
 ## Removed projects
 
