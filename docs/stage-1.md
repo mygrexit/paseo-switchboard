@@ -6,9 +6,13 @@ On by default. How to enable a schedule is in the README, [Set up](../README.md#
 
 Paseo does not ask a run for `silent`; the schedule's prompt has to. A sentence like this does it: "If there is nothing
 new since the last run, reply with only the word silent." Without it every run is a report. The settings page asks
-whether a prompt has it once the last three or more runs of an enabled schedule all reported, says when its last run
-failed, and asks whether **Archive on finish** is still on once Paseo archived the last run before Switchboard read it
-(Paseo does not show that setting without the prompt, so Switchboard cannot read it).
+whether a prompt has it once the five newest runs of an enabled schedule all reported (**Yes, it does** stops the
+question until a later run of the schedule is silent or you switch the schedule off and on again), says when its last
+run failed, and asks whether **Archive on finish** is still on once Paseo archived the last run before Switchboard read
+it (Paseo does not show that setting without the prompt, so Switchboard cannot read it).
+
+**Rollback to 0.5.0**: the settings stay valid there; 0.5.0 ignores the answers **Yes, it does** and asks again once the
+last three runs reported. A change saved under 0.5.0 drops the answers.
 
 ## Answer protocol for scheduled runs
 

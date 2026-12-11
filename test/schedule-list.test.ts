@@ -65,6 +65,7 @@ test("a schedule with its name, cadence, status and next run; project and last r
         nextRunAt: "2026-12-05T11:00:00.000Z",
         lastRun: { at: "2026-12-05T08:00:00.000Z", result: "report" },
         recent: ["report", "nothing"],
+        lastSilentAt: "2026-12-04T08:00:00.000Z",
       },
     ],
   });
@@ -229,6 +230,21 @@ test("the results of a schedule's last five runs, newest first, for the hint abo
   assert.deepEqual(row!.recent, ["report", "report", "report", "report", "report"]);
   cli.add({ id: B });
   assert.deepEqual((await read()).schedules[1]!.recent, []);
+});
+
+test("the start of a schedule's newest silent run of the last 35 days, also beyond its five newest; else none", async (t) => {
+  const { cli, run, read } = await begin(t);
+  cli.add({ id: A });
+  cli.add({ id: B });
+  const at = (h: number) => `2026-12-04T0${h}:00:00.000Z`;
+  run(A, ALPHA, at(1), { outcome: "archived", at: "x" });
+  run(A, ALPHA, at(2), { outcome: "archived", at: "x" });
+  for (const h of [3, 4, 5, 6, 7, 8]) run(A, ALPHA, at(h), { outcome: "reported", at: "x" });
+  run(B, ALPHA, at(1), { outcome: "reported", at: "x" });
+  run(B, ALPHA, at(2), { outcome: "skipped", at: "x" });
+  const [a, b] = (await read()).schedules;
+  assert.equal(a!.lastSilentAt, at(2));
+  assert.equal(b!.lastSilentAt, null);
 });
 
 for (const [what, outcome] of [
