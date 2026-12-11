@@ -88,12 +88,13 @@ An agent a Paseo schedule created, labelled with that schedule's ID (`paseo.sche
 subagents are never runs.
 
 **Enabled schedule**:
-A schedule whose ID is in the settings list `schedules`, or an agent schedule of the run's project (one with settings
-for schedules set by agents): one schedule list, read for this case only, shows the ID with a mark that verifies for
-that project, also once Paseo completed it, whether stage 2 and the project's stage 3 are on or not (tidying up gives no
-new rights; it only archives silent runs). An agent schedule's push is on unless `schedules` lists it with push off;
-that entry only switches its push. A list that cannot be read, and an empty or blank ID, enable nothing. Only runs of
-enabled schedules are ever touched.
+A schedule whose ID is in the settings list `schedules`, or an agent schedule of the run's project, if that project has
+settings for schedules set by agents: one schedule list, read for this case only, shows the ID with a mark that verifies
+for that project, also once Paseo completed it, whether stage 2 and the project's stage 3 are on or not (tidying up
+gives no new rights; it only archives silent runs). An agent schedule's push is on unless `schedules` lists it with push
+off; for the owner that entry only switches its push (stage 1 then takes it by its ID, see
+`.out-of-scope/agent-schedule-entry-by-id.md`). A list that cannot be read, and an empty or blank ID, enable nothing.
+Only runs of enabled schedules are ever touched.
 
 **First answer**:
 The last assistant text message of a run's first turn, whatever it holds. A blank one (no non-empty line) is
