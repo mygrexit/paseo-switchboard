@@ -824,8 +824,8 @@ export const pageTexts = defineTranslations({
           "their badge only when Paseo opens them again. The README explains the network path.",
         switchLabel: "Messages between projects",
         switchHint:
-          "Without Agent Vault, a separate program Switchboard cannot install, leave this off. Tidying up runs works " +
-          "either way.",
+          "Without Agent Vault, a separate program Switchboard cannot install, leave this off. Turning it off keeps " +
+          "your settings for later; tidying up runs works either way.",
         checklistTitle: "What it needs",
         setup: "Listener setup",
         setupHint: "Listen address, listen port, address for agents and requests per hour.",
