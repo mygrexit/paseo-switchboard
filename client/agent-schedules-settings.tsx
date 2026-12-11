@@ -71,6 +71,8 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
   const rules = rulesOf(values, projectId);
   // The limits and approved providers show only while the switch is on: off, there is nothing to set.
   const on = agentScheduleRules(values, projectId) !== null;
+  // Limits typed and not saved stay in view after the switch goes off, until saved or discarded.
+  const limitsShown = on || page.changed.some((field) => limitFields(projectId).includes(field));
   const [provider, setProvider] = useState(NONE);
   const [model, setModel] = useState(NONE);
   const [mode, setMode] = useState(NONE);
@@ -116,13 +118,14 @@ export function ProjectRules({ projectId, lists }: { projectId: string; lists: L
           disabled={page.saving}
           onValueChange={(enabled) => void saveRules((r) => ({ ...r, enabled }))}
         />
-        {on ? (
-          <>
-            <DraftInput field={limitField(projectId, "cap")} label={say("rules.cap")} hint={say("rules.capHint", { value: AGENT_SCHEDULE_DEFAULTS.cap })} />
-            <DraftInput field={limitField(projectId, "minIntervalMinutes")} label={say("rules.interval")} hint={say("rules.intervalHint", { value: AGENT_SCHEDULE_DEFAULTS.minIntervalMinutes })} />
-            <DraftInput field={limitField(projectId, "maxExpiryDays")} label={say("rules.expiry")} hint={say("rules.expiryHint", { value: AGENT_SCHEDULE_DEFAULTS.maxExpiryDays })} />
-          </>
-        ) : null}
+        {/* An array, not a fragment: SettingsCard draws a line between its children and does not look into fragments. */}
+        {limitsShown
+          ? [
+              <DraftInput key="cap" field={limitField(projectId, "cap")} label={say("rules.cap")} hint={say("rules.capHint", { value: AGENT_SCHEDULE_DEFAULTS.cap })} />,
+              <DraftInput key="interval" field={limitField(projectId, "minIntervalMinutes")} label={say("rules.interval")} hint={say("rules.intervalHint", { value: AGENT_SCHEDULE_DEFAULTS.minIntervalMinutes })} />,
+              <DraftInput key="expiry" field={limitField(projectId, "maxExpiryDays")} label={say("rules.expiry")} hint={say("rules.expiryHint", { value: AGENT_SCHEDULE_DEFAULTS.maxExpiryDays })} />,
+            ]
+          : null}
       </SettingsCard>
       <SectionSaveCard fields={limitFields(projectId)} />
       {on ? (

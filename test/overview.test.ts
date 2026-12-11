@@ -175,17 +175,22 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
   // The line names the next step in everyday words, not how many are left of how many.
   assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), {
     status: "unfinished",
-    line: "Not finished. Next: tell agents where to send messages, then 1 more. Not using it? Turn it off.",
+    line: "Not finished. Next: tell agents where to send messages, then 1 more. No Agent Vault? Turn it off.",
   });
   const tokenLeft = [...ALL_DONE.slice(0, 3), { step: "token" as const, label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
-  assert.deepEqual(tile(on, "messages", { checklist: tokenLeft })?.line, "Not finished. Last step: store the secret Agent Vault sends. Not using it? Turn it off.");
+  assert.deepEqual(tile(on, "messages", { checklist: tokenLeft })?.line, "Not finished. Last step: store the secret Agent Vault sends. No Agent Vault? Turn it off.");
   const steps = (["listener", "pair"] as const).map((step) =>
     tile(on, "messages", { checklist: ALL_DONE.map((item) => (item.step === step ? { ...item, state: "todo" as const } : item)) })?.line,
   );
   assert.deepEqual(steps, [
-    "Not finished. Last step: tell Switchboard where to listen. Not using it? Turn it off.",
-    "Not finished. Last step: allow one project to message another. Not using it? Turn it off.",
+    "Not finished. Last step: tell Switchboard where to listen. No Agent Vault? Turn it off.",
+    "Not finished. Last step: allow one project to message another. No Agent Vault? Turn it off.",
   ]);
+  // "Last step" only when nothing else is open: an item still being read or unreadable may be one more.
+  const unsure = ALL_DONE.map((item) =>
+    item.step === "pair" ? { ...item, state: "todo" as const } : item.step === "token" ? { ...item, state: "checking" as const } : item,
+  );
+  assert.deepEqual(tile(on, "messages", { checklist: unsure })?.line, "Not finished. Next: allow one project to message another. No Agent Vault? Turn it off.");
   assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { step: "pair" as const, label: "pair", state: "checking", hint: "" }] }), {
     status: "checking",
     line: "Checking…",
@@ -200,7 +205,7 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
   const listenerTodo = [DONE("on"), { step: "listener" as const, label: "listener", state: "todo" as const, hint: "" }, DONE("address"), DONE("token"), DONE("pair")];
   const stopped: Partial<OverviewReads> = { checklist: listenerTodo, listener: { state: "read", value: "not-listening" } };
   assert.deepEqual(tile(setUp, "messages", stopped), { status: "problem", line: "Set up, but Switchboard is not listening" });
-  assert.deepEqual(tile(on, "messages", stopped), { status: "unfinished", line: "Not finished. Last step: tell Switchboard where to listen. Not using it? Turn it off." });
+  assert.deepEqual(tile(on, "messages", stopped), { status: "unfinished", line: "Not finished. Last step: tell Switchboard where to listen. No Agent Vault? Turn it off." });
   assert.deepEqual(tile(on, "messages", { threads: { state: "read", value: [THREAD, { ...THREAD, agentId: "t2", state: "archived" }] } }), {
     status: "working",
     line: "On · 1 open thread",

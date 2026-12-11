@@ -520,10 +520,10 @@ export const scheduleTexts = defineTranslations({
         refresh: "Refresh",
       },
       row: {
-        waiting: "Waiting for its first run. If it fails, you get no push; this page and the overview then say so.",
-        remindTitle: "Before it runs, in Paseo:",
-        remindPrompt: "1. Add the sentence below to its prompt.",
-        remindArchive: '2. Turn off "Archive on finish" for it.',
+        waiting:
+          "Waiting for its first run. Switchboard sends no push for a failed run, this one or a later one; this page " +
+          "and the overview show it.",
+        remindTitle: "Before its first run:",
         tidy: "Tidy up",
         tidyHint: "Archives this schedule's runs with nothing new.",
         push: "Push for reports",
@@ -782,8 +782,9 @@ export const pageTexts = defineTranslations({
         waits_other: "{{tidied}} · {{count}} wait for their first run",
         off: "Optional: lets projects that run apart message each other",
         notListening: "Set up, but Switchboard is not listening",
-        lastStep: "Not finished. Last step: {{step}}. Not using it? Turn it off.",
-        nextStep: "Not finished. Next: {{step}}, then {{more}} more. Not using it? Turn it off.",
+        lastStep: "Not finished. Last step: {{step}}. No Agent Vault? Turn it off.",
+        nextOnly: "Not finished. Next: {{step}}. No Agent Vault? Turn it off.",
+        nextStep: "Not finished. Next: {{step}}, then {{more}} more. No Agent Vault? Turn it off.",
         step: {
           on: "switch it on",
           listener: "tell Switchboard where to listen",
@@ -1119,11 +1120,12 @@ export function waitingView(
   runsRead: boolean,
   now: Date,
   say: ScheduleSay,
-): { text: string; remind: string[] | null } | null {
+): { text: string; remind: { title: string; lines: string[] } | null } | null {
   if (!scheduleWaiting(row, values, runsRead) || doubtOf(row, values, now) !== null) return null;
   return {
     text: say("row.waiting"),
-    remind: row.agent ? null : [say("row.remindTitle"), say("row.remindPrompt"), say("row.remindArchive")],
+    // The first two steps of setting up tidying up (`section.step1`, `section.step2`), one home for their words.
+    remind: row.agent ? null : { title: say("row.remindTitle"), lines: [say("section.step1"), say("section.step2")] },
   };
 }
 
@@ -1237,10 +1239,13 @@ export function overviewTiles(values: Settings, reads: OverviewReads, now: Date,
   const todo = reads.checklist.filter((item) => item.state === "todo");
   const left = todo.length;
   // The next step in everyday words (GLOSSARY "Overview"); how many more follow, if any.
-  const next = (first: ChecklistItem) =>
-    left === 1
-      ? say("tile.lastStep", { step: say(`tile.step.${first.step}`) })
-      : say("tile.nextStep", { step: say(`tile.step.${first.step}`), more: left - 1 });
+  // "Last step" only when nothing else is open: an item still being read or unreadable may be one more.
+  const notDone = reads.checklist.filter((item) => item.state !== "done").length;
+  const next = (first: ChecklistItem) => {
+    const step = say(`tile.step.${first.step}`);
+    if (left > 1) return say("tile.nextStep", { step, more: left - 1 });
+    return notDone === 1 ? say("tile.lastStep", { step }) : say("tile.nextOnly", { step });
+  };
   // A listener with its address and port saved that does not listen was set up and stopped: broken, not unfinished.
   const stopped =
     values.listenAddress !== null && values.listenPort !== null && reads.listener.state === "read" && reads.listener.value === "not-listening";
@@ -1301,10 +1306,10 @@ export function doubtedSchedules(values: Settings, rows: readonly ScheduleListRo
   return rows.filter((row) => doubtOf(row, values, now) !== null).length;
 }
 
-/** One item of the messages checklist: done, to do, still being read, or not readable; and one sentence. */
 /** The steps of the messages checklist, in its order. */
 export type ChecklistStep = "on" | "listener" | "address" | "token" | "pair";
 
+/** One item of the messages checklist: done, to do, still being read, or not readable; and one sentence. */
 export interface ChecklistItem {
   step: ChecklistStep;
   label: string;

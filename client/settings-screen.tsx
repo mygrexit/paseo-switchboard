@@ -120,12 +120,13 @@ function Schedules() {
               <SettingsRow label={view.heading} hint={view.hint} />
               {doubt === null ? null : <Notice text={doubt.text} theme={page.theme} />}
               {waiting === null ? null : <Prose lines={[waiting.text]} theme={page.theme} />}
-              {waiting?.remind ? (
-                <Prose title={waiting.remind[0]} lines={waiting.remind.slice(1)} theme={page.theme} />
-              ) : null}
-              {waiting?.remind ? (
-                <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
-              ) : null}
+              {/* An array, not a fragment: SettingsCard draws a line between its children and does not look into fragments. */}
+              {waiting?.remind
+                ? [
+                    <Prose key="remind" title={waiting.remind.title} lines={waiting.remind.lines} theme={page.theme} />,
+                    <SettingsAction key="remindCopy" label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />,
+                  ]
+                : null}
               {doubt?.confirm === true ? (
                 <SettingsAction label={t("doubt.copyLabel")} hint={example} actionLabel={t("section.copy")} onPress={copyExample} />
               ) : null}

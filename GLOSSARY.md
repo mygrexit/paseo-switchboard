@@ -198,9 +198,10 @@ An enabled schedule the schedule list shows no run of, or whose newest run start
 settings keep that moment in the schedule's entry as `since` (only the page reads it; an entry from before 0.6.0 has
 none, and an agent schedule has no entry, so those wait only without a run); never while Paseo paused or finished it,
 nor when the list's runs could not be read. Until then the page cannot tell whether tidying up works for it, so the
-overview does not say All good for it. Without a doubt, the schedule's card says it waits and that a failed run sends no
-push (the page then shows it), and for the owner's own schedule lists the two steps in Paseo before it runs (the
-sentence for the prompt, with Copy, and Archive on finish off).
+overview does not say All good for it. Without a doubt, the schedule's card says it waits and that Switchboard sends no
+push for a failed run, this one or a later one (Paseo's own notifications aside; the page then shows it), and for the
+owner's own schedule lists the two steps in Paseo before it runs (the sentence for the prompt, with Copy, and Archive on
+finish off).
 
 **Silent confirmed**:
 The owner's answer **The prompt already has it** (**Hide question**) to the page's question about silent for one
