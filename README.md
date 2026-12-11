@@ -65,7 +65,7 @@ between projects and schedules set by agents do; tidying up scheduled runs is us
 3. Add a sentence like this to the prompt of each of those schedules (the page has it with **Copy**): "If there is
    nothing new since the last run, reply with only the word silent." Only an answer that starts with `silent` counts as
    nothing new. When the five newest runs of a schedule all reported, the page asks whether its prompt has that
-   sentence; **Yes, it does** stops the question until a later run is silent.
+   sentence; **Yes, it does** stops the question until a later run is silent, for 35 days at most.
 4. Turn **Archive on finish** off for those schedules in Paseo. Otherwise Paseo archives each run itself, also those
    with news, and you get no push. Switchboard cannot read that setting; you notice it when every run disappears right
    away, and the page asks about it when Paseo archived a run before Switchboard read it.

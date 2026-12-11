@@ -26,7 +26,7 @@ function runs(values: Settings, list: Read<ScheduleList>, say: PageSay): TaskSta
   if (list.state === "failed" || !list.value.listed) return { status: "problem", reason: say("status.listUnread") };
   const unlisted = unlistedIds(ids, list.value.schedules).length;
   if (unlisted > 0) return { status: "problem", reason: say("status.unlisted", { count: unlisted }) };
-  const doubted = doubtedSchedules(values, list.value.schedules);
+  const doubted = doubtedSchedules(values, list.value.schedules, new Date());
   if (doubted > 0) return { status: "doubt", reason: say("status.doubted", { count: doubted }) };
   return { status: "working", reason: say("status.tidies", { count: enabled }) };
 }

@@ -171,10 +171,10 @@ have such a doubt (see Status pill).
 **Silent confirmed**:
 The owner's answer **Yes, it does** to the page's question about silent for one schedule, kept in the settings'
 `silentConfirmed` under the schedule ID as the start of its newest run then. While it holds, the page does not ask about
-silent for that schedule and the overview does not count it: until a run of it that started later is silent, or the
-owner switches the schedule off or on (Remove too). Answering drops those of schedules Paseo no longer lists. Only the
-page reads it; the doubts about Archive on finish and a failed run stay. A later silent run is seen only among the runs
-of the last 35 days, so once it is older, the answer holds again (accepted).
+silent for that schedule and the overview does not count it: until a run of it that started later is silent, until the
+answer is older than the 35 days of runs the schedule list reads (whether a run since was silent cannot be told then),
+or until the owner switches the schedule off or on (Remove too). Answering drops those of schedules Paseo no longer
+lists. Only the page reads it; the doubts about Archive on finish and a failed run stay.
 
 **Cadence in words**:
 A schedule's rhythm as the schedule list says it, for the common cron shapes of fixed minutes and hours: "daily at 9:00,

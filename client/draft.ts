@@ -16,7 +16,7 @@ import {
 } from "../shared/settings";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { defineTranslations, type useTranslation } from "@getpaseo/plugin/client";
-import { RECENT_RUNS, REPLY_LIMIT, THREAD_DAYS, type PairNotes, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
+import { RECENT_RUNS, REPLY_LIMIT, RUNS_BACK_MS, THREAD_DAYS, type PairNotes, type ScheduleListRow, type ThreadRow } from "../shared/rpc";
 import type { Tone } from "./visuals";
 
 /**
@@ -547,7 +547,10 @@ export const scheduleTexts = defineTranslations({
         error: "The last run failed. Open it in Paseo to see why.",
         silent: "The last {{count}} runs all reported. Does the prompt ask for silent when there is nothing new?",
         confirmLabel: "The prompt asks for silent",
-        confirmHint: "Switchboard asks again only once a later run is silent, or once you switch the schedule on again.",
+        confirmHint:
+          "Switchboard asks again once a later run is silent, after 35 days at the latest, or once you switch the schedule " +
+          "off and on.",
+        confirmHintAgent: "Switchboard asks again once a later run is silent, after 35 days at the latest.",
         confirm: "Yes, it does",
         archive:
           'Paseo archived the last run before Switchboard read it. Is "Archive on finish" still on for this schedule ' +
@@ -983,11 +986,14 @@ export function confirmSilent(values: Settings, row: ScheduleListRow, listed: re
   return { ...values, silentConfirmed: { ...Object.fromEntries(kept), [row.id]: row.lastRun.at } };
 }
 
-/** Whether the owner's "Yes, it does" for `row` still holds: no run of it that started later was silent. */
-function silentConfirmed(values: Settings, row: ScheduleListRow): boolean {
+/**
+ * Whether the owner's "Yes, it does" for `row` still holds at `now`: the runs the list reads reach back to it, and none of
+ * them that started later was silent. Before those runs, whether one was silent cannot be told.
+ */
+function silentConfirmed(values: Settings, row: ScheduleListRow, now: Date): boolean {
   if (!Object.hasOwn(values.silentConfirmed, row.id)) return false;
   const confirmed = Date.parse(values.silentConfirmed[row.id]!);
-  if (!Number.isFinite(confirmed)) return false;
+  if (!Number.isFinite(confirmed) || confirmed < now.getTime() - RUNS_BACK_MS) return false;
   return row.lastSilentAt === null || !(Date.parse(row.lastSilentAt) > confirmed);
 }
 
@@ -995,30 +1001,35 @@ function silentConfirmed(values: Settings, row: ScheduleListRow): boolean {
  * A doubt about schedule `row` while it is enabled under `values`, from the results of its newest runs, or null:
  * archived before Switchboard read it asks whether "Archive on finish" is still on (GLOSSARY "Schedule list"); a failed
  * last run says so; all five newest runs reported asks whether its prompt tells the agent to answer silent (GLOSSARY
- * "Silent"), unless the owner answered "Yes, it does" and it still holds (GLOSSARY "Silent confirmed"). `confirm`: the
- * page offers that answer.
+ * "Silent"), unless the owner answered "Yes, it does" and it still holds at `now` (GLOSSARY "Silent confirmed").
+ * `confirm`: the page offers that answer.
  */
-export function scheduleDoubt(row: ScheduleListRow, values: Settings, say: ScheduleSay): { text: string; confirm: boolean } | null {
-  const kind = doubtOf(row, values);
+export function scheduleDoubt(
+  row: ScheduleListRow,
+  values: Settings,
+  now: Date,
+  say: ScheduleSay,
+): { text: string; confirm: boolean } | null {
+  const kind = doubtOf(row, values, now);
   if (kind === null) return null;
   return kind === "silent"
-    ? { text: say("doubt.silent", { count: row.recent.length }), confirm: true }
+    ? { text: say("doubt.silent", { count: RECENT_RUNS }), confirm: true }
     : { text: say(`doubt.${kind}`), confirm: false };
 }
 
-/** What the page asks about schedule `row` while it is enabled under `values`, or null. */
-function doubtOf(row: ScheduleListRow, values: Settings): "archive" | "error" | "silent" | null {
+/** What the page asks about schedule `row` while it is enabled under `values`, at `now`, or null. */
+function doubtOf(row: ScheduleListRow, values: Settings, now: Date): "archive" | "error" | "silent" | null {
   if (!scheduleEnabled(values, row)) return null;
   const { recent } = row;
   if (recent[0] === "unchecked") return "archive";
   if (recent[0] === "error") return "error";
   if (recent.length < RECENT_RUNS || recent.some((result) => result !== "report")) return null;
-  return silentConfirmed(values, row) ? null : "silent";
+  return silentConfirmed(values, row, now) ? null : "silent";
 }
 
-/** How many of Paseo's schedules (`rows`) are enabled under `values` and have a doubt: the overview names them. */
-export function doubtedSchedules(values: Settings, rows: readonly ScheduleListRow[]): number {
-  return rows.filter((row) => doubtOf(row, values) !== null).length;
+/** How many of Paseo's schedules (`rows`) are enabled under `values` and have a doubt at `now`: the overview names them. */
+export function doubtedSchedules(values: Settings, rows: readonly ScheduleListRow[], now: Date): number {
+  return rows.filter((row) => doubtOf(row, values, now) !== null).length;
 }
 
 /** One item of the messages checklist: done, to do, still being read, or not readable; and one sentence. */
