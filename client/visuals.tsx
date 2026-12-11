@@ -9,7 +9,8 @@ export function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-export type Tone = "active" | "success" | "warning" | "danger" | "muted";
+/** A pill's colour family; `pending` is the warning colour without its tint, for something begun and not finished. */
+export type Tone = "active" | "success" | "warning" | "pending" | "danger" | "muted";
 
 /** Paseo's spacing and type scale (not part of `PluginTheme`): a settings row's padding, a hint's and a title's size. */
 const ROW_PADDING = 16;

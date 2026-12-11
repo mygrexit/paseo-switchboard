@@ -74,7 +74,7 @@ test("each open item says what to do", () => {
     ["todo", "Enter the listen address and port below, then press Save."],
     ["todo", "Enter the listen address and port, or an address for agents, in the setup below."],
     ["todo", "Make up a long secret, store it below, and give Agent Vault the same secret for Switchboard."],
-    ["todo", "In the Projects tab, open a project and allow it to message another one."],
+    ["todo", "In the Advanced tab, open a project and allow it to message another one."],
   ]);
 });
 

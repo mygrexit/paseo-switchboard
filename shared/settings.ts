@@ -6,6 +6,11 @@ export const scheduleSchema = z.object({
   scheduleId: z.string().trim().max(200),
   /** Push for report runs; on by default. */
   push: z.boolean().default(true),
+  /**
+   * When the owner switched it on (GLOSSARY "Waiting for a first run"); only the page reads it. A value that does not
+   * parse is left out and never invalidates the whole document.
+   */
+  since: z.string().max(64).optional().catch(undefined),
 });
 export type ScheduleEntry = z.output<typeof scheduleSchema>;
 
@@ -110,7 +115,7 @@ export const settingsSchema = z.object({
     .refine((map) => Object.keys(map).length <= 500, "too many projects")
     .default({}),
   /**
-   * Stage 1: per schedule ID, the owner's "Yes, it does" to the settings page's question about silent, as the start of
+   * Stage 1: per schedule ID, the owner's "The prompt already has it" to the settings page's question about silent, as the start of
    * the schedule's newest run then (GLOSSARY "Silent confirmed"). Only the page reads it. A value that does not parse
    * counts as nothing confirmed and never invalidates the whole document.
    */

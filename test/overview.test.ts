@@ -85,7 +85,8 @@ test("four tabs in this order; the overview keeps the old screen ID, so old link
       ["settings", "Overview", "LayoutDashboard"],
       ["schedules", "Schedules", "CalendarClock"],
       ["messages", "Messages", "MessagesSquare"],
-      ["projects", "Projects", "FolderKanban"],
+      // Named so a first-time user sees it can be skipped; the ID stays, so routes still open it.
+      ["projects", "Advanced", "FolderKanban"],
     ],
   );
   assert.equal(SCHEDULE_PUSH_TAB, "schedules");
@@ -98,10 +99,10 @@ test("schedules that need a look come first on the Schedules tab, otherwise in P
   assert.deepEqual(doubtsFirst(values, rows, NOW).map((r) => r.id), ["b", "y", "a", "x"]);
 });
 
-test("the pill words: All good when nothing needs the owner", () => {
+test("the pill words: All good when nothing needs the owner; Waiting before a first run; Not finished, calmer than Needs a look", () => {
   assert.deepEqual(
-    (["off", "working", "doubt", "problem", "checking"] as const).map((s) => say(`pill.${s}`)),
-    ["Off", "All good", "Needs a look", "Needs attention", "Checking"],
+    (["off", "working", "waiting", "unfinished", "doubt", "problem", "checking"] as const).map((s) => say(`pill.${s}`)),
+    ["Off", "All good", "Waiting", "Not finished", "Needs a look", "Needs attention", "Checking"],
   );
 });
 
@@ -146,14 +147,32 @@ test("tidy up counts the schedules agents set up too: they are tidied up without
   assert.deepEqual(tile(none, "runs", { schedules: { state: "failed" } }), { status: "problem", line: "Could not read Paseo's schedules" });
 });
 
+test("tidy up waits for a first run: a schedule switched on after its newest run, or without a run, is not yet All good", () => {
+  const listOf = (schedules: Row[]): Partial<OverviewReads> => ({ schedules: { state: "read", value: { listed: true, runsRead: true, schedules } } });
+  const since = (at: string): Settings => ({ ...SETTINGS, schedules: [{ scheduleId: "a", push: true, since: at }, { scheduleId: "b", push: true }] });
+  const rows = [ROW, { ...ROW, id: "b" }];
+  // ROW's newest run started 11:00.
+  assert.deepEqual(tile(since("2026-12-05T12:00:00.000Z"), "runs", listOf(rows)), { status: "waiting", line: 'Tidies up 2 schedules · "check" waits for its first run' });
+  assert.deepEqual(tile(since("2026-12-05T10:00:00.000Z"), "runs", listOf(rows)), { status: "working", line: "Tidies up 2 schedules" });
+  // Without a run in the list it waits too, also an entry from before `since` was kept, or an agent's schedule.
+  const fresh = { ...ROW, lastRun: null, recent: [] };
+  assert.deepEqual(tile(SETTINGS, "runs", listOf([fresh, { ...fresh, id: "b" }])), { status: "waiting", line: "Tidies up 2 schedules · 2 wait for their first run" });
+  // Runs that could not be read show none: that is not waiting.
+  const unread: Partial<OverviewReads> = { schedules: { state: "read", value: { listed: true, runsRead: false, schedules: [fresh, { ...fresh, id: "b" }] } } };
+  assert.deepEqual(tile(SETTINGS, "runs", unread), { status: "working", line: "Tidies up 2 schedules" });
+  // A doubt comes first.
+  const failed = { ...ROW, id: "b", recent: ["error"] as Row["recent"] };
+  assert.equal(tile(since("2026-12-05T12:00:00.000Z"), "runs", listOf([ROW, failed]))?.status, "doubt");
+});
+
 test("messages: off, steps left, rules that do not work, or on with the open threads", () => {
   const on = { ...SETTINGS, stage2Enabled: true };
   // The pill already says Off; the line says what it would do.
   assert.deepEqual(tile(SETTINGS, "messages"), { status: "off", line: "Optional: lets projects that run apart message each other" });
   assert.equal(tiles(SETTINGS).find((t) => t.id === "messages")?.target, "messages");
   const twoLeft = [DONE("on"), DONE("listener"), { label: "address", state: "todo" as const, hint: "" }, { label: "token", state: "todo" as const, hint: "" }, DONE("pair")];
-  // An unfinished setup is not broken: amber, with how far it is.
-  assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), { status: "doubt", line: "Setup not finished: 2 of 5 steps left. Not using it? Turn it off." });
+  // An unfinished setup is not broken and may just be unused: the calm state, with how far it is.
+  assert.deepEqual(tile(on, "messages", { checklist: twoLeft }), { status: "unfinished", line: "Setup not finished: 2 of 5 steps left. Not using it? Turn it off." });
   assert.deepEqual(tile(on, "messages", { checklist: [...ALL_DONE.slice(0, 4), { label: "pair", state: "checking", hint: "" }] }), {
     status: "checking",
     line: "Checking…",
@@ -168,7 +187,7 @@ test("messages: off, steps left, rules that do not work, or on with the open thr
   const listenerTodo = [DONE("on"), { label: "listener", state: "todo" as const, hint: "" }, DONE("address"), DONE("token"), DONE("pair")];
   const stopped: Partial<OverviewReads> = { checklist: listenerTodo, listener: { state: "read", value: "not-listening" } };
   assert.deepEqual(tile(setUp, "messages", stopped), { status: "problem", line: "Set up, but Switchboard is not listening" });
-  assert.deepEqual(tile(on, "messages", stopped), { status: "doubt", line: "Setup not finished: 1 of 5 steps left. Not using it? Turn it off." });
+  assert.deepEqual(tile(on, "messages", stopped), { status: "unfinished", line: "Setup not finished: 1 of 5 steps left. Not using it? Turn it off." });
   assert.deepEqual(tile(on, "messages", { threads: { state: "read", value: [THREAD, { ...THREAD, agentId: "t2", state: "archived" }] } }), {
     status: "working",
     line: "On · 1 open thread",

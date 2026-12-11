@@ -15,6 +15,7 @@ import {
   scheduleTexts,
   scheduleView,
   scheduleEnabled,
+  scheduleWaiting,
   switchSchedule,
   unlistedIds,
   type ScheduleSay,
@@ -63,7 +64,7 @@ const OFF: Settings = { ...VALUES, schedules: [] };
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
 const SILENT_DOUBT = {
-  text: "The last 5 runs all had news. Switchboard archives a run only when it answers silent: does the prompt ask for that when there is nothing new?",
+  text: "The last 5 runs all had news. If one had nothing new, open this schedule in Paseo and add the sentence below to its prompt.",
   confirm: true,
 };
 
@@ -184,10 +185,14 @@ test("a doubt about Archive on finish when the last run was archived before Swit
   assert.equal(scheduleDoubt(runs("unchecked"), OFF, NOW, say), null);
 });
 
-// "Yes, it does" (GLOSSARY "Silent confirmed"): kept per schedule until a run of it that started after the confirmed
-// streak's newest run is silent, or the owner switches the schedule off or on.
-test("after Yes, it does, no doubt about silent until a run that started later was silent", () => {
-  assert.equal(say("doubt.confirm"), "Yes, it does");
+// "The prompt already has it" (GLOSSARY "Silent confirmed"): kept per schedule until a run of it that started after
+// the confirmed streak's newest run is silent, or the owner switches the schedule off or on.
+test('after "The prompt already has it", no doubt about silent until a run that started later was silent', () => {
+  // The owner first gets the sentence to add, then the answer that the prompt already has it.
+  assert.deepEqual(
+    [say("doubt.copyLabel"), say("doubt.confirmLabel"), say("doubt.confirm")],
+    ["Add this to the prompt", "The prompt already has it", "Hide question"],
+  );
   const confirmed = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at } };
   assert.equal(scheduleDoubt(FIVE_REPORTS, confirmed, NOW, say), null);
   assert.equal(scheduleDoubt({ ...FIVE_REPORTS, lastSilentAt: "2026-12-01T09:00:00.000Z" }, confirmed, NOW, say), null);
@@ -211,7 +216,7 @@ test("after Yes, it does, no doubt about silent until a run that started later w
   assert.deepEqual(scheduleDoubt(runs("error", "report"), confirmed, NOW, say), { text: "The last run failed. Open it in Paseo to see why.", confirm: false });
 });
 
-test("Yes, it does keeps the start of the schedule's newest run, and drops those of schedules Paseo no longer lists", () => {
+test("The prompt already has it keeps the start of the schedule's newest run, and drops those of schedules Paseo no longer lists", () => {
   const values = { ...VALUES, silentConfirmed: { gone: "2026-11-01T09:00:00.000Z", kept: "2026-11-02T09:00:00.000Z" } };
   const listed = [FIVE_REPORTS, { ...ROW, id: "kept" }];
   assert.deepEqual(confirmSilent(values, FIVE_REPORTS, listed).silentConfirmed, {
@@ -221,15 +226,32 @@ test("Yes, it does keeps the start of the schedule's newest run, and drops those
   assert.deepEqual(confirmSilent(values, FIVE_REPORTS, listed).schedules, values.schedules);
 });
 
-test("switching a schedule off or on drops its Yes, it does; the others stay", () => {
+test('switching a schedule off or on drops its "The prompt already has it"; the others stay; switching on keeps when, to wait for a run', () => {
   const values = { ...VALUES, silentConfirmed: { [ROW.id]: ROW.lastRun!.at, other: "2026-11-02T09:00:00.000Z" } };
-  const off = switchSchedule(values, ROW.id, false);
+  const off = switchSchedule(values, ROW.id, false, NOW);
   assert.deepEqual(off.schedules, []);
   assert.deepEqual(off.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
-  const on = switchSchedule({ ...values, schedules: [] }, ROW.id, true);
-  assert.deepEqual(on.schedules, [{ scheduleId: ROW.id, push: true }]);
+  const on = switchSchedule({ ...values, schedules: [] }, ROW.id, true, NOW);
+  assert.deepEqual(on.schedules, [{ scheduleId: ROW.id, push: true, since: NOW.toISOString() }]);
   assert.deepEqual(on.silentConfirmed, { other: "2026-11-02T09:00:00.000Z" });
-  assert.deepEqual(switchSchedule(values, ROW.id, true), { ...values, silentConfirmed: { other: "2026-11-02T09:00:00.000Z" } });
+  assert.deepEqual(switchSchedule(values, ROW.id, true, NOW), { ...values, silentConfirmed: { other: "2026-11-02T09:00:00.000Z" } });
+});
+
+test("a schedule waits for its first run while it has none since it was switched on; then the page says so", () => {
+  const on = (since?: string): Settings => ({ ...VALUES, schedules: [{ scheduleId: ROW.id, push: true, ...(since ? { since } : {}) }] });
+  const after = new Date(Date.parse(ROW.lastRun!.at) + 60_000).toISOString();
+  const before = new Date(Date.parse(ROW.lastRun!.at) - 60_000).toISOString();
+  assert.equal(scheduleWaiting(ROW, on(after), true), true);
+  assert.equal(scheduleWaiting(ROW, on(before), true), false);
+  assert.equal(scheduleWaiting(ROW, on(), true), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), true), true);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, OFF, true), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, agent: true }, OFF, true), true);
+  // Not when the runs could not be read (then no run shows), nor for a schedule Paseo paused or finished: no run is due.
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null }, on(), false), false);
+  assert.equal(scheduleWaiting({ ...ROW, lastRun: null, status: "paused" }, on(), true), false);
+  assert.equal(scheduleWaiting(ROW, { ...on(after) }, true) && scheduleWaiting({ ...ROW, status: "completed" }, on(after), true), false);
+  assert.equal(say("row.waiting"), "Waiting for its first run. Then this shows whether tidying up works.");
 });
 
 test("a run archived before Switchboard read it says so", () => {
