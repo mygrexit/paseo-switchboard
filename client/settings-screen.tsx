@@ -13,7 +13,21 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { settingsDefinition, type PushLanguage, type ScheduleEntry } from "../shared/settings";
-import { THREAD_FACTS, pageTexts, pushChange, pushOn, scheduleDoubt, scheduleEnabled, scheduleTexts, scheduleView, threadTexts, unlistedIds } from "./draft";
+import {
+  CONFIRM_FACTS,
+  THREAD_FACTS,
+  confirmSilent,
+  pageTexts,
+  pushChange,
+  pushOn,
+  scheduleDoubt,
+  scheduleTexts,
+  scheduleView,
+  switchSchedule,
+  threadTexts,
+  unlistedIds,
+} from "./draft";
+import type { ScheduleListRow } from "../shared/rpc";
 import { latest } from "./reads";
 import { SettingsPage, usePage } from "./save";
 import { StatusSection } from "./status-section";
@@ -61,15 +75,12 @@ function Schedules() {
     [saveValues],
   );
   const setEnabled = useCallback(
-    (scheduleId: string, on: boolean) =>
-      void save((current) =>
-        on
-          ? current.some((s) => s.scheduleId === scheduleId)
-            ? current
-            : [...current, { scheduleId, push: true }]
-          : current.filter((s) => s.scheduleId !== scheduleId),
-      ),
-    [save],
+    (scheduleId: string, on: boolean) => void saveValues((v) => switchSchedule(v, scheduleId, on)),
+    [saveValues],
+  );
+  const confirm = useCallback(
+    (row: ScheduleListRow) => void saveValues((v) => confirmSilent(v, row, rows ?? [])),
+    [saveValues, rows],
   );
   const setPush = useCallback(
     (row: { id: string; agent: boolean }, push: boolean) => void save((current) => pushChange(current, row, push)),
@@ -98,11 +109,20 @@ function Schedules() {
         {(rows ?? []).map((row) => {
           const view = scheduleView(row, now, zone, t);
           const entry = schedules.find((s) => s.scheduleId === row.id);
-          const doubt = scheduleDoubt(row.recent, scheduleEnabled(page.values, row), t);
+          const doubt = scheduleDoubt(row, page.values, now, t);
           return (
             <SettingsCard key={row.id}>
               <SettingsRow label={view.heading} hint={view.hint} />
-              {doubt === null ? null : <Notice text={doubt} theme={page.theme} />}
+              {doubt === null ? null : <Notice text={doubt.text} theme={page.theme} />}
+              {doubt?.confirm === true ? (
+                <SettingsAction
+                  label={t("doubt.confirmLabel")}
+                  hint={t(row.agent ? "doubt.confirmHintAgent" : "doubt.confirmHint", CONFIRM_FACTS)}
+                  actionLabel={t("doubt.confirm")}
+                  disabled={page.saving}
+                  onPress={() => confirm(row)}
+                />
+              ) : null}
               {row.agent ? null : (
                 <SettingsSwitch
                   label={t("row.tidy")}

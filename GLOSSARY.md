@@ -107,8 +107,9 @@ case-insensitively, is exactly `silent`. Anything else, also a blank first answe
 feed ends a line. Whitespace is ASCII only (space, tab, CR, VT, FF); any other character, such as NBSP, U+3000 or
 U+FEFF, is content, also on an otherwise empty line. Case-insensitive means ASCII letters only. Paseo never asks for
 it; the schedule's prompt has to. The settings page explains this with a sentence to copy ("If there is nothing new
-since the last run, reply with only the word silent.") and asks about an enabled schedule whose last three or more
-runs (of the five newest in the schedule list) all reported whether its prompt asks for silent.
+since the last run, reply with only the word silent.") and asks about an enabled schedule whose five newest runs in the
+schedule list all reported whether its prompt asks for silent, unless the owner answered that it does (see Silent
+confirmed).
 
 **Report line**:
 The first non-empty line of a report, read with silent's rules for lines, whitespace and case, and trimmed;
@@ -161,10 +162,19 @@ always enabled, has only the push switch (the same as in its project's dialog). 
 show are listed by ID with Remove. A list that cannot be read shows why, and the enabled schedules by ID; runs that
 cannot be read leave out projects and results. The schedule list never shows a prompt or a run's answer, and the RPC
 writes nothing. Runs are those of **Run**. The RPC also gives the results of each schedule's five newest runs of those
-35 days, newest first. For an enabled schedule the page asks, below its hint, when its newest run was archived before
-Switchboard read it, whether "Archive on finish" is still on for it in Paseo (Paseo shows that setting only with the
-prompt, so it is never read), when its newest run failed says so, and otherwise asks about silent (see Silent). The
-overview's row for tidying up names how many enabled schedules have such a doubt (see Status pill).
+35 days, newest first, and when its newest silent run of those 35 days started. For an enabled schedule the page asks,
+below its hint, when its newest run was archived before Switchboard read it, whether "Archive on finish" is still on
+for it in Paseo (Paseo shows that setting only with the prompt, so it is never read), when its newest run failed says
+so, and otherwise asks about silent (see Silent). The overview's row for tidying up names how many enabled schedules
+have such a doubt (see Status pill).
+
+**Silent confirmed**:
+The owner's answer **Yes, it does** to the page's question about silent for one schedule, kept in the settings'
+`silentConfirmed` under the schedule ID as the start of its newest run then. While it holds, the page does not ask about
+silent for that schedule and the overview does not count it: until a run of it that started later is silent, until the
+answer is older than the 35 days of runs the schedule list reads (whether a run since was silent cannot be told then),
+or until the owner switches the schedule off or on (Remove too). Answering drops those of schedules Paseo no longer
+lists. Only the page reads it; the doubts about Archive on finish and a failed run stay.
 
 **Cadence in words**:
 A schedule's rhythm as the schedule list says it, for the common cron shapes of fixed minutes and hours: "daily at 9:00,

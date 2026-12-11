@@ -23,6 +23,7 @@ const SAVED: Settings = {
   pairs: [A_TO_B],
   rateLimitPerHour: 6,
   agentSchedules: {},
+  silentConfirmed: {},
 };
 
 const LISTENING: Known<"listening" | "not-listening" | "off"> = { state: "read", value: "listening" };

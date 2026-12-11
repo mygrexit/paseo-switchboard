@@ -173,6 +173,13 @@ export const deleteAgentScheduleRpc = defineRpc({
   output: z.object({ deleted: z.literal(true) }),
 });
 
+/** How many of a schedule's newest runs the schedule list gives the results of; the page asks about silent once all reported. */
+export const RECENT_RUNS = 5;
+
+/** How many days back the schedule list reads runs: what is older is not seen, silent runs included. */
+export const RUNS_BACK_DAYS = 35;
+export const RUNS_BACK_MS = RUNS_BACK_DAYS * 24 * 60 * 60 * 1000;
+
 /** A schedule's last run on the schedule list: when Paseo started it, and its result when one is known. */
 const scheduleRun = z.object({ at: z.string(), result: z.enum(["report", "nothing", "running", "error", "unchecked"]).nullable() });
 export type ScheduleRun = z.output<typeof scheduleRun>;
@@ -180,8 +187,9 @@ export type ScheduleRun = z.output<typeof scheduleRun>;
 /**
  * The schedule list (GLOSSARY "Schedule list"): every schedule `paseo schedule ls --json` lists, in Paseo's order,
  * with its name (an agent schedule's without its mark), whether it is an agent schedule, its project, cadence, status,
- * next run, last run and the results of its last five runs, newest first; whether the list was read (no schedules when
- * not) and whether the runs were (no projects from runs and no results when not). Never a prompt or a run's answer.
+ * next run, last run, the results of its last five runs, newest first, and when its newest silent run of those 35 days
+ * started; whether the list was read (no schedules when not) and whether the runs were (no projects from runs and no
+ * results when not). Never a prompt or a run's answer.
  */
 export const schedulesRpc = defineRpc({
   name: "switchboard.schedules",
@@ -202,6 +210,7 @@ export const schedulesRpc = defineRpc({
         nextRunAt: z.string().nullable(),
         lastRun: scheduleRun.nullable(),
         recent: z.array(scheduleRun.shape.result),
+        lastSilentAt: z.string().nullable(),
       }),
     ),
   }),
