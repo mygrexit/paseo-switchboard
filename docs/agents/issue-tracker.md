@@ -1,8 +1,7 @@
 # Issue tracker: local markdown
 
 The owner's own work (specs, tickets, parked ideas) lives as markdown files under `.scratch/`, which is in
-`.gitignore` because the repo is public. GitHub Issues of `mygrexit/paseo-switchboard` are no longer used for it;
-old issues stay as they are.
+`.gitignore` because the repo is public.
 
 ## Layout
 
@@ -14,8 +13,6 @@ old issues stay as they are.
 ## Skills
 
 - **Publish to the tracker** (`/to-spec`, `/to-tickets`): write the file as above.
-- **Fetch a ticket**: read the file.
-- **Close a ticket**: set its `Status:` line to `resolved`.
 
 ## Pull requests
 

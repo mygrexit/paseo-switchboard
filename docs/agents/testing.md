@@ -75,7 +75,7 @@ such a behaviour, read the source first and update the facts in the same pull re
   run, so no listener of an earlier test or run meets it. No fixed port or range. A restart within a test binds
   the same port again: the plugin's stop resolves only once its listener is closed (`test/listener.test.ts`).
   Another test process can take the port between `freePort()` and the bind; it happens when test runs go on
-  at once (#123), and the test's requests then get that process's 404. `listenOnFreePort` (`test/stage2.ts`)
+  at once, and the test's requests then get that process's 404. `listenOnFreePort` (`test/stage2.ts`)
   applies the settings and moves to a new port while the bind fails with EADDRINUSE; the stage-3 `ready`
   uses it. Left open: stage-2 tests that bind through `start` and `setSettings` themselves, and a model run
   while stage 2 is off.
@@ -83,8 +83,8 @@ such a behaviour, read the source first and update the facts in the same pull re
   edit: the file-writing tool can turn escapes into the literal characters.
 - **Files of the fake `paseo`.** It rewrites a file only through `put` in `test/fake-paseo.ts` (a temporary file in
   the same folder, renamed over the target), and `calls()` reads only the lines of `calls.jsonl` that ended: a
-  read of a half-written file failed a run with "Unexpected end of JSON input" (#147). A new file the fake
+  read of a half-written file failed a run with "Unexpected end of JSON input". A new file the fake
   rewrites goes through `put` too.
 - **Delays against a time limit.** The plugin keeps its time limits on `Date.now()`, and `setTimeout(n)` can fire
   when `Date.now()` has moved only `n - 1` ms. A test that bounds what is left of a limit by a delay it set waits
-  until `Date.now()` has moved on, as `wallClockDelay` in `test/list-delete.test.ts` does (#123).
+  until `Date.now()` has moved on, as `wallClockDelay` in `test/list-delete.test.ts` does.

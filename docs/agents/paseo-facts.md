@@ -2,16 +2,14 @@
 
 What Switchboard and its fakes (`test/harness.ts`, `test/fake-paseo.ts`) rely on in Paseo, each with its source
 and whether it was checked on the VM. Tests run only against the fakes, so a fact that is wrong here lets a bug
-pass every test (#82). The infrastructure agent's check on the VM works through the facts marked **open**.
+pass every test. The infrastructure agent's check on the VM works through the facts marked **open**.
 
 - **Version.** The plugin builds against `@getpaseo/plugin` 0.21.0 and still requires Paseo 0.18.2 or later
   (`paseo-plugin.json`); the VM runs Paseo 0.18.2 until the owner's infrastructure raises it. Every source below
-  is 0.18.2 unless it says otherwise. For the step to 0.20.3, each fact was read again in 0.20.3: it holds there
-  unless the fact names what 0.20.3 does differently. For the step to 0.21.0, the upstream watch compared the
-  surface from 0.20.3 to 0.21.0 (#33): the facts hold there unless they name what 0.21.0 does differently. The
-  sources are in the main checkout's `tmp/ref/` (git-ignored, see its README): `paseo-0.18.2/` is tag `v0.18.2`
-  of `getpaseo/paseo`, `paseo-0.20.3/` is tag `v0.20.3`, `paseo-0.21.0/` is tag `v0.21.0`, and `paseo/` is
-  0.19.1.
+  is 0.18.2 unless it says otherwise; each fact holds up to 0.21.0 unless it names what a later version does
+  differently. The sources are in the main checkout's `tmp/ref/` (git-ignored, see its README): `paseo-0.18.2/`
+  is tag `v0.18.2` of `getpaseo/paseo`, `paseo-0.20.3/` is tag `v0.20.3`, `paseo-0.21.0/` is tag `v0.21.0`, and
+  `paseo/` is 0.19.1.
 - **Paths.** `S/` = `packages/server/src/server/`, `CLI/` = `packages/cli/src/commands/schedule/`,
   `P/` = `packages/protocol/src/`, `NM/` = the 0.20.3 packages of `@getpaseo/` (kept in the
   main checkout's `tmp/nm-0.20.3/`; `node_modules` now holds 0.21.0).

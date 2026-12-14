@@ -19,14 +19,21 @@ projects message other projects and schedule checks in their own, under rules th
   integration branch. Steps, pull request texts and handoff entries: `docs/agents/chains.md`.
 - What Switchboard and its fakes rely on in Paseo, with sources: `docs/agents/paseo-facts.md`. Read it before you
   change a fake or a premise about Paseo.
+- `GLOSSARY.md` is the binding spec: code and tests follow it, and a change of behaviour updates it in the same
+  pull request. What each stage does for the owner: `docs/stage-1.md`, `docs/stage-2.md`, `docs/stage-3.md`.
 
 ## Review
 
 Exceptions to the global review rule, because this repo's tests are the measure:
 
-- Every review applies all of `CODING_STANDARDS.md`: blockers, questions, and a finding counts only with a test
-  that fails on the current code (without one it becomes an issue at most). A round without blockers ends the
-  review.
+- Every review applies all of `CODING_STANDARDS.md`: blockers and questions. A finding counts with a test that
+  fails on the current code, a line of the spec the change misses, or a rule it breaks; a security or data-loss
+  finding counts also without a test. A round without blockers ends the review.
+- A finding that cannot be shown goes into the final message and `.scratch/parked.md`. A finding rejected on
+  purpose is a decision and goes to `docs/adr/`. `.out-of-scope/` is kept as it is; nothing new goes there.
+- Exception to the global rule that new standards go into `CONTRIBUTING.md`: until Switchboard moves into the
+  plugin, they stay in `CODING_STANDARDS.md`, because `mattpocock-skills:code-review` reads it as the source of
+  its standards axis.
 - A diff of up to about 30 lines is reviewed by reading it, without review subagents: a subagent costs more than
   the diff.
 
@@ -53,7 +60,7 @@ GitHub. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-None: the owner no longer triages through labels.
+None.
 
 ### Domain docs
 
