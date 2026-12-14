@@ -1,7 +1,7 @@
 node_modules
 *.log
 .env
-CLAUDE.md
 tmp/
 .claude/*
 !.claude/skills/
+/.scratch/
