@@ -24,24 +24,24 @@ projects message other projects and schedule checks in their own, under rules th
 
 ## Review
 
-Exceptions to the global review rule, because this repo's tests are the measure:
+Every review applies all of `CODING_STANDARDS.md`: its blockers and its questions for every diff. Exceptions to
+the global review rule:
 
-- Every review applies all of `CODING_STANDARDS.md`: blockers and questions. A finding counts with a test that
-  fails on the current code, a line of the spec the change misses, or a rule it breaks; a security or data-loss
-  finding counts also without a test. A round without blockers ends the review.
-- A finding that cannot be shown goes into the final message and `.scratch/parked.md`. A finding rejected on
-  purpose is a decision and goes to `docs/adr/`. `.out-of-scope/` is kept as it is; nothing new goes there.
-- Exception to the global rule that new standards go into `CONTRIBUTING.md`: until Switchboard moves into the
-  plugin, they stay in `CODING_STANDARDS.md`, because `mattpocock-skills:code-review` reads it as the source of
-  its standards axis.
+- Fix threshold: a finding shown by a test is fixed only as `CODING_STANDARDS.md` "Blockers" says (a realistic
+  path to a blocker, or a cheap fix that makes a class impossible); any other goes to `docs/adr/` as an accepted
+  decision, and a round without blockers ends the review. Reason: review rounds kept producing work on
+  constructed edge cases that cost more than they protect.
+- Standards: until Switchboard moves into the plugin, they stay in `CODING_STANDARDS.md` and not in
+  `CONTRIBUTING.md`, because `mattpocock-skills:code-review` reads it as the source of its standards axis.
 - A diff of up to about 30 lines is reviewed by reading it, without review subagents: a subagent costs more than
   the diff.
 
+`.out-of-scope/` is kept as it is; nothing new goes there.
+
 ## Done
 
-`npm run typecheck`, `npm run check:rules`, `npm test` and `npm run build:check` are green. A change to what
-Switchboard uses from Paseo or Infisical Agent Vault updates the upstream watch (`.claude/skills/upstream-watch/`)
-in the same pull request (`CODING_STANDARDS.md` "Upstream watch").
+`npm run typecheck`, `npm run check:rules`, `npm test` and `npm run build:check` are green, and the upstream watch
+covers what the diff uses from Paseo or Infisical Agent Vault (`CODING_STANDARDS.md` "Upstream watch").
 
 ## Boundaries
 
@@ -57,10 +57,6 @@ in the same pull request (`CODING_STANDARDS.md` "Upstream watch").
 
 Specs and tickets are local markdown under `.scratch/` (git-ignored, the repo is public). Pull requests stay on
 GitHub. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-None.
 
 ### Domain docs
 
