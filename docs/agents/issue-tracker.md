@@ -15,8 +15,7 @@ The owner's own work (specs, tickets, parked ideas) lives as markdown files unde
 
 ## Pull requests
 
-Pull requests stay on GitHub, in English, short and neutral, with no attribution lines. Write the body to
-`tmp/pr/<branch>.md`.
+Pull requests stay on GitHub. Write the body to `tmp/pr/<branch>.md`.
 
 - **Open (draft)**: `gh api --method POST repos/mygrexit/paseo-switchboard/pulls -f title="..." -f head=<branch> -f base=main -F draft=true -F body=@tmp/pr/<branch>.md`.
 - **Mark ready**: REST `PATCH` with `draft=false` answers 200 and changes nothing. Use GraphQL with the pull
