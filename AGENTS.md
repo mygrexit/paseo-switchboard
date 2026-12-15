@@ -42,6 +42,14 @@ the global review rule:
 `npm run typecheck`, `npm run check:rules`, `npm test` and `npm run build:check` are green, and the upstream watch
 covers what the diff uses from Paseo or Infisical Agent Vault (`CODING_STANDARDS.md` "Upstream watch").
 
+## Exceptions from the repo conventions
+
+- Gaps against the owner's repo conventions (linter, formatter, a `check` command, a smoke test) are not closed
+  here, because Switchboard moves into the plugin.
+- `paseo-plugin.json`, `OVERVIEW.md`, `index.client.tsx` and `index.server.ts` stay in the root: Paseo's compiler
+  looks for the entries there, and the registry needs `OVERVIEW.md` beside the manifest.
+- No `dev` command: a plugin has no dev server; it runs only inside the Paseo daemon.
+
 ## Boundaries
 
 - The plugin runs unsandboxed as the daemon user on the owner's VM. Only a merged, tagged release is installed
