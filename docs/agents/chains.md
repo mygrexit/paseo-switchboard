@@ -43,4 +43,4 @@ are left out.
 
 The first line is
 `Chain <first ticket> → <last ticket>: builds on #<previous PR> (contains its commits). Merge after #<previous PR>.`, then the
-text as for any pull request here, without headings: why, what (a short list), one line with the checks run.
+text as for any other pull request (the global rules: what and why, evidence, merge danger).

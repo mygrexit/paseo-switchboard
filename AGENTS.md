@@ -27,9 +27,8 @@ projects message other projects and schedule checks in their own, under rules th
 Every review applies all of `CODING_STANDARDS.md`: its blockers and its questions for every diff. Exceptions to
 the global review rule:
 
-- Fix threshold: a finding shown by a test is fixed only as `CODING_STANDARDS.md` "Blockers" says (a realistic
-  path to a blocker, or a cheap fix that makes a class impossible); any other goes to `docs/adr/` as an accepted
-  decision, and a round without blockers ends the review. Reason: review rounds kept producing work on
+- Fix threshold: a finding shown by a test is fixed only as `CODING_STANDARDS.md` "Blockers" says, and a round
+  without blockers ends the review. Reason: review rounds kept producing work on
   constructed edge cases that cost more than they protect.
 - Standards: until Switchboard moves into the plugin, they stay in `CODING_STANDARDS.md` and not in
   `CONTRIBUTING.md`, because `mattpocock-skills:code-review` reads it as the source of its standards axis.
