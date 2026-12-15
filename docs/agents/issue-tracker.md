@@ -8,7 +8,6 @@ The owner's own work (specs, tickets, parked ideas) lives as markdown files unde
 - One folder per feature: `.scratch/<feature>/`, holding `spec.md` and one file per ticket
   (`ticket-<nn>-<slug>.md`). Ticket files start with a `Status:` line: `open`, `in-progress` or `resolved`.
 - `.scratch/parked.md`: one line per parked idea or unfixed review remark.
-- There are no triage labels. A ticket is ready when its file says so under `Status:`.
 
 ## Skills
 
@@ -23,4 +22,5 @@ Pull requests stay on GitHub, in English, short and neutral, with no attribution
 - **Mark ready**: REST `PATCH` with `draft=false` answers 200 and changes nothing. Use GraphQL with the pull
   request's `node_id` (`gh api repos/mygrexit/paseo-switchboard/pulls/<n> --jq .node_id`):
   `gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {pullRequestId: "<node_id>"}) { pullRequest { isDraft } } }'`.
-  Confirm `isDraft` is `false` in the answer.
+  Confirm `isDraft` is `false` in the answer. The same way: `convertPullRequestToDraft` back to a draft, and
+  `updatePullRequest` with `body` for a new body.
