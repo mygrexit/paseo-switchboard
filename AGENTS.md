@@ -40,7 +40,8 @@ the global review rule:
 ## Done
 
 `npm run typecheck`, `npm run check:rules`, `npm test` and `npm run build:check` are green, and the upstream watch
-covers what the diff uses from Paseo or Infisical Agent Vault (`CODING_STANDARDS.md` "Upstream watch").
+covers what the diff uses from Paseo (`CODING_STANDARDS.md` "Upstream watch", which also says where Agent Vault is
+watched).
 
 ## Exceptions from the repo conventions
 
