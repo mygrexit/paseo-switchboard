@@ -15,7 +15,7 @@ what they print and the hunks around their hits.
   `collect.sh`; a repository may add one script for the build. `SKILL.md` lists the plugin's surface and its
   security premises; a run does not derive them anew.
 - **Monthly:** `/upstream-watch`, from the last checked release per upstream. Schedule, the same for both (set up
-  by the owner in the Paseo app): cron `0 9 1 * *` in `Europe/Berlin`, the project as working directory,
+  by the owner in the Paseo app): cron `0 9 1 * *` in the owner's time zone, the project as working directory,
   provider `claude`, model `sonnet`, mode `bypassPermissions`, prompt `/upstream-watch`, archive on finish off.
 - **By hand:** `/upstream-watch update`, before raising the Paseo version; it checks from the version in
   `package.json`, and reports findings that already have an open issue too.
