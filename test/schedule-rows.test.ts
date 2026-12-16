@@ -22,7 +22,7 @@ import {
   type ScheduleSay,
 } from "../client/draft";
 
-const BERLIN = "Europe/Berlin";
+const ZONE = "Etc/GMT-1";
 
 type ScheduleListRow = Parameters<typeof scheduleView>[0];
 
@@ -32,7 +32,7 @@ const ROW: ScheduleListRow = {
   agent: false,
   project: { id: "prj_aaaaaaaaaaaaaaaa", name: "Alpha" },
   cron: "0 9,12,17 * * *",
-  timezone: BERLIN,
+  timezone: ZONE,
   everyMs: null,
   status: "active",
   nextRunAt: "2026-12-05T16:00:00.000Z",
@@ -70,7 +70,7 @@ const SILENT_DOUBT = {
 };
 
 /** The words for cron `cron` in the schedule's zone `timezone`, on a device in `device`. */
-const cronWords = (cron: string, timezone: string | null = BERLIN, device = BERLIN) =>
+const cronWords = (cron: string, timezone: string | null = ZONE, device = ZONE) =>
   cadenceInWords({ cron, timezone, everyMs: null }, device, say);
 
 test("fixed minutes and hours: daily, on weekdays, on weekends, on named days", () => {
@@ -99,12 +99,12 @@ test("every hour at a minute, every N minutes, every N hours, every minute", () 
 });
 
 test("a step that does not divide the hour or the day is no even rhythm: cron starts it again each hour or day", () => {
-  assert.equal(cronWords("*/7 * * * *", BERLIN, "UTC"), "cron */7 * * * * (Europe/Berlin)");
-  assert.equal(cronWords("0 */5 * * *", BERLIN, "UTC"), "cron 0 */5 * * * (Europe/Berlin)");
+  assert.equal(cronWords("*/7 * * * *", ZONE, "UTC"), "cron */7 * * * * (Etc/GMT-1)");
+  assert.equal(cronWords("0 */5 * * *", ZONE, "UTC"), "cron 0 */5 * * * (Etc/GMT-1)");
 });
 
 test("an interval cadence in hours or minutes", () => {
-  const every = (everyMs: number) => cadenceInWords({ cron: null, timezone: null, everyMs }, BERLIN, say);
+  const every = (everyMs: number) => cadenceInWords({ cron: null, timezone: null, everyMs }, ZONE, say);
   assert.equal(every(30 * 60_000), "every 30 minutes");
   assert.equal(every(2 * 60 * 60_000), "every 2 hours");
   assert.equal(every(60 * 60_000), "every hour");
@@ -114,33 +114,33 @@ test("an interval cadence in hours or minutes", () => {
 
 test("any other cron expression as cron, with its time zone", () => {
   for (const cron of ["0 9 * 1 *", "0 9 1 * 1", "0,30 9 * * *", "0 9-17 * * *", "*/15 9-17 * * *", "0 9 L * *", "0 0 9 * * *"]) {
-    assert.equal(cronWords(cron, BERLIN, "UTC"), `cron ${cron} (Europe/Berlin)`, cron);
+    assert.equal(cronWords(cron, ZONE, "UTC"), `cron ${cron} (Etc/GMT-1)`, cron);
   }
 });
 
 test("the time zone in brackets unless it is the device's, UTC without one; not for rhythms without a time of day", () => {
-  assert.equal(cronWords("0 8 * * 1-5", BERLIN, "UTC"), "on weekdays at 8:00 (Europe/Berlin)");
-  assert.equal(cronWords("0 8 * * 1-5", null, BERLIN), "on weekdays at 8:00 (UTC)");
+  assert.equal(cronWords("0 8 * * 1-5", ZONE, "UTC"), "on weekdays at 8:00 (Etc/GMT-1)");
+  assert.equal(cronWords("0 8 * * 1-5", null, ZONE), "on weekdays at 8:00 (UTC)");
   assert.equal(cronWords("0 8 * * 1-5", null, "UTC"), "on weekdays at 8:00");
-  assert.equal(cronWords("*/15 * * * *", BERLIN, "UTC"), "every 15 minutes");
-  assert.equal(cronWords("5 * * * *", BERLIN, "UTC"), "every hour at :05");
+  assert.equal(cronWords("*/15 * * * *", ZONE, "UTC"), "every 15 minutes");
+  assert.equal(cronWords("5 * * * *", ZONE, "UTC"), "every hour at :05");
 });
 
 test("a row: the name and the project, the rhythm, the last run with its result and the next run", () => {
-  assert.deepEqual(scheduleView(ROW, NOW, BERLIN, say), {
+  assert.deepEqual(scheduleView(ROW, NOW, ZONE, say), {
     heading: "status report · in Alpha",
     hint: "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · next run in 3 h",
   });
 });
 
 test("a row's heading: the ID without a name, the project's ID without its name, no project without one", () => {
-  assert.equal(scheduleView({ ...ROW, name: null }, NOW, BERLIN, say).heading, "0a1b2c3d · in Alpha");
-  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, BERLIN, say).heading, "status report · in prj_b");
-  assert.equal(scheduleView({ ...ROW, project: null }, NOW, BERLIN, say).heading, "status report");
+  assert.equal(scheduleView({ ...ROW, name: null }, NOW, ZONE, say).heading, "0a1b2c3d · in Alpha");
+  assert.equal(scheduleView({ ...ROW, project: { id: "prj_b", name: null } }, NOW, ZONE, say).heading, "status report · in prj_b");
+  assert.equal(scheduleView({ ...ROW, project: null }, NOW, ZONE, say).heading, "status report");
 });
 
 test("a row's last run: each result, none known, not run yet", () => {
-  const last = (lastRun: ScheduleListRow["lastRun"]) => scheduleView({ ...ROW, lastRun }, NOW, BERLIN, say).hint.split(" · ")[1];
+  const last = (lastRun: ScheduleListRow["lastRun"]) => scheduleView({ ...ROW, lastRun }, NOW, ZONE, say).hint.split(" · ")[1];
   const at = "2026-12-05T12:55:00.000Z";
   assert.equal(last({ at, result: "report" }), "last run 5 min ago: report");
   assert.equal(last({ at, result: "nothing" }), "last run 5 min ago: nothing new");
@@ -151,7 +151,7 @@ test("a row's last run: each result, none known, not run yet", () => {
 });
 
 test("a row's next run: in minutes, hours or days; paused or finished as Paseo's status says; an agent schedule says so", () => {
-  const next = (over: Partial<ScheduleListRow>) => scheduleView({ ...ROW, ...over }, NOW, BERLIN, say).hint.split(" · ").slice(2).join(" · ");
+  const next = (over: Partial<ScheduleListRow>) => scheduleView({ ...ROW, ...over }, NOW, ZONE, say).hint.split(" · ").slice(2).join(" · ");
   assert.equal(next({ nextRunAt: "2026-12-05T13:20:00.000Z" }), "next run in 20 min");
   assert.equal(next({ nextRunAt: "2026-12-06T14:00:00.000Z" }), "next run in 1 day");
   assert.equal(next({ nextRunAt: "2026-12-05T12:59:00.000Z" }), "next run due");
@@ -162,7 +162,7 @@ test("a row's next run: in minutes, hours or days; paused or finished as Paseo's
 });
 
 test("a row without a rhythm Switchboard can tell leaves it out", () => {
-  const view = scheduleView({ ...ROW, cron: null, everyMs: null }, NOW, BERLIN, say);
+  const view = scheduleView({ ...ROW, cron: null, everyMs: null }, NOW, ZONE, say);
   assert.equal(view.hint, "last run 2 h ago: report · next run in 3 h");
 });
 
@@ -272,7 +272,7 @@ test("a schedule that waits says a failed run sends no push, and the owner's own
 });
 
 test("a run archived before Switchboard read it says so", () => {
-  const last = scheduleView({ ...ROW, lastRun: { at: "2026-12-05T12:55:00.000Z", result: "unchecked" } }, NOW, BERLIN, say).hint;
+  const last = scheduleView({ ...ROW, lastRun: { at: "2026-12-05T12:55:00.000Z", result: "unchecked" } }, NOW, ZONE, say).hint;
   assert.equal(last.split(" · ")[1], "last run 5 min ago: archived before Switchboard read it");
 });
 

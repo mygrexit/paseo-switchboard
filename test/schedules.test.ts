@@ -336,18 +336,18 @@ test("the project's own minimum interval applies", async (t) => {
 });
 
 test("the runs are those of the schedule's time zone, including a wall-clock time repeated when summer time ends", async (t) => {
-  // Europe/Berlin leaves summer time on 2026-10-25: 02:30 happens at 00:30 and at 01:30 UTC, an hour apart.
+  // America/New_York leaves summer time on 2026-11-01: 01:30 happens at 05:30 and at 06:30 UTC, an hour apart.
   const rules = { agentSchedules: alphaWith({ minIntervalMinutes: 90 }) };
-  const daily = { ...VALID, cron: "30 2 * * *", expiresIn: "10d" };
+  const daily = { ...VALID, cron: "30 1 * * *", expiresIn: "10d" };
   const cases: Array<[string, Record<string, unknown>, number]> = [
-    ["Europe/Berlin across the end of summer time", { ...daily, timezone: "Europe/Berlin" }, 404],
+    ["America/New_York across the end of summer time", { ...daily, timezone: "America/New_York" }, 404],
     ["UTC, no time zone", daily, 202],
     ["Asia/Tokyo, no summer time", { ...daily, timezone: "Asia/Tokyo" }, 202],
     ["Asia/Kathmandu, offset 5:45", { ...daily, timezone: "Asia/Kathmandu" }, 202],
   ];
   for (const [what, body, status] of cases) {
     await t.test(what, async (t) => {
-      const { create, cli } = await ready(t, rules, { now: () => new Date("2026-10-20T10:00:00.000Z") });
+      const { create, cli } = await ready(t, rules, { now: () => new Date("2026-10-27T10:00:00.000Z") });
       assert.equal((await create(body)).status, status, what);
       if (status === 202) assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "864000s", "Switchboard: Daily build check"));
     });
@@ -381,7 +381,7 @@ test("a cron expression or time zone the plugin cannot evaluate gets 404 and no 
   ];
   const { create, cli, port } = await ready(t);
   for (const cron of crons) await refusedWithoutCli(cli, await create({ ...VALID, cron }), 404, JSON.stringify(cron), port);
-  for (const timezone of ["Mars/Olympus", "-Europe/Berlin", "Europe/Berlin; id", "../../etc/passwd", "", 1]) {
+  for (const timezone of ["Mars/Olympus", "-America/New_York", "America/New_York; id", "../../etc/passwd", "", 1]) {
     await refusedWithoutCli(cli, await create({ ...VALID, timezone }), 404, `time zone ${JSON.stringify(timezone)}`, port);
   }
 });
@@ -576,7 +576,7 @@ test("a name with line breaks or control characters stays on one line", async (t
 
 test("the CLI call: a time zone, when given, follows the cron expression", async (t) => {
   const { create, cli } = await ready(t);
-  const body = { ...VALID, timezone: "Europe/Berlin" };
+  const body = { ...VALID, timezone: "Etc/GMT-1" };
   assert.equal((await create(body)).status, 202);
   assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "604800s", "Switchboard: Daily build check"));
 });
