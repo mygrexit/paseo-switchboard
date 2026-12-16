@@ -17,7 +17,7 @@ export interface ListedSchedule {
   id: string;
   name: string | null;
   /**
-   * The cron expression of the cadence (`cron:0 9 * * *` or `cron:0 9 * * * (Europe/Berlin)`) without
+   * The cron expression of the cadence (`cron:0 9 * * *` or `cron:0 9 * * * (Etc/GMT-1)`) without
    * the `cron:` prefix and the time zone; null for any other cadence.
    */
   cron: string | null;

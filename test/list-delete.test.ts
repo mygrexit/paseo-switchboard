@@ -74,7 +74,7 @@ function wallClockDelay(ms: number): Promise<void> {
 test("GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry, never the prompt", async (t) => {
   const { create, list, cli } = await ready(t);
   assert.equal((await create()).status, 202);
-  assert.equal((await create({ ...VALID, name: "Evening check", cron: "30 18 * * 1-5", timezone: "Europe/Berlin", expiresIn: "3d" })).status, 202);
+  assert.equal((await create({ ...VALID, name: "Evening check", cron: "30 18 * * 1-5", timezone: "Etc/GMT-1", expiresIn: "3d" })).status, 202);
   cli.change("a0000002", { nextRunAt: "2026-12-07T17:30:00.000Z" });
   const answer = await list();
   assert.equal(answer.status, 200);
@@ -92,7 +92,7 @@ test("GET /schedules answers 200 with the sender project's agent schedules: ID, 
         id: "a0000002",
         name: "Switchboard: Evening check",
         cron: "30 18 * * 1-5",
-        timezone: "Europe/Berlin",
+        timezone: "Etc/GMT-1",
         nextRunAt: "2026-12-07T17:30:00.000Z",
         expiresAt: "2026-12-08T10:00:00.000Z",
       },
@@ -421,7 +421,7 @@ test("the settings screen's RPC lists every project's agent schedules with Paseo
   const { host, create, cli } = await ready(t, { agentSchedules: { ...ALPHA_ON, ...BETA_ON } });
   assert.deepEqual(await host.rpc(LIST_RPC, {}), { schedules: [], usable: true, listed: true });
   assert.equal((await create()).status, 202);
-  assert.equal((await create({ ...VALID, name: "Beta's check", timezone: "Europe/Berlin" }, "agent-2")).status, 202);
+  assert.equal((await create({ ...VALID, name: "Beta's check", timezone: "Etc/GMT-1" }, "agent-2")).status, 202);
   cli.add({ id: "0a1b2c3d", name: "Owner's own", cwd: ALPHA.rootPath });
   cli.change("a0000002", { status: "paused" });
   const listed = await host.rpc(LIST_RPC, {});
@@ -442,7 +442,7 @@ test("the settings screen's RPC lists every project's agent schedules with Paseo
         id: "a0000002",
         name: "Switchboard: Beta's check",
         cron: "0 9 * * *",
-        timezone: "Europe/Berlin",
+        timezone: "Etc/GMT-1",
         nextRunAt: "2026-12-06T09:00:00.000Z",
         expiresAt: "2026-12-12T10:00:00.000Z",
         projectId: BETA.projectId,

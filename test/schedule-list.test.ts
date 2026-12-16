@@ -43,7 +43,7 @@ test("a schedule with its name, cadence, status and next run; project and last r
   cli.add({
     id: A,
     name: "status report",
-    cadence: "cron:0 9,12,17 * * * (Europe/Berlin)",
+    cadence: "cron:0 9,12,17 * * * (Etc/GMT-1)",
     nextRunAt: "2026-12-05T11:00:00.000Z",
     lastRunAt: "2026-12-05T08:00:00.000Z",
   });
@@ -59,7 +59,7 @@ test("a schedule with its name, cadence, status and next run; project and last r
         agent: false,
         project: { id: BETA.projectId, name: "Beta" },
         cron: "0 9,12,17 * * *",
-        timezone: "Europe/Berlin",
+        timezone: "Etc/GMT-1",
         everyMs: null,
         status: "active",
         nextRunAt: "2026-12-05T11:00:00.000Z",

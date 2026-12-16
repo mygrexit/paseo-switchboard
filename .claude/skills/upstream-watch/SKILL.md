@@ -13,7 +13,7 @@ the scripts fetch, build and filter; you read only what they print and the hunks
 **Modes.**
 
 - **Monthly** (`/upstream-watch`): from the last checked release in `tmp/upstream-watch/state.json`. Schedule
-  (the owner sets it up in the app): cron `0 9 1 * *` in `Europe/Berlin`, this project as working directory,
+  (the owner sets it up in the app): cron `0 9 1 * *` in the owner's time zone, this project as working directory,
   provider `claude`, model `sonnet`, mode `bypassPermissions`, prompt `/upstream-watch`, archive on finish off
   (`--no-archive-on-finish`): stage 1 archives the silent runs itself once the schedule ID is enabled there.
 - **By hand** (`/upstream-watch update`): before the owner raises the Paseo version; from the version in
