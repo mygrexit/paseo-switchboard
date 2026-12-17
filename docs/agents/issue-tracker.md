@@ -7,7 +7,7 @@ The owner's own work (specs, tickets, parked ideas) lives as markdown files unde
 
 - One folder per feature: `.scratch/<feature>/`, holding `spec.md` and one file per ticket
   (`ticket-<nn>-<slug>.md`). Ticket files start with a `Status:` line: `open`, `in-progress` or `resolved`.
-- `.scratch/parked.md`: one line per parked idea or unfixed review remark.
+- `.scratch/parked.md`: one line per parked idea.
 
 ## Skills
 
