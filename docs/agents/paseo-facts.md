@@ -7,12 +7,11 @@ pass every test. The infrastructure agent's check on the VM works through the fa
 - **Version.** The plugin builds against `@getpaseo/plugin` 0.21.0 and still requires Paseo 0.18.2 or later
   (`paseo-plugin.json`); the VM runs Paseo 0.18.2 until the owner's infrastructure raises it. Every source below
   is 0.18.2 unless it says otherwise; each fact holds up to 0.21.0 unless it names what a later version does
-  differently. The sources are in the main checkout's `tmp/ref/` (git-ignored, see its README): `paseo-0.18.2/`
-  is tag `v0.18.2` of `getpaseo/paseo`, `paseo-0.20.3/` is tag `v0.20.3`, `paseo-0.21.0/` is tag `v0.21.0`, and
-  `paseo/` is 0.19.1.
+  differently. Each source is the tag of that version in `getpaseo/paseo`; only `v0.21.0` is kept, in the main
+  checkout's `tmp/ref/paseo-0.21.0/` (git-ignored, see its README), the others are fetched again when needed.
 - **Paths.** `S/` = `packages/server/src/server/`, `CLI/` = `packages/cli/src/commands/schedule/`,
-  `P/` = `packages/protocol/src/`, `NM/` = the 0.20.3 packages of `@getpaseo/` (kept in the
-  main checkout's `tmp/nm-0.20.3/`; `node_modules` now holds 0.21.0).
+  `P/` = `packages/protocol/src/`, `NM/` = the 0.20.3 npm packages of `@getpaseo/` (not
+  kept locally; `node_modules` holds 0.21.0).
 - **VM.** "checked" says how and where. "open" is still to be checked. "not needed" means the plugin does not
   depend on the answer.
 - **A fake behaviour that a blocker test relies on** names its source in the fake's doc comment. Before you change
