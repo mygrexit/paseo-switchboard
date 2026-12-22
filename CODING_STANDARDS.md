@@ -114,6 +114,22 @@ it impossible and what enforces it.
   carries the error, so a caller cannot reach the value without handling it. Enforced by: the types, and the
   tests of both instances (`test/message.test.ts`, `test/identity.test.ts`).
 
+## Plugin UI
+
+For every diff that touches `client/` or `index.client.tsx`, in this order:
+
+- **Task first.** The screen lets the owner do the task in few, clear steps, and works as well with touch on a
+  phone as with mouse and keyboard on a desktop.
+- **Accessible.** Every control has a role and a label, state is never told by colour alone, and text follows the
+  owner's size settings.
+- **Calm.** The look follows Apple's Human Interface Guidelines: much space, a clear hierarchy, few elements on a
+  screen, motion only where it explains a change.
+- **Paseo's look only.** Colours and sizes come from the host's theme (`theme.colors`, `theme.fontSize`); controls
+  come from `@getpaseo/plugin/client/ui`. No colour, font, size or spacing of the plugin's own, and no component of
+  its own where the UI kit has one.
+- **Seen before the pull request.** A UI change is checked by screenshot at phone and desktop width before its pull
+  request. Where the box cannot render the screen, the pull request says so and names what was not seen.
+
 ## README
 
 When a diff changes what the plugin does or how it is set up: do the README's first paragraphs still say which
